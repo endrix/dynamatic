@@ -341,6 +341,7 @@ LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
       handshakeOp == "handshake.andi" ||
       handshakeOp == "handshake.buffer" ||
       handshakeOp == "handshake.queue" ||
+      handshakeOp == "handshake.view_queue" ||
       handshakeOp == "handshake.cmpi" ||
       handshakeOp == "handshake.fork" ||
       handshakeOp == "handshake.lazy_fork" ||
@@ -632,7 +633,9 @@ RTLMatch::registerExtraSignalParameters(hw::HWModuleExternOp &modOp,
       handshakeOp == "handshake.unbundle" ||
       // A queue's extra signals are its own occupancy, described by
       // SIZE_WIDTH/SPACE_WIDTH rather than tunneled through.
-      handshakeOp == "handshake.queue"
+      handshakeOp == "handshake.queue" ||
+      // A view queue's channels carry none (its verifier refuses them).
+      handshakeOp == "handshake.view_queue"
       // clang-format on
   ) {
     // Skip

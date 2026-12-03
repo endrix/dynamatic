@@ -59,6 +59,11 @@ unsigned dynamatic::getOpDatawidth(Operation *op) {
         // the decision's: the tokens are of its type, the flags one bit
         return getHandshakeTypeBitWidth(race.getResult().getType());
       })
+      .Case<handshake::ViewQueueOp>([&](handshake::ViewQueueOp queue) {
+        // the token's: the requests and acknowledgments are controls, the
+        // view a count beside the tokens it shows
+        return getHandshakeTypeBitWidth(queue.getIns().getType());
+      })
       .Case<handshake::CommitOp, handshake::StandInOp>([&](auto) {
         // the channel through it; the kill is a raw wire beside it
         return getHandshakeTypeBitWidth(op->getOperand(0).getType());
