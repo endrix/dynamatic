@@ -357,6 +357,155 @@ def QueueOp : Handshake_Op<"queue", [
   }];
 }
 
+def ViewQueueOp : Handshake_Op<"view_queue", [
+  HasClock,
+  AttrSizedOperandSegments,
+  AttrSizedResultSegments,
+  NamedIOInterface
+]> {
+  let summary = "the queue an elastic round takes from";
+  let description = [{
+    A FIFO of `numSlots` slots whose every side is a handshake channel: the
+    queue in front of an actor's elastic round, written by another actor or
+    by the outside. The round asks it a question and gets the answer as a
+    token, takes by request, and every take is acknowledged. Nothing in it
+    is a raw wire, so a slot placed on any of its channels changes the
+    cycles and never what a round decides; `handshake.queue`'s `size` and
+    `space` are raw wires, and a slot on one can.
+
+    THE READERS are the round's: one reader per kind of firing that takes
+    from the queue, `rates` giving each reader's tokens a take (each from 1
+    to `numSlots`). Reader i's take request on `takes[i]`, a control, is
+    answered with its tokens on `outs[i]`, oldest first, and acknowledged on
+    `took[i]` once they have left. A take request waits in the queue until
+    its tokens are there, so a round that needs no answer about the port
+    waits there instead of asking. A reader at a rate above one gets its
+    tokens in one transfer, `outs[i]` holding them side by side (token 0 in
+    the low bits), or, when it is listed in `serial`, one token a transfer
+    on a channel of the token's type: the request transfers with the first
+    token, the queue owes the others and delivers them one a cycle, and it
+    acknowledges the take with the last. A serial reader listed in
+    `waitWhole` waits until its whole rate is in the queue before the first
+    token transfers (the rule of a firing: it starts once all its tokens are
+    there); without it the take starts at the first token, for a round that
+    read the count before it took. Takes are granted lowest reader first,
+    and none while a serial take is owed tokens.
+
+    THE ASK, where a decision needs an answer: an ask on `ask` is answered
+    on `view` with the count of tokens no take has been promised (the count
+    less the tokens still owed) in the low bits, and above it the first
+    `peek` of those tokens, token 0 first.
+
+    THE WRITER is plain: the pushes on `ins`, accepted while there is room.
+    A round's firings push elastically: a push waits at `ins`, under its
+    handshake, until there is a slot. Nothing answers the room and nothing
+    reserves it: a round chooses its firing from its inputs and its state
+    alone, and the firing's pushes wait for their slots. A queue with no
+    reader that takes is a plain FIFO, a `handshake.queue`, and the
+    verifier refuses it.
+
+    Every answer is taken from the queue's registers in the cycle its ask
+    arrives, passed on in that cycle when it is taken then and held in a
+    register until it is taken otherwise; every acknowledgment is valid in
+    the cycle of its transfer and held until taken, and the reader it
+    acknowledges takes nothing new meanwhile. So no valid the queue raises
+    falls before its transfer, and no data changes under it. An answer can
+    be older than the queue by the time a round uses it, and that is safe:
+    only the reading actor takes from the queue, so between a round's takes
+    the count can only grow. An answer is a lower bound, the queue under a
+    timing where the writer was slower.
+
+    The types follow from `ins`'s type and the attributes, so the assembly
+    format writes `ins`'s type alone: `outs[i]` of a serial or rate-one
+    reader is a channel of the token's type; `outs[i]` of a reader taking
+    several tokens at once, an integer of their bits; `view` an integer of
+    the count's bits and `peek` tokens'. The count's bits are the fewest
+    that hold 0 to `numSlots`. No channel carries an extra signal.
+
+    Example, an actor's input port that two actions take one token from,
+    whose guards read the count and the head:
+
+    ```mlir
+    %o:2, %k:2, %v = handshake.view_queue %in take(%t0, %t1) ask(%a)
+        {numSlots = 2 : i64, peek = 1 : i64, rates = array<i64: 1, 1>} : <i8>
+    ```
+  }];
+
+  let arguments = (ins ChannelType:$ins,
+                       Variadic<ControlType>:$takes,
+                       Optional<ControlType>:$ask,
+                       ConfinedAttr<I64Attr, [IntMinValue<1>]>:$numSlots,
+                       DefaultValuedAttr<DenseI64ArrayAttr, "{}">:$rates,
+                       DefaultValuedAttr<DenseI64ArrayAttr, "{}">:$serial,
+                       DefaultValuedAttr<DenseI64ArrayAttr, "{}">:$waitWhole,
+                       DefaultValuedAttr<ConfinedAttr<I64Attr,
+                                         [IntMinValue<0>]>, "0">:$peek);
+  let results = (outs Variadic<ChannelType>:$outs,
+                      Variadic<ControlType>:$took,
+                      Optional<ChannelType>:$view);
+
+  // Builds the op with the result types its attributes give.
+  let builders = [
+    OpBuilder<(ins "::mlir::Value":$ins, "::mlir::ValueRange":$takes,
+                   "::mlir::Value":$ask, "int64_t":$numSlots,
+                   "::llvm::ArrayRef<int64_t>":$rates,
+                   "::llvm::ArrayRef<int64_t>":$serial,
+                   "::llvm::ArrayRef<int64_t>":$waitWhole, "int64_t":$peek)>
+  ];
+
+  let hasCustomAssemblyFormat = 1;
+  let hasVerifier = 1;
+
+  let extraClassDeclaration = [{
+    /// The RTL's port names, which are the prototype's (vq_gen.py): `ins`,
+    /// `take<i>`, `cask`; `outs<i>`, `took<i>`, `cview`. No `_` before an
+    /// index: the exporter would read the port as an array.
+    std::string getOperandName(unsigned idx);
+    std::string getResultName(unsigned idx);
+
+    /// Bits of a count from 0 to numSlots inclusive: the view's count.
+    unsigned getCountWidth() {
+      return ::llvm::Log2_64_Ceil((uint64_t)getNumSlots() + 1);
+    }
+
+    /// Whether reader `reader` takes one token a transfer, and whether its
+    /// take waits for the whole rate.
+    bool takesSerially(unsigned reader);
+    bool waitsForWholeRate(unsigned reader);
+
+    /// The readers as the RTL generator reads them, `READERS`: each
+    /// reader's rate followed by `s` when it takes serially and `w`
+    /// when that take waits for the whole rate, separated by ',' ("1,1",
+    /// "64sw").
+    std::string getReadersEncoding();
+
+    /// The result types and the result segments the attributes give for a
+    /// token of type `tokenType`, in the order of the results.
+    static void inferResults(::mlir::Type tokenType, int64_t numSlots,
+                             ::llvm::ArrayRef<int64_t> rates,
+                             ::llvm::ArrayRef<int64_t> serial, int64_t peek,
+                             bool view,
+                             ::llvm::SmallVectorImpl<::mlir::Type> &types,
+                             ::llvm::SmallVectorImpl<int32_t> &segments);
+  }];
+
+  let extraClassDefinition = [{
+    ::mlir::FailureOr<::llvm::SmallVector<::mlir::NamedAttribute>>
+    ViewQueueOp::getRTLParameters() {
+      ::mlir::MLIRContext *ctx = (*this)->getContext();
+      ::mlir::Type ui32 = ::mlir::IntegerType::get(ctx, 32, ::mlir::IntegerType::Unsigned);
+      auto num = [&](uint64_t v) { return ::mlir::IntegerAttr::get(ui32, v); };
+      return ::llvm::SmallVector<::mlir::NamedAttribute>{
+        {::mlir::StringAttr::get(ctx, "NUM_SLOTS"), num(getNumSlots())},
+        {::mlir::StringAttr::get(ctx, "READERS"),
+         ::mlir::StringAttr::get(ctx, getReadersEncoding())},
+        {::mlir::StringAttr::get(ctx, "PEEK"), num(getPeek())},
+        {::mlir::StringAttr::get(ctx, "VIEW"), num(getAsk() ? 1 : 0)}
+      };
+    }
+  }];
+}
+
 def BufferOp : Handshake_Op<"buffer", [
   HasClock,
   SameOperandsAndResultType,

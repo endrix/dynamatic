@@ -146,7 +146,8 @@ exported design then instantiates once per kind and not once per width. Such a u
 is characterized once, from its generator, which also covers the units that
 carry an extra signal and are still generated. (The init has no model
 entry yet and is not characterized at all; nor are the join, the blocker, the
-queue, the bundle and the unbundle, which the characterization skips. Of the
+queue, the view queue, the bundle and the unbundle, which the
+characterization skips. Of the
 sequential dividers only `divui` has a model entry,
 `handshake.divui.sequential`; a sequential `divsi`, `remui` or `remsi` is
 timed by its pipelined entry.)
@@ -1130,6 +1131,19 @@ queried under the names `condition`/`valid`/`ready` and were matched under
 `control`/`valid`/`ready` when the JSON was assembled. That was true of a
 Vivado run of this script too, so `components.json`'s `CV`, `CR` and `VC` are
 worth re-measuring.
+
+`handshake.view_queue`, the queue an elastic round takes from, is on
+`skipping_units_generated` beside `queue`: its parameters (`READERS`,
+`PEEK`, ...) have no range in `parameters_ranges`, and the PDK
+models have no row for it. The FPGA model's row is composed, not measured
+(there was no Vivado run for it): latency 0, so the placer keeps every
+operand-result pair a combinational path, as for a unit with no row; the
+mux's 1.117 ns, a LUT level with its routing, on the valid and ready paths
+and on VR and VD (a take request reaches its tokens' valid in the cycle
+it arrives); and no data delay,
+since no data path runs from an input to an output: the tokens and the
+answers leave registers. `test/Transforms/BufferPlacement/view-queue-timing.mlir`
+holds the placer to the row.
 
 Latency is not measured here. `main.py` copies each unit's latency table from
 `--reference-json` (by default `data/components.json`), since a unit's pipeline

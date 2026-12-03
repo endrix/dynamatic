@@ -936,6 +936,18 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         }
         addString("INITIAL_TOKENS", tokens.empty() ? "none" : tokens);
       })
+      .Case<handshake::ViewQueueOp>([&](handshake::ViewQueueOp queueOp) {
+        // The op's own RTL parameters (ViewQueueOp::getRTLParameters): the
+        // slots, the readers as the generator reads them, the tokens the
+        // view shows and whether the ask is answered. The token's width
+        // reaches the generator as BITWIDTH, read from the pushes' channel
+        // at export.
+        FailureOr<SmallVector<NamedAttribute>> params =
+            queueOp.getRTLParameters();
+        assert(succeeded(params) && "a view queue always has its parameters");
+        for (NamedAttribute param : *params)
+          addParam(param.getName().getValue(), param.getValue());
+      })
       .Case<handshake::UnbundleOp, handshake::BundleOp>([&](auto op) {
         // Both ops come in two forms -- one that splits/joins a channel into a
         // control and a data signal, and one that splits/joins a control into
@@ -3732,6 +3744,7 @@ public:
         ConvertToHWInstance<handshake::JoinOp>,
         ConvertToHWInstance<handshake::BlockerOp>,
         ConvertToHWInstance<handshake::QueueOp>,
+        ConvertToHWInstance<handshake::ViewQueueOp>,
         ConvertToHWInstance<handshake::UnbundleOp>,
         ConvertToHWInstance<handshake::BundleOp>,
         ConvertToHWInstance<handshake::InitOp>,

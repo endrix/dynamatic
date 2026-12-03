@@ -905,6 +905,302 @@ LogicalResult QueueOp::verify() {
   return success();
 }
 
+//===----------------------------------------------------------------------===//
+// ViewQueueOp
+//===----------------------------------------------------------------------===//
+
+/// Whether `list` is a strictly increasing list of indices below `bound`.
+static bool isIndexList(ArrayRef<int64_t> list, int64_t bound) {
+  for (auto [pos, idx] : llvm::enumerate(list))
+    if (idx < 0 || idx >= bound || (pos > 0 && list[pos - 1] >= idx))
+      return false;
+  return true;
+}
+
+void ViewQueueOp::inferResults(Type tokenType, int64_t numSlots,
+                               ArrayRef<int64_t> rates,
+                               ArrayRef<int64_t> serial, int64_t peek,
+                               bool view, SmallVectorImpl<Type> &types,
+                               SmallVectorImpl<int32_t> &segments) {
+  MLIRContext *ctx = tokenType.getContext();
+  unsigned tokenBits = cast<ChannelType>(tokenType).getDataBitWidth();
+  unsigned countBits = llvm::Log2_64_Ceil((uint64_t)numSlots + 1);
+  auto integer = [&](uint64_t bits) -> Type {
+    return ChannelType::get(IntegerType::get(ctx, bits));
+  };
+  Type control = ControlType::get(ctx);
+  size_t start = types.size();
+  auto close = [&]() {
+    segments.push_back(static_cast<int32_t>(types.size() - start));
+    start = types.size();
+  };
+  // outs: one token, or the rate's tokens side by side
+  for (auto [reader, rate] : llvm::enumerate(rates))
+    types.push_back(rate == 1 || llvm::is_contained(serial, (int64_t)reader)
+                        ? tokenType
+                        : integer((uint64_t)rate * tokenBits));
+  close();
+  types.append(rates.size(), control); // took
+  close();
+  if (view)
+    types.push_back(integer(countBits + (uint64_t)peek * tokenBits));
+  close();
+}
+
+void ViewQueueOp::build(OpBuilder &odsBuilder, OperationState &odsState,
+                        Value ins, ValueRange takes, Value ask,
+                        int64_t numSlots, ArrayRef<int64_t> rates,
+                        ArrayRef<int64_t> serial, ArrayRef<int64_t> waitWhole,
+                        int64_t peek) {
+  odsState.addOperands(ins);
+  odsState.addOperands(takes);
+  if (ask)
+    odsState.addOperands(ask);
+  Properties &props = odsState.getOrAddProperties<Properties>();
+  llvm::copy(
+      ArrayRef<int32_t>({1, static_cast<int32_t>(takes.size()), ask ? 1 : 0}),
+      props.operandSegmentSizes.begin());
+  props.numSlots = odsBuilder.getI64IntegerAttr(numSlots);
+  // the defaults are left out, as the printer leaves them out
+  if (!rates.empty())
+    props.rates = odsBuilder.getDenseI64ArrayAttr(rates);
+  if (!serial.empty())
+    props.serial = odsBuilder.getDenseI64ArrayAttr(serial);
+  if (!waitWhole.empty())
+    props.waitWhole = odsBuilder.getDenseI64ArrayAttr(waitWhole);
+  if (peek)
+    props.peek = odsBuilder.getI64IntegerAttr(peek);
+  SmallVector<Type> types;
+  SmallVector<int32_t> segments;
+  inferResults(ins.getType(), numSlots, rates, serial, peek, (bool)ask, types,
+               segments);
+  odsState.addTypes(types);
+  llvm::copy(segments, props.resultSegmentSizes.begin());
+}
+
+ParseResult ViewQueueOp::parse(OpAsmParser &parser, OperationState &result) {
+  using Operand = OpAsmParser::UnresolvedOperand;
+  Operand ins;
+  SmallVector<Operand> takes, ask;
+  llvm::SMLoc loc = parser.getCurrentLocation();
+  if (parser.parseOperand(ins))
+    return failure();
+  // the groups, each after its keyword and in this order
+  auto group = [&](StringRef keyword, SmallVectorImpl<Operand> &operands,
+                   bool single) -> ParseResult {
+    if (failed(parser.parseOptionalKeyword(keyword)))
+      return success();
+    llvm::SMLoc at = parser.getCurrentLocation();
+    if (parser.parseOperandList(operands, OpAsmParser::Delimiter::Paren))
+      return failure();
+    if (operands.empty() || (single && operands.size() != 1))
+      return parser.emitError(at) << "'" << keyword << "' takes "
+                                  << (single ? "one operand" : "operands");
+    return success();
+  };
+  if (group("take", takes, false) || group("ask", ask, true))
+    return failure();
+  Type insType;
+  if (parser.parseOptionalAttrDict(result.attributes) || parser.parseColon() ||
+      parseHandshakeType(parser, insType))
+    return failure();
+  auto channel = dyn_cast<ChannelType>(insType);
+  if (!channel)
+    return parser.emitError(loc, "the pushes are a channel, not ") << insType;
+
+  // The result types follow from the attributes; refuse here what they
+  // could not be computed from, and leave the rest to the verifier.
+  NamedAttrList &attrs = result.attributes;
+  auto slotsAttr = dyn_cast_or_null<IntegerAttr>(attrs.get("numSlots"));
+  if (!slotsAttr || slotsAttr.getInt() < 1)
+    return parser.emitError(loc, "expects 'numSlots', an integer of 1 or more");
+  auto array = [&](StringRef name, ArrayRef<int64_t> &values) -> ParseResult {
+    Attribute attr = attrs.get(name);
+    if (!attr)
+      return success();
+    auto dense = dyn_cast<DenseI64ArrayAttr>(attr);
+    if (!dense)
+      return parser.emitError(loc)
+             << "expects '" << name << "' to be an array<i64: ...>";
+    values = dense.asArrayRef();
+    return success();
+  };
+  ArrayRef<int64_t> rates, serial;
+  if (array("rates", rates) || array("serial", serial))
+    return failure();
+  int64_t peek = 0;
+  if (Attribute attr = attrs.get("peek")) {
+    auto peekAttr = dyn_cast<IntegerAttr>(attr);
+    if (!peekAttr || peekAttr.getInt() < 0)
+      return parser.emitError(loc, "expects 'peek' to be an integer of 0 or "
+                                   "more");
+    peek = peekAttr.getInt();
+  }
+  uint64_t bits = channel.getDataBitWidth();
+  for (int64_t rate : rates)
+    if (rate < 1 || (uint64_t)rate * bits > IntegerType::kMaxWidth)
+      return parser.emitError(loc) << "a reader's rate of " << rate
+                                   << " tokens of " << bits << " bits";
+  if ((uint64_t)peek * bits + 64 > IntegerType::kMaxWidth)
+    return parser.emitError(loc) << "a view of " << peek << " tokens";
+
+  SmallVector<Type> types;
+  SmallVector<int32_t> segments;
+  inferResults(insType, slotsAttr.getInt(), rates, serial, peek, !ask.empty(),
+               types, segments);
+  result.addTypes(types);
+  Properties &props = result.getOrAddProperties<Properties>();
+  llvm::copy(segments, props.resultSegmentSizes.begin());
+  llvm::copy(ArrayRef<int32_t>({1, static_cast<int32_t>(takes.size()),
+                                static_cast<int32_t>(ask.size())}),
+             props.operandSegmentSizes.begin());
+
+  Type control = ControlType::get(parser.getContext());
+  if (parser.resolveOperand(ins, insType, result.operands) ||
+      parser.resolveOperands(takes, control, result.operands) ||
+      parser.resolveOperands(ask, control, result.operands))
+    return failure();
+  return success();
+}
+
+void ViewQueueOp::print(OpAsmPrinter &p) {
+  p << " " << getIns();
+  auto group = [&](StringRef keyword, ValueRange operands) {
+    if (operands.empty())
+      return;
+    p << " " << keyword << "(";
+    p.printOperands(operands);
+    p << ")";
+  };
+  group("take", getTakes());
+  group("ask", getODSOperands(2));
+  // the segments follow from the groups, and the defaults are left out
+  SmallVector<StringRef> elided = {getOperandSegmentSizeAttr(),
+                                   getResultSegmentSizeAttr()};
+  if (getRates().empty())
+    elided.push_back(getRatesAttrName());
+  if (getSerial().empty())
+    elided.push_back(getSerialAttrName());
+  if (getWaitWhole().empty())
+    elided.push_back(getWaitWholeAttrName());
+  if (getPeek() == 0)
+    elided.push_back(getPeekAttrName());
+  p.printOptionalAttrDict((*this)->getAttrs(), elided);
+  p << " : ";
+  printHandshakeType(p, getIns().getType());
+}
+
+bool ViewQueueOp::takesSerially(unsigned reader) {
+  return llvm::is_contained(getSerial(), (int64_t)reader);
+}
+
+bool ViewQueueOp::waitsForWholeRate(unsigned reader) {
+  return llvm::is_contained(getWaitWhole(), (int64_t)reader);
+}
+
+std::string ViewQueueOp::getReadersEncoding() {
+  if (getRates().empty())
+    return "none";
+  std::string text;
+  for (auto [reader, rate] : llvm::enumerate(getRates())) {
+    if (reader)
+      text += ",";
+    text += std::to_string(rate);
+    if (takesSerially(reader))
+      text += "s";
+    if (waitsForWholeRate(reader))
+      text += "w";
+  }
+  return text;
+}
+
+std::string ViewQueueOp::getOperandName(unsigned idx) {
+  assert(idx < getNumOperands() && "index too high");
+  auto in = [&](unsigned group) {
+    auto [start, length] = getODSOperandIndexAndLength(group);
+    return idx >= start && idx < start + length ? std::optional(idx - start)
+                                                : std::nullopt;
+  };
+  if (in(0))
+    return "ins";
+  if (auto i = in(1))
+    return "take" + std::to_string(*i);
+  assert(in(2) && "no operand past the ask");
+  return "cask";
+}
+
+std::string ViewQueueOp::getResultName(unsigned idx) {
+  assert(idx < getNumResults() && "index too high");
+  auto in = [&](unsigned group) {
+    auto [start, length] = getODSResultIndexAndLength(group);
+    return idx >= start && idx < start + length ? std::optional(idx - start)
+                                                : std::nullopt;
+  };
+  if (auto i = in(0))
+    return "outs" + std::to_string(*i);
+  if (auto i = in(1))
+    return "took" + std::to_string(*i);
+  assert(in(2) && "no result past the view");
+  return "cview";
+}
+
+LogicalResult ViewQueueOp::verify() {
+  auto insType = cast<ChannelType>(getIns().getType());
+  if (insType.getNumExtraSignals())
+    return emitOpError("carries no extra signal, but its pushes are ")
+           << insType;
+  if (insType.getDataBitWidth() == 0)
+    return emitOpError("carries tokens of at least one bit");
+  for (Value control : getOperands().drop_front())
+    if (cast<ControlType>(control.getType()).getNumExtraSignals())
+      return emitOpError("carries no extra signal, but a request is ")
+             << control.getType();
+  int64_t slots = getNumSlots();
+
+  // the readers: the writer is plain, so a queue whose reader is plain too
+  // is a plain FIFO
+  ArrayRef<int64_t> rates = getRates();
+  if (getTakes().size() != rates.size())
+    return emitOpError() << "has " << getTakes().size() << " take requests but "
+                         << rates.size() << " rates: one rate per reader";
+  if (rates.empty())
+    return emitOpError("has no reader that takes: its writer is plain, and a "
+                       "plain FIFO is a handshake.queue");
+  for (auto [reader, rate] : llvm::enumerate(rates))
+    if (rate < 1 || rate > slots)
+      return emitOpError() << "reader " << reader << " takes " << rate
+                           << " tokens, but a take is of 1 to numSlots ("
+                           << slots << ") tokens";
+  if (!isIndexList(getSerial(), rates.size()))
+    return emitOpError("'serial' lists readers, in increasing order");
+  if (!isIndexList(getWaitWhole(), rates.size()))
+    return emitOpError("'waitWhole' lists readers, in increasing order");
+  for (int64_t reader : getWaitWhole())
+    if (!takesSerially(reader))
+      return emitOpError() << "reader " << reader
+                           << " waits for its whole rate, which only a "
+                              "serial take does: it is not in 'serial'";
+  if ((bool)getAsk() != (bool)getView())
+    return emitOpError("answers an ask on 'view': both or neither");
+  if ((int64_t)getPeek() > slots)
+    return emitOpError() << "peeks at " << getPeek()
+                         << " tokens, more than its " << slots << " slots";
+  if (getPeek() && !getAsk())
+    return emitOpError("peeks at tokens only in the answer to an ask");
+
+  // the results, as the attributes give them
+  SmallVector<Type> types;
+  SmallVector<int32_t> segments;
+  inferResults(insType, slots, rates, getSerial(), getPeek(), (bool)getAsk(),
+               types, segments);
+  if (!llvm::equal(getResultTypes(), types)) {
+    InFlightDiagnostic diag = emitOpError("results must be ");
+    llvm::interleaveComma(types, diag);
+    return diag << " for its attributes and pushes of type " << insType;
+  }
+  return success();
+}
+
 LogicalResult BufferOp::verify() {
   // this is additional verification
   // so both attributes have already been verified as present

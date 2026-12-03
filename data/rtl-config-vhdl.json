@@ -2149,6 +2149,31 @@
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t queue -p num_slots=$NUM_SLOTS bitwidth=$BITWIDTH size_width=$SIZE_WIDTH space_width=$SPACE_WIDTH initial_tokens=\"'$INITIAL_TOKENS'\""
   },
   {
+    "name": "handshake.view_queue",
+    "parameters": [
+      {
+        "name": "NUM_SLOTS",
+        "type": "unsigned",
+        "lb": 1
+      },
+      {
+        "name": "READERS",
+        "type": "string"
+      },
+      {
+        "name": "PEEK",
+        "type": "unsigned"
+      },
+      {
+        "name": "VIEW",
+        "type": "unsigned",
+        "ub": 1
+      }
+    ],
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t view_queue -p num_slots=$NUM_SLOTS bitwidth=$BITWIDTH readers=\"'$READERS'\" peek=$PEEK view=$VIEW",
+    "no-extra-signals": true
+  },
+  {
     "name": "arith.andi",
     "parameters": [
       {
