@@ -948,6 +948,30 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         for (NamedAttribute param : *params)
           addParam(param.getName().getValue(), param.getValue());
       })
+      .Case<handshake::StateStoreOp>([&](handshake::StateStoreOp storeOp) {
+        // The op's own RTL parameters (StateStoreOp::getRTLParameters): its
+        // attributes as the generator reads them, and the width of each
+        // `set` channel. Every port's width follows from them: a `next` is
+        // the fsm field's, an answer its read port's fields', and the rest
+        // are controls.
+        FailureOr<SmallVector<NamedAttribute>> params =
+            storeOp.getRTLParameters();
+        assert(succeeded(params) && "a state store always has its parameters");
+        for (NamedAttribute param : *params)
+          addParam(param.getName().getValue(), param.getValue());
+      })
+      .Case<handshake::WatchedMergeOp>([&](handshake::WatchedMergeOp mergeOp) {
+        // The op's own RTL parameters (WatchedMergeOp::getRTLParameters):
+        // the inputs, and whether each `left` leaves through its slot. The
+        // token's width reaches the generator as BITWIDTH, read from the
+        // first input at export.
+        FailureOr<SmallVector<NamedAttribute>> params =
+            mergeOp.getRTLParameters();
+        assert(succeeded(params) &&
+               "a watched merge always has its parameters");
+        for (NamedAttribute param : *params)
+          addParam(param.getName().getValue(), param.getValue());
+      })
       .Case<handshake::UnbundleOp, handshake::BundleOp>([&](auto op) {
         // Both ops come in two forms -- one that splits/joins a channel into a
         // control and a data signal, and one that splits/joins a control into
@@ -1070,6 +1094,11 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
       .Case<arith::TruncIOp, arith::ExtUIOp, arith::ExtSIOp>([&](auto) {
         addUnsigned("INPUT_WIDTH", rawWidth(op->getOperand(0)));
         addUnsigned("OUTPUT_WIDTH", rawWidth(op->getResult(0)));
+      })
+      // the same bits as another type of their width: a wire
+      .Case<arith::BitcastOp>([&](arith::BitcastOp castOp) {
+        addUnsigned("DATA_WIDTH",
+                    castOp.getIn().getType().getIntOrFloatBitWidth());
       })
       .Case<arith::ConstantOp>([&](arith::ConstantOp cstOp) {
         // The bit string of the wire's width, as the handshake constant's.
@@ -2212,7 +2241,8 @@ static void rawPortNames(Operation *op, SmallVectorImpl<std::string> &inputs,
         inputs.assign({"lhs", "rhs"});
         outputs.assign({"result"});
       })
-      .Case<arith::TruncIOp, arith::ExtUIOp, arith::ExtSIOp>([&](auto) {
+      .Case<arith::TruncIOp, arith::ExtUIOp, arith::ExtSIOp,
+            arith::BitcastOp>([&](auto) {
         inputs.assign({"ins"});
         outputs.assign({"outs"});
       })
@@ -3745,6 +3775,8 @@ public:
         ConvertToHWInstance<handshake::BlockerOp>,
         ConvertToHWInstance<handshake::QueueOp>,
         ConvertToHWInstance<handshake::ViewQueueOp>,
+        ConvertToHWInstance<handshake::StateStoreOp>,
+        ConvertToHWInstance<handshake::WatchedMergeOp>,
         ConvertToHWInstance<handshake::UnbundleOp>,
         ConvertToHWInstance<handshake::BundleOp>,
         ConvertToHWInstance<handshake::InitOp>,
@@ -3825,6 +3857,7 @@ public:
         ConvertRawToHWInstance<arith::TruncIOp>,
         ConvertRawToHWInstance<arith::ExtUIOp>,
         ConvertRawToHWInstance<arith::ExtSIOp>,
+        ConvertRawToHWInstance<arith::BitcastOp>,
         ConvertRawToHWInstance<arith::ConstantOp>
         // clang-format on
         >(typeConverter, ctx, namer);

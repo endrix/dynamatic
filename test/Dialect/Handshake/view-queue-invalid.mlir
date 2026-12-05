@@ -146,12 +146,62 @@ handshake.func @genericTypes(%in: !handshake.channel<i8>, %t: !handshake.control
 
 // -----
 
-handshake.func @noSlots(%in: !handshake.channel<i8>, %t: !handshake.control<>, ...)
+// No slot is a view (numSlots = 0); fewer is nothing.
+handshake.func @negativeSlots(%in: !handshake.channel<i8>, %t: !handshake.control<>, ...)
     -> (!handshake.channel<i8>, !handshake.control<>)
     attributes {argNames = ["in", "t"], resNames = ["o", "k"]} {
-  // expected-error @below {{expects 'numSlots', an integer of 1 or more}}
-  %o, %k = view_queue %in take(%t) {numSlots = 0 : i64, rates = array<i64: 1>} : <i8>
+  // expected-error @below {{expects 'numSlots', an integer of 0 or more}}
+  %o, %k = view_queue %in take(%t) {numSlots = -1 : i64, rates = array<i64: 1>} : <i8>
   end %o, %k : <i8>, <>
+}
+
+// -----
+
+// With no slot the token stays on `ins` until a take passes it on: one token
+// a take.
+handshake.func @noSlotRate(%in: !handshake.channel<i8>, %t: !handshake.control<>, ...)
+    -> (!handshake.channel<i16>, !handshake.control<>)
+    attributes {argNames = ["in", "t"], resNames = ["o", "k"]} {
+  // expected-error @below {{reader 0 takes 2 tokens, but a view with no slot passes one token a take}}
+  %o, %k = view_queue %in take(%t) {numSlots = 0 : i64, rates = array<i64: 2>} : <i8>
+  end %o, %k : <i16>, <>
+}
+
+// -----
+
+handshake.func @noSlotSerial(%in: !handshake.channel<i8>, %t0: !handshake.control<>,
+                             %t1: !handshake.control<>, ...)
+    -> (!handshake.channel<i8>, !handshake.channel<i8>, !handshake.control<>,
+        !handshake.control<>)
+    attributes {argNames = ["in", "t0", "t1"], resNames = ["o0", "o1", "k0", "k1"]} {
+  // expected-error @below {{reader 1 takes serially, but a view with no slot passes one token a take}}
+  %o:2, %k:2 = view_queue %in take(%t0, %t1) {numSlots = 0 : i64,
+      rates = array<i64: 1, 1>, serial = array<i64: 1>} : <i8>
+  end %o#0, %o#1, %k#0, %k#1 : <i8>, <i8>, <>, <>
+}
+
+// -----
+
+handshake.func @noSlotWhole(%in: !handshake.channel<i8>, %t: !handshake.control<>, ...)
+    -> (!handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["in", "t"], resNames = ["o", "k"]} {
+  // expected-error @below {{reader 0 waits for its whole rate, but a view with no slot passes one token a take}}
+  %o, %k = view_queue %in take(%t) {numSlots = 0 : i64, rates = array<i64: 1>,
+      serial = array<i64: 0>, waitWhole = array<i64: 0>} : <i8>
+  end %o, %k : <i8>, <>
+}
+
+// -----
+
+// With no slot the view shows at most the token on `ins`.
+handshake.func @noSlotPeek(%in: !handshake.channel<i8>, %t: !handshake.control<>,
+                           %a: !handshake.control<>, ...)
+    -> (!handshake.channel<i8>, !handshake.control<>, !handshake.channel<i17>)
+    attributes {argNames = ["in", "t", "a"], resNames = ["o", "k", "v"]} {
+  // expected-error @below {{peeks at 2 tokens, but a view with no slot shows at most the token on 'ins'}}
+  %o, %k, %v = view_queue %in take(%t) ask(%a)
+      {numSlots = 0 : i64, rates = array<i64: 1>, peek = 2 : i64} : <i8>
+  end %o, %k, %v : <i8>, <>, <i17>
 }
 
 // -----

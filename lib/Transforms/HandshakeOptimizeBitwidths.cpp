@@ -551,6 +551,16 @@ static void modArithOp(Op op, MinimalValue lhs, MinimalValue rhs,
   rewriter.setInsertionPoint(op);
   auto newOp =
       Op::create(rewriter, op.getLoc(), newLhs.getType(), newLhs, newRhs);
+  // The product of no latency (a multiplier whose hw.parameters name IMPL =
+  // "comb", latency 0) is the same unit at any width: it stays one. (Another
+  // implementation's latency may depend on the width; it is chosen again.)
+  if (auto params = op->template getAttrOfType<DictionaryAttr>("hw.parameters"))
+    if (auto impl = dyn_cast_or_null<StringAttr>(params.get("IMPL"));
+        impl && impl.getValue() == "comb") {
+      newOp->setAttr("hw.parameters", params);
+      if (Attribute latency = op->getAttr("latency"))
+        newOp->setAttr("latency", latency);
+    }
   Value newRes = modBitWidth({newOp.getResult(), extRes}, resWidth, rewriter);
   namer.replaceOp(op, newOp);
   inheritBB(op, newOp);

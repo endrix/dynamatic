@@ -52,6 +52,23 @@ handshake.func @count(%x: !handshake.channel<i8>, %t: !handshake.control<>,
 
 // -----
 
+// With no slot, the view of a channel fed from outside: NUM_SLOTS 0, the
+// view one bit of count and the token.
+// CHECK-LABEL: hw.module @noSlot(
+// CHECK: hw.module.extern @handshake_view_queue_0(in %ins : !handshake.channel<i32>, in %take0 : !handshake.control<>, in %take1 : !handshake.control<>, in %cask : !handshake.control<>, in %clk : i1, in %rst : i1, out outs0 : !handshake.channel<i32>, out outs1 : !handshake.channel<i32>, out took0 : !handshake.control<>, out took1 : !handshake.control<>, out cview : !handshake.channel<i33>) attributes {hw.name = "handshake.view_queue", hw.parameters = {NUM_SLOTS = 0 : ui32, PEEK = 1 : ui32, READERS = "1,1", VIEW = 1 : ui32}}
+handshake.func @noSlot(%x: !handshake.channel<i32>, %t0: !handshake.control<>,
+                       %t1: !handshake.control<>, %a: !handshake.control<>, ...)
+    -> (!handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>,
+        !handshake.control<>, !handshake.channel<i33>)
+    attributes {argNames = ["x", "t0", "t1", "a"],
+                resNames = ["o0", "o1", "k0", "k1", "v"]} {
+  %o:2, %k:2, %v = view_queue %x take(%t0, %t1) ask(%a)
+      {numSlots = 0 : i64, rates = array<i64: 1, 1>, peek = 1 : i64} : <i32>
+  end %o#0, %o#1, %k#0, %k#1, %v : <i32>, <i32>, <>, <>, <i33>
+}
+
+// -----
+
 // Two queues alike share a module; one of another token width has its own.
 // CHECK-LABEL: hw.module @shared(
 // CHECK: hw.instance "view_queue0" @handshake_view_queue_0(

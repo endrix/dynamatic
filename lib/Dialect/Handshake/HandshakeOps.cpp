@@ -41,7 +41,10 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/ErrorHandling.h"
+#include <algorithm>
+#include <array>
 #include <cassert>
+#include <map>
 
 using namespace mlir;
 using namespace dynamatic;
@@ -924,7 +927,7 @@ void ViewQueueOp::inferResults(Type tokenType, int64_t numSlots,
                                SmallVectorImpl<int32_t> &segments) {
   MLIRContext *ctx = tokenType.getContext();
   unsigned tokenBits = cast<ChannelType>(tokenType).getDataBitWidth();
-  unsigned countBits = llvm::Log2_64_Ceil((uint64_t)numSlots + 1);
+  unsigned countBits = countWidth(numSlots);
   auto integer = [&](uint64_t bits) -> Type {
     return ChannelType::get(IntegerType::get(ctx, bits));
   };
@@ -1012,8 +1015,8 @@ ParseResult ViewQueueOp::parse(OpAsmParser &parser, OperationState &result) {
   // could not be computed from, and leave the rest to the verifier.
   NamedAttrList &attrs = result.attributes;
   auto slotsAttr = dyn_cast_or_null<IntegerAttr>(attrs.get("numSlots"));
-  if (!slotsAttr || slotsAttr.getInt() < 1)
-    return parser.emitError(loc, "expects 'numSlots', an integer of 1 or more");
+  if (!slotsAttr || slotsAttr.getInt() < 0)
+    return parser.emitError(loc, "expects 'numSlots', an integer of 0 or more");
   auto array = [&](StringRef name, ArrayRef<int64_t> &values) -> ParseResult {
     Attribute attr = attrs.get(name);
     if (!attr)
@@ -1166,15 +1169,30 @@ LogicalResult ViewQueueOp::verify() {
   if (rates.empty())
     return emitOpError("has no reader that takes: its writer is plain, and a "
                        "plain FIFO is a handshake.queue");
-  for (auto [reader, rate] : llvm::enumerate(rates))
-    if (rate < 1 || rate > slots)
+  // With no slot the token stays on `ins` until a take passes it on: one
+  // token a take, in the cycle the take is granted.
+  for (auto [reader, rate] : llvm::enumerate(rates)) {
+    if (slots == 0 && rate != 1)
+      return emitOpError() << "reader " << reader << " takes " << rate
+                           << " tokens, but a view with no slot passes one "
+                              "token a take";
+    if (slots > 0 && (rate < 1 || rate > slots))
       return emitOpError() << "reader " << reader << " takes " << rate
                            << " tokens, but a take is of 1 to numSlots ("
                            << slots << ") tokens";
+  }
   if (!isIndexList(getSerial(), rates.size()))
     return emitOpError("'serial' lists readers, in increasing order");
   if (!isIndexList(getWaitWhole(), rates.size()))
     return emitOpError("'waitWhole' lists readers, in increasing order");
+  if (slots == 0 && !getWaitWhole().empty())
+    return emitOpError() << "reader " << getWaitWhole().front()
+                         << " waits for its whole rate, but a view with no "
+                            "slot passes one token a take";
+  if (slots == 0 && !getSerial().empty())
+    return emitOpError() << "reader " << getSerial().front()
+                         << " takes serially, but a view with no slot passes "
+                            "one token a take";
   for (int64_t reader : getWaitWhole())
     if (!takesSerially(reader))
       return emitOpError() << "reader " << reader
@@ -1182,7 +1200,11 @@ LogicalResult ViewQueueOp::verify() {
                               "serial take does: it is not in 'serial'";
   if ((bool)getAsk() != (bool)getView())
     return emitOpError("answers an ask on 'view': both or neither");
-  if ((int64_t)getPeek() > slots)
+  if (slots == 0 && getPeek() > 1)
+    return emitOpError() << "peeks at " << getPeek()
+                         << " tokens, but a view with no slot shows at most "
+                            "the token on 'ins'";
+  if (slots > 0 && (int64_t)getPeek() > slots)
     return emitOpError() << "peeks at " << getPeek()
                          << " tokens, more than its " << slots << " slots";
   if (getPeek() && !getAsk())
@@ -1198,6 +1220,596 @@ LogicalResult ViewQueueOp::verify() {
     llvm::interleaveComma(types, diag);
     return diag << " for its attributes and pushes of type " << insType;
   }
+  return success();
+}
+
+//===----------------------------------------------------------------------===//
+// StateStoreOp
+//===----------------------------------------------------------------------===//
+
+void StateStoreOp::inferResults(MLIRContext *ctx, ArrayRef<int64_t> fieldWidths,
+                                ArrayAttr readFields, unsigned numWritePorts,
+                                SmallVectorImpl<Type> &types,
+                                SmallVectorImpl<int32_t> &segments) {
+  size_t start = types.size();
+  for (Attribute entry : readFields) {
+    // A field the store does not have, or a read of no field, still gets a
+    // type here (a bit), so that the verifier can say what is wrong.
+    uint64_t bits = 0;
+    if (auto fields = dyn_cast<DenseI64ArrayAttr>(entry))
+      for (int64_t field : fields.asArrayRef())
+        bits += field >= 0 && (size_t)field < fieldWidths.size() &&
+                        fieldWidths[field] > 0
+                    ? (uint64_t)fieldWidths[field]
+                    : 1;
+    bits = std::clamp<uint64_t>(bits, 1, IntegerType::kMaxWidth);
+    types.push_back(ChannelType::get(IntegerType::get(ctx, bits)));
+  }
+  segments.push_back(static_cast<int32_t>(types.size() - start));
+  types.append(numWritePorts, ControlType::get(ctx));
+  segments.push_back(static_cast<int32_t>(numWritePorts));
+}
+
+void StateStoreOp::build(OpBuilder &odsBuilder, OperationState &odsState,
+                         ValueRange asks, ValueRange sets, ValueRange nexts,
+                         ValueRange gos, ArrayRef<int64_t> fieldWidths,
+                         ArrayRef<APInt> fieldInits, int64_t fsmField,
+                         ArrayRef<int64_t> fieldArray,
+                         ArrayRef<int64_t> fieldElem,
+                         ArrayRef<SmallVector<int64_t>> readFields,
+                         ArrayRef<int64_t> writeSet,
+                         ArrayRef<int64_t> writeNext,
+                         ArrayRef<int64_t> writeGo,
+                         ArrayRef<SmallVector<int64_t>> writeItems) {
+  MLIRContext *ctx = odsBuilder.getContext();
+  odsState.addOperands(asks);
+  odsState.addOperands(sets);
+  odsState.addOperands(nexts);
+  odsState.addOperands(gos);
+  Properties &props = odsState.getOrAddProperties<Properties>();
+  llvm::copy(ArrayRef<int32_t>({static_cast<int32_t>(asks.size()),
+                                static_cast<int32_t>(sets.size()),
+                                static_cast<int32_t>(nexts.size()),
+                                static_cast<int32_t>(gos.size())}),
+             props.operandSegmentSizes.begin());
+  auto lists = [&](ArrayRef<SmallVector<int64_t>> values) {
+    SmallVector<Attribute> entries;
+    for (const SmallVector<int64_t> &value : values)
+      entries.push_back(odsBuilder.getDenseI64ArrayAttr(value));
+    return odsBuilder.getArrayAttr(entries);
+  };
+  props.fieldWidths = odsBuilder.getDenseI64ArrayAttr(fieldWidths);
+  // each init at its own width: the verifier refuses one that is not the
+  // field's, rather than the builder cutting or widening it
+  SmallVector<Attribute> inits;
+  for (const APInt &init : fieldInits)
+    inits.push_back(
+        IntegerAttr::get(IntegerType::get(ctx, init.getBitWidth()), init));
+  props.fieldInits = odsBuilder.getArrayAttr(inits);
+  // the defaults are left out, as the printer leaves them out
+  if (fsmField != -1)
+    props.fsmField = odsBuilder.getI64IntegerAttr(fsmField);
+  if (!fieldArray.empty())
+    props.fieldArray = odsBuilder.getDenseI64ArrayAttr(fieldArray);
+  if (!fieldElem.empty())
+    props.fieldElem = odsBuilder.getDenseI64ArrayAttr(fieldElem);
+  props.readFields = lists(readFields);
+  props.writeSet = odsBuilder.getDenseI64ArrayAttr(writeSet);
+  props.writeNext = odsBuilder.getDenseI64ArrayAttr(writeNext);
+  props.writeGo = odsBuilder.getDenseI64ArrayAttr(writeGo);
+  props.writeItems = lists(writeItems);
+  SmallVector<Type> types;
+  SmallVector<int32_t> segments;
+  inferResults(ctx, fieldWidths, props.readFields, writeSet.size(), types,
+               segments);
+  odsState.addTypes(types);
+  llvm::copy(segments, props.resultSegmentSizes.begin());
+}
+
+ParseResult StateStoreOp::parse(OpAsmParser &parser, OperationState &result) {
+  using Operand = OpAsmParser::UnresolvedOperand;
+  SmallVector<Operand> asks, sets, nexts, gos;
+  SmallVector<Type> setTypes, nextTypes;
+  llvm::SMLoc loc = parser.getCurrentLocation();
+  // the groups, each after its keyword and in this order; a channel is
+  // written with its type, a control alone
+  auto controls = [&](StringRef keyword,
+                      SmallVectorImpl<Operand> &operands) -> ParseResult {
+    if (failed(parser.parseOptionalKeyword(keyword)))
+      return success();
+    llvm::SMLoc at = parser.getCurrentLocation();
+    if (parser.parseOperandList(operands, OpAsmParser::Delimiter::Paren))
+      return failure();
+    if (operands.empty())
+      return parser.emitError(at) << "'" << keyword << "' takes operands";
+    return success();
+  };
+  auto channels = [&](StringRef keyword, SmallVectorImpl<Operand> &operands,
+                      SmallVectorImpl<Type> &types) -> ParseResult {
+    if (failed(parser.parseOptionalKeyword(keyword)))
+      return success();
+    llvm::SMLoc at = parser.getCurrentLocation();
+    if (parser.parseCommaSeparatedList(
+            OpAsmParser::Delimiter::Paren, [&]() -> ParseResult {
+              Operand operand;
+              Type type;
+              llvm::SMLoc typeLoc;
+              if (parser.parseOperand(operand) || parser.parseColon())
+                return failure();
+              typeLoc = parser.getCurrentLocation();
+              if (parseHandshakeType(parser, type))
+                return failure();
+              if (!isa<ChannelType>(type))
+                return parser.emitError(typeLoc)
+                       << "'" << keyword << "' takes channels, not " << type;
+              operands.push_back(operand);
+              types.push_back(type);
+              return success();
+            }))
+      return failure();
+    if (operands.empty())
+      return parser.emitError(at) << "'" << keyword << "' takes operands";
+    return success();
+  };
+  if (controls("ask", asks) || channels("set", sets, setTypes) ||
+      channels("next", nexts, nextTypes) || controls("go", gos) ||
+      parser.parseOptionalAttrDict(result.attributes))
+    return failure();
+
+  // The result types follow from the attributes; refuse here what they
+  // could not be computed from, and leave the rest to the verifier.
+  NamedAttrList &attrs = result.attributes;
+  auto widths = dyn_cast_or_null<DenseI64ArrayAttr>(attrs.get("fieldWidths"));
+  if (!widths)
+    return parser.emitError(loc, "expects 'fieldWidths', an array<i64: ...> "
+                                 "of the fields' widths");
+  auto reads = dyn_cast_or_null<ArrayAttr>(attrs.get("readFields"));
+  if (!reads)
+    return parser.emitError(loc, "expects 'readFields', an array of "
+                                 "array<i64: ...>, the fields of each read "
+                                 "port");
+  auto writeSet = dyn_cast_or_null<DenseI64ArrayAttr>(attrs.get("writeSet"));
+  if (!writeSet)
+    return parser.emitError(loc, "expects 'writeSet', an array<i64: ...> "
+                                 "with an entry per write port");
+  SmallVector<Type> types;
+  SmallVector<int32_t> segments;
+  inferResults(parser.getContext(), widths.asArrayRef(), reads,
+               writeSet.size(), types, segments);
+  result.addTypes(types);
+  Properties &props = result.getOrAddProperties<Properties>();
+  llvm::copy(segments, props.resultSegmentSizes.begin());
+  llvm::copy(ArrayRef<int32_t>({static_cast<int32_t>(asks.size()),
+                                static_cast<int32_t>(sets.size()),
+                                static_cast<int32_t>(nexts.size()),
+                                static_cast<int32_t>(gos.size())}),
+             props.operandSegmentSizes.begin());
+
+  Type control = ControlType::get(parser.getContext());
+  if (parser.resolveOperands(asks, control, result.operands) ||
+      parser.resolveOperands(sets, setTypes, loc, result.operands) ||
+      parser.resolveOperands(nexts, nextTypes, loc, result.operands) ||
+      parser.resolveOperands(gos, control, result.operands))
+    return failure();
+  return success();
+}
+
+void StateStoreOp::print(OpAsmPrinter &p) {
+  auto controls = [&](StringRef keyword, ValueRange operands) {
+    if (operands.empty())
+      return;
+    p << " " << keyword << "(";
+    p.printOperands(operands);
+    p << ")";
+  };
+  auto channels = [&](StringRef keyword, ValueRange operands) {
+    if (operands.empty())
+      return;
+    p << " " << keyword << "(";
+    llvm::interleaveComma(operands, p, [&](Value operand) {
+      p << operand << " : ";
+      printHandshakeType(p, operand.getType());
+    });
+    p << ")";
+  };
+  controls("ask", getAsks());
+  channels("set", getSets());
+  channels("next", getNexts());
+  controls("go", getGos());
+  // the segments follow from the groups, and the defaults are left out
+  SmallVector<StringRef> elided = {getOperandSegmentSizeAttr(),
+                                   getResultSegmentSizeAttr()};
+  if (static_cast<int64_t>(getFsmField()) == -1)
+    elided.push_back(getFsmFieldAttrName());
+  if (getFieldArray().empty())
+    elided.push_back(getFieldArrayAttrName());
+  if (getFieldElem().empty())
+    elided.push_back(getFieldElemAttrName());
+  p.printOptionalAttrDict((*this)->getAttrs(), elided);
+}
+
+std::string StateStoreOp::getOperandName(unsigned idx) {
+  assert(idx < getNumOperands() && "index too high");
+  static constexpr StringLiteral names[] = {"ask", "set", "next", "go"};
+  for (unsigned group = 0; group < 4; ++group) {
+    auto [start, length] = getODSOperandIndexAndLength(group);
+    if (idx >= start && idx < start + length)
+      return (names[group] + Twine(idx - start)).str();
+  }
+  llvm_unreachable("an operand in no group");
+}
+
+std::string StateStoreOp::getResultName(unsigned idx) {
+  assert(idx < getNumResults() && "index too high");
+  static constexpr StringLiteral names[] = {"val", "ack"};
+  for (unsigned group = 0; group < 2; ++group) {
+    auto [start, length] = getODSResultIndexAndLength(group);
+    if (idx >= start && idx < start + length)
+      return (names[group] + Twine(idx - start)).str();
+  }
+  llvm_unreachable("a result in no group");
+}
+
+LogicalResult StateStoreOp::verify() {
+  MLIRContext *ctx = getContext();
+  for (Value operand : getOperands()) {
+    Type type = operand.getType();
+    if (auto channel = dyn_cast<ChannelType>(type);
+        channel && channel.getNumExtraSignals())
+      return emitOpError("carries no extra signal, but an operand is ")
+             << type;
+    if (auto control = dyn_cast<ControlType>(type);
+        control && control.getNumExtraSignals())
+      return emitOpError("carries no extra signal, but an operand is ")
+             << type;
+  }
+
+  // the fields
+  ArrayRef<int64_t> widths = getFieldWidths();
+  size_t numFields = widths.size();
+  if (numFields == 0)
+    return emitOpError("has no field");
+  for (auto [field, width] : llvm::enumerate(widths))
+    if (width < 1)
+      return emitOpError() << "field " << field << " is " << width
+                           << " bits wide: a field has at least one bit";
+  if (getFieldInits().size() != numFields)
+    return emitOpError() << "has " << numFields << " fields but "
+                         << getFieldInits().size()
+                         << " inits: one init per field";
+  ArrayRef<int64_t> arrayOf = getFieldArray(), elemOf = getFieldElem();
+  if (!arrayOf.empty() && arrayOf.size() != numFields)
+    return emitOpError() << "has " << numFields << " fields but "
+                         << arrayOf.size()
+                         << " entries in 'fieldArray': one per field, or none";
+  if (elemOf.size() != arrayOf.size())
+    return emitOpError() << "has " << arrayOf.size()
+                         << " entries in 'fieldArray' but " << elemOf.size()
+                         << " in 'fieldElem': one of each per field, or none";
+  for (auto [field, init] : llvm::enumerate(getFieldInits())) {
+    Type want = IntegerType::get(ctx, widths[field]);
+    auto attr = dyn_cast<IntegerAttr>(init);
+    if (!attr || attr.getType() != want)
+      return emitOpError() << "field " << field << "'s init must be an "
+                           << "integer of type " << want << ", but is "
+                           << init;
+  }
+  auto arrayOfField = [&](int64_t field) {
+    return arrayOf.empty() ? -1 : arrayOf[field];
+  };
+  // array id -> (element index -> field)
+  std::map<int64_t, std::map<int64_t, int64_t>> arrays;
+  for (size_t field = 0; field < arrayOf.size(); ++field) {
+    int64_t array = arrayOf[field], elem = elemOf[field];
+    if (array < -1)
+      return emitOpError() << "field " << field << " is in array " << array
+                           << ": an array id is 0 or more, and -1 says a "
+                              "scalar";
+    if (array == -1)
+      continue;
+    if (elem < 0)
+      return emitOpError() << "field " << field << " is element " << elem
+                           << " of array " << array
+                           << ": an element's index is 0 or more";
+    auto [it, fresh] = arrays[array].try_emplace(elem, field);
+    if (!fresh)
+      return emitOpError() << "fields " << it->second << " and " << field
+                           << " are both element " << elem << " of array "
+                           << array;
+    int64_t first = arrays[array].begin()->second;
+    if (widths[first] != widths[field])
+      return emitOpError() << "the elements of array " << array
+                           << " differ in width: field " << first << " is "
+                           << widths[first] << " bits, field " << field
+                           << " is " << widths[field];
+  }
+  // an I64Attr's getter is unsigned: -1 comes back as its bits
+  int64_t fsm = static_cast<int64_t>(getFsmField());
+  if (fsm < -1 || fsm >= (int64_t)numFields)
+    return emitOpError() << "'fsmField' is field " << fsm
+                         << ", but the store has " << numFields
+                         << " fields (-1: none)";
+
+  // the read ports
+  ArrayAttr reads = getReadFields();
+  if (getAsks().size() != reads.size())
+    return emitOpError() << "has " << getAsks().size() << " asks but "
+                         << reads.size()
+                         << " read ports in 'readFields': one ask per read "
+                            "port";
+  for (auto [port, entry] : llvm::enumerate(reads)) {
+    auto fields = dyn_cast<DenseI64ArrayAttr>(entry);
+    if (!fields)
+      return emitOpError() << "read port " << port
+                           << "'s fields must be an array<i64: ...>, not "
+                           << entry;
+    if (fields.empty())
+      return emitOpError() << "read port " << port << " answers no field";
+    for (int64_t field : fields.asArrayRef())
+      if (field < 0 || field >= (int64_t)numFields)
+        return emitOpError() << "read port " << port << " answers field "
+                             << field << ", but the store has " << numFields
+                             << " fields";
+  }
+
+  // the write ports and their channels
+  ArrayRef<int64_t> writeSet = getWriteSet(), writeNext = getWriteNext(),
+                    writeGo = getWriteGo();
+  ArrayAttr writeItems = getWriteItems();
+  size_t numPorts = writeSet.size();
+  if (writeNext.size() != numPorts || writeGo.size() != numPorts ||
+      writeItems.size() != numPorts)
+    return emitOpError() << "has " << numPorts << " write ports in "
+                         << "'writeSet' but " << writeNext.size()
+                         << " in 'writeNext', " << writeGo.size()
+                         << " in 'writeGo' and " << writeItems.size()
+                         << " in 'writeItems': one entry per write port in "
+                            "each";
+  // each channel of a group is one write port's
+  auto owned = [&](ArrayRef<int64_t> channelOf, size_t numChannels,
+                   StringRef what) -> LogicalResult {
+    SmallVector<int64_t> owner(numChannels, -1);
+    for (auto [port, channel] : llvm::enumerate(channelOf)) {
+      if (channel == -1)
+        continue;
+      if (channel < 0 || channel >= (int64_t)numChannels)
+        return emitOpError() << "write port " << port << "'s " << what
+                             << " is " << what << "s[" << channel
+                             << "], but there are " << numChannels;
+      if (owner[channel] != -1)
+        return emitOpError() << what << "s[" << channel
+                             << "] belongs to write ports " << owner[channel]
+                             << " and " << port;
+      owner[channel] = port;
+    }
+    for (auto [channel, port] : llvm::enumerate(owner))
+      if (port == -1)
+        return emitOpError() << what << "s[" << channel
+                             << "] belongs to no write port";
+    return success();
+  };
+  if (failed(owned(writeSet, getSets().size(), "set")) ||
+      failed(owned(writeNext, getNexts().size(), "next")) ||
+      failed(owned(writeGo, getGos().size(), "go")))
+    return failure();
+  bool anyNext = false;
+  for (size_t port = 0; port < numPorts; ++port) {
+    if (writeSet[port] == -1 && writeNext[port] == -1 && writeGo[port] == -1)
+      return emitOpError() << "write port " << port
+                           << " has no channel: a write port has a set, a "
+                              "next or a go";
+    if (writeNext[port] == -1)
+      continue;
+    anyNext = true;
+    if (fsm == -1)
+      return emitOpError() << "write port " << port
+                           << " has a next, but no 'fsmField' says which "
+                              "field it writes";
+    Type want = IntegerType::get(ctx, widths[fsm]);
+    auto next = cast<ChannelType>(getNexts()[writeNext[port]].getType());
+    if (next.getDataType() != want)
+      return emitOpError() << "write port " << port << "'s next carries "
+                           << next.getDataType() << ", but field " << fsm
+                           << " ('fsmField') is " << want;
+  }
+  if (anyNext && arrayOfField(fsm) != -1)
+    return emitOpError() << "the next channels write field " << fsm
+                         << " ('fsmField') as a scalar, but it is element "
+                         << elemOf[fsm] << " of array " << arrayOfField(fsm)
+                         << ": an element is written only through its array";
+
+  // the items of each write port's set
+  static constexpr StringLiteral parts[] = {"", "enable", "index", "value"};
+  for (auto [port, entry] : llvm::enumerate(writeItems)) {
+    auto flat = dyn_cast<DenseI64ArrayAttr>(entry);
+    if (!flat || flat.size() % 4)
+      return emitOpError() << "write port " << port << "'s items must be an "
+                           << "array<i64: ...> of (offset, width, kind, "
+                              "target) quadruples, not "
+                           << entry;
+    ArrayRef<int64_t> items = flat.asArrayRef();
+    if (!items.empty() && writeSet[port] == -1)
+      return emitOpError() << "write port " << port
+                           << " has items but no set to take them from";
+    int64_t setBits =
+        writeSet[port] == -1
+            ? 0
+            : cast<ChannelType>(getSets()[writeSet[port]].getType())
+                  .getDataBitWidth();
+    // bit -> the item taking it; field -> written; array -> its parts
+    std::map<int64_t, size_t> bitOwner;
+    llvm::SmallDenseSet<int64_t> written;
+    if (writeNext[port] != -1)
+      written.insert(fsm);
+    std::map<int64_t, std::array<int64_t, 4>> arrayParts;
+    for (size_t item = 0; item < items.size() / 4; ++item) {
+      int64_t offset = items[4 * item], width = items[4 * item + 1],
+              kind = items[4 * item + 2], target = items[4 * item + 3];
+      if (kind < kField || kind > kArrayValue)
+        return emitOpError() << "write port " << port << "'s item " << item
+                             << " is of kind " << kind
+                             << ": 0 (a field), or 1, 2, 3 (an array's "
+                                "enable, index, value)";
+      if (offset < 0 || width < 1)
+        return emitOpError() << "write port " << port << "'s item " << item
+                             << " takes " << width << " bits at offset "
+                             << offset
+                             << ": a slice of one bit or more, at offset 0 "
+                                "or more";
+      if (offset + width > setBits)
+        return emitOpError() << "write port " << port << "'s set is "
+                             << setBits << " bits, narrower than its item "
+                             << item << " (bits " << offset << " to "
+                             << offset + width - 1 << ")";
+      for (int64_t bit = offset; bit < offset + width; ++bit) {
+        auto [it, fresh] = bitOwner.try_emplace(bit, item);
+        if (!fresh)
+          return emitOpError() << "write port " << port << "'s items "
+                               << it->second << " and " << item
+                               << " overlap at bit " << bit;
+      }
+      if (kind == kField) {
+        if (target < 0 || target >= (int64_t)numFields)
+          return emitOpError() << "write port " << port << " writes field "
+                               << target << ", but the store has "
+                               << numFields << " fields";
+        // (an element of an array may be written directly, beside the
+        // array's port: checked against the port's parts below)
+        if (!written.insert(target).second)
+          return emitOpError() << "write port " << port << " writes field "
+                               << target << " twice";
+        if (width != widths[target])
+          return emitOpError() << "write port " << port << " writes field "
+                               << target << " of " << widths[target]
+                               << " bits with " << width;
+        continue;
+      }
+      auto array = arrays.find(target);
+      if (array == arrays.end())
+        return emitOpError() << "write port " << port << " writes array "
+                             << target << ", which has no element";
+      std::array<int64_t, 4> &have =
+          arrayParts.try_emplace(target, std::array<int64_t, 4>{0, 0, 0, 0})
+              .first->second;
+      if (have[kind]++)
+        return emitOpError() << "write port " << port << " gives array "
+                             << target << "'s " << parts[kind] << " twice";
+      if (kind == kArrayEnable && width != 1)
+        return emitOpError() << "write port " << port << "'s enable of array "
+                             << target << " is " << width
+                             << " bits: an enable is one bit";
+      int64_t elemWidth = widths[array->second.begin()->second];
+      if (kind == kArrayValue && width != elemWidth)
+        return emitOpError() << "write port " << port << "'s value for array "
+                             << target << " is " << width
+                             << " bits, but its elements are " << elemWidth;
+    }
+    for (auto &[array, have] : arrayParts)
+      for (int64_t kind = kArrayEnable; kind <= kArrayValue; ++kind)
+        if (!have[kind])
+          return emitOpError() << "write port " << port << " writes array "
+                               << array << " without its " << parts[kind]
+                               << ": an array's write is its enable, index "
+                                  "and value";
+    // An element written directly is not also written through its array's
+    // port by the same write port: the two would land in one take, and
+    // nothing says which comes last.
+    for (int64_t field : written)
+      if (int64_t array = arrayOfField(field);
+          array != -1 && arrayParts.count(array))
+        return emitOpError()
+                 << "write port " << port << " writes element "
+                 << elemOf[field] << " of array " << array
+                 << " directly and the array through its port: a write port "
+                    "writes an array one way";
+  }
+
+  // the results, as the attributes give them
+  SmallVector<Type> types;
+  SmallVector<int32_t> segments;
+  inferResults(ctx, widths, reads, numPorts, types, segments);
+  if (!llvm::equal(getResultTypes(), types)) {
+    InFlightDiagnostic diag = emitOpError("results must be ");
+    llvm::interleaveComma(types, diag);
+    return diag << " for its attributes";
+  }
+  return success();
+}
+
+//===----------------------------------------------------------------------===//
+// WatchedMergeOp
+//===----------------------------------------------------------------------===//
+
+void WatchedMergeOp::build(OpBuilder &odsBuilder, OperationState &odsState,
+                           ValueRange dataOperands, bool leftSlots) {
+  assert(!dataOperands.empty() && "a watched merge has an input");
+  odsState.addOperands(dataOperands);
+  if (leftSlots)
+    odsState.getOrAddProperties<Properties>().leftSlots =
+        odsBuilder.getUnitAttr();
+  odsState.addTypes(dataOperands.front().getType());
+  odsState.types.append(dataOperands.size(),
+                        ControlType::get(odsBuilder.getContext()));
+}
+
+ParseResult WatchedMergeOp::parse(OpAsmParser &parser, OperationState &result) {
+  SmallVector<OpAsmParser::UnresolvedOperand> operands;
+  Type type;
+  llvm::SMLoc loc = parser.getCurrentLocation();
+  if (parser.parseOperandList(operands) ||
+      parser.parseOptionalAttrDict(result.attributes) || parser.parseColon() ||
+      parseHandshakeType(parser, type))
+    return failure();
+  if (operands.empty())
+    return parser.emitError(loc, "expects at least one input");
+  // the output's type is the inputs', and each input has its control
+  result.addTypes(type);
+  result.types.append(operands.size(), ControlType::get(parser.getContext()));
+  return parser.resolveOperands(operands, type, result.operands);
+}
+
+void WatchedMergeOp::print(OpAsmPrinter &p) {
+  p << " ";
+  p.printOperands(getDataOperands());
+  p.printOptionalAttrDict((*this)->getAttrs());
+  p << " : ";
+  printHandshakeType(p, getOut().getType());
+}
+
+std::string WatchedMergeOp::getOperandName(unsigned idx) {
+  assert(idx < getNumOperands() && "index too high");
+  return "ins_" + std::to_string(idx);
+}
+
+std::string WatchedMergeOp::getResultName(unsigned idx) {
+  assert(idx < getNumResults() && "index too high");
+  return idx == 0 ? "outs" : "left" + std::to_string(idx - 1);
+}
+
+LogicalResult WatchedMergeOp::verify() {
+  if (getDataOperands().empty())
+    return emitOpError("expects at least one input");
+  Type type = getOut().getType();
+  auto extraSignals = [](Type t) {
+    if (auto channel = dyn_cast<ChannelType>(t))
+      return channel.getNumExtraSignals();
+    return cast<ControlType>(t).getNumExtraSignals();
+  };
+  if (extraSignals(type))
+    return emitOpError("carries no extra signal, but its output is ") << type;
+  for (auto [i, input] : llvm::enumerate(getDataOperands()))
+    if (input.getType() != type)
+      return emitOpError() << "input " << i << " is " << input.getType()
+                           << ", but the output is " << type
+                           << ": the inputs are of the output's type";
+  if (getLefts().size() != getDataOperands().size())
+    return emitOpError() << "has " << getDataOperands().size()
+                         << " inputs but " << getLefts().size()
+                         << " `left` controls: one an input";
+  for (Value left : getLefts())
+    if (extraSignals(left.getType()))
+      return emitOpError("carries no extra signal, but a `left` is ")
+             << left.getType();
   return success();
 }
 

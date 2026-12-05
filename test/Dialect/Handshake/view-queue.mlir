@@ -64,6 +64,40 @@ handshake.func @count(%x: !handshake.channel<i8>, %t: !handshake.control<>,
   end %o, %k, %v : <i8>, <>, <i3>
 }
 
+// With no slot, the view of a channel fed from outside: two readers of one
+// token, asked about with the token shown. The count is one bit (0 or 1
+// token on `ins`), then the token: 9 bits.
+// CHECK-LABEL: handshake.func @noSlot
+// CHECK: %outs:2, %took:2, %view = view_queue %arg0 take(%arg1, %arg2) ask(%arg3) {numSlots = 0 : i64, peek = 1 : i64, rates = array<i64: 1, 1>} : <i8>
+// CHECK: end %outs#0, %outs#1, %took#0, %took#1, %view : <i8>, <i8>, <>, <>, <i9>
+handshake.func @noSlot(%in: !handshake.channel<i8>, %t0: !handshake.control<>,
+                       %t1: !handshake.control<>, %a: !handshake.control<>, ...)
+    -> (!handshake.channel<i8>, !handshake.channel<i8>, !handshake.control<>,
+        !handshake.control<>, !handshake.channel<i9>)
+    attributes {argNames = ["in", "t0", "t1", "a"],
+                resNames = ["o0", "o1", "k0", "k1", "v"]} {
+  %o:2, %k:2, %v = view_queue %in take(%t0, %t1) ask(%a)
+      {numSlots = 0 : i64, rates = array<i64: 1, 1>, peek = 1 : i64} : <i8>
+  end %o#0, %o#1, %k#0, %k#1, %v : <i8>, <i8>, <>, <>, <i9>
+}
+
+// With no slot and an ask with no token shown, the view is the count's bit;
+// with no ask, a reader alone.
+// CHECK-LABEL: handshake.func @noSlotCount
+// CHECK: %outs, %took, %view = view_queue %arg0 take(%arg1) ask(%arg2) {numSlots = 0 : i64, rates = array<i64: 1>} : <i32>
+// CHECK: %outs_0, %took_1 = view_queue %arg3 take(%arg4) {numSlots = 0 : i64, rates = array<i64: 1>} : <i32>
+// CHECK: end %outs, %took, %view, %outs_0, %took_1 : <i32>, <>, <i1>, <i32>, <>
+handshake.func @noSlotCount(%x: !handshake.channel<i32>, %t: !handshake.control<>,
+                            %a: !handshake.control<>, %y: !handshake.channel<i32>,
+                            %u: !handshake.control<>, ...)
+    -> (!handshake.channel<i32>, !handshake.control<>, !handshake.channel<i1>,
+        !handshake.channel<i32>, !handshake.control<>)
+    attributes {argNames = ["x", "t", "a", "y", "u"], resNames = ["o", "k", "v", "p", "l"]} {
+  %o, %k, %v = view_queue %x take(%t) ask(%a) {numSlots = 0 : i64, rates = array<i64: 1>} : <i32>
+  %p, %l = view_queue %y take(%u) {numSlots = 0 : i64, rates = array<i64: 1>} : <i32>
+  end %o, %k, %v, %p, %l : <i32>, <>, <i1>, <i32>, <>
+}
+
 // The generic form, with every segment and type written out, is the same op.
 // CHECK-LABEL: handshake.func @generic
 // CHECK: %outs, %took = view_queue %arg0 take(%arg1) {numSlots = 2 : i64, rates = array<i64: 1>} : <i8>

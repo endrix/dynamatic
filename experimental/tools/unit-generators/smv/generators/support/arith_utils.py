@@ -9,8 +9,13 @@ def generate_binary_op_handshake_manager(name, params):
 
     if impl == "sequential":
         return _generate_handshake_manager_sequential(name, latency)
+    # the product of no latency is the operands joined
+    if impl == "comb":
+        if latency != 0:
+            raise ValueError(f"impl 'comb' has latency 0, not {latency}")
+        return _generate_handshake_manager_no_lat(name)
     if impl != "pipelined":
-        raise ValueError(f"unknown impl {impl!r} (pipelined or sequential)")
+        raise ValueError(f"unknown impl {impl!r} (pipelined, sequential or comb)")
     if latency == 0:
         return _generate_handshake_manager_no_lat(name)
     else:

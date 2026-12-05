@@ -146,8 +146,8 @@ exported design then instantiates once per kind and not once per width. Such a u
 is characterized once, from its generator, which also covers the units that
 carry an extra signal and are still generated. (The init has no model
 entry yet and is not characterized at all; nor are the join, the blocker, the
-queue, the view queue, the bundle and the unbundle, which the
-characterization skips. Of the
+queue, the view queue, the state store, the watched merge, the bundle and the
+unbundle, which the characterization skips. Of the
 sequential dividers only `divui` has a model entry,
 `handshake.divui.sequential`; a sequential `divsi`, `remui` or `remsi` is
 timed by its pipelined entry.)
@@ -1143,6 +1143,46 @@ and on VR and VD (a take request reaches its tokens' valid in the cycle
 it arrives); and no data delay,
 since no data path runs from an input to an output: the tokens and the
 answers leave registers. `test/Transforms/BufferPlacement/view-queue-timing.mlir`
+holds the placer to the row.
+
+A view queue with no slot (`numSlots = 0`, the view of a channel fed from
+outside) is another circuit and has its own row,
+`handshake.view_queue.no_slot`, which `TimingDatabase::getModel` takes for
+it where the model has one (the base row otherwise). It is composed the same
+way and not measured either: latency 0; the mux's 1.117 ns on valid, ready,
+VR and VD, as above; and 1.117 ns of data delay too, since here the data do
+pass from an input to an output: a take's token is `ins` itself (a wire),
+and the answer is `ins` and its valid through the multiplexer that holds an
+answer not taken. One LUT level holds for the readers of the views the
+round builds today (a grant reads the requests of the readers before it);
+it is not a bound for many readers.
+
+`handshake.state_store`, an actor's state for an elastic round, is on
+`skipping_units_generated` too (its parameters, the fields and the ports,
+have no range), and its FPGA row is composed in the same way, not measured:
+latency 0; 1.117 ns on the valid path and on VR (a write port's channels
+reach each other's ready and the acknowledgment's valid through one LUT);
+no ready delay (a read's ask is ready when its answer is, a wire, and an
+acknowledgment's ready reaches only a register); and no data delay and no
+VD, since the answers' data are the registers and a write's data reach
+nothing but them. `test/Transforms/BufferPlacement/state-store-timing.mlir`
+holds the placer to both rows.
+
+`handshake.watched_merge`, the port several exclusive writers push to with
+each writer's watch of its push, is on `skipping_units_generated` too, and
+its FPGA row is composed, not measured: the unit is a lazy fork on each
+input in front of a merge, so its row is the merge's with a fork's added.
+The FPGA model has no row for a lazy fork; its fork's row stands for it
+(0.1 ns on valid and on ready, no data delay: both are an AND over the
+other side's handshake). So: latency 0; the merge's data delay (1.117 to
+1.127 ns by width: the data pass the merge's multiplexer and the fork's
+wire); 1.217 ns on valid (1.117 + 0.1), 1.223 ns on ready (1.123 + 0.1) and
+1.226 ns on VR (1.126 + 0.1: an input's valid reaches another's ready
+through the fork's AND and the merge's selection). The model has no class
+for the two paths the lazy forks add from a ready to a valid (a `left`'s
+ready to the output's valid, the output's ready to a `left`'s valid); with
+`leftSlots` the first of them starts at the slot's register. The PDK models
+have no row for it. `test/Transforms/BufferPlacement/watched-merge-timing.mlir`
 holds the placer to the row.
 
 Latency is not measured here. `main.py` copies each unit's latency table from

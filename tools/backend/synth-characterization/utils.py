@@ -65,8 +65,10 @@ skipping_units_generated = [
     "handshake.spec_save_commit",
     "handshake.speculating_branch",
     "handshake.speculator",
+    "handshake.state_store",
     "handshake.unbundle",
     "handshake.view_queue",
+    "handshake.watched_merge",
 ]
 
 # Units outside `handshake.` that the lowering builds itself and that a

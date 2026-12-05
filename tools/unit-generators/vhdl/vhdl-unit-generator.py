@@ -181,6 +181,8 @@ if __name__ == "__main__":
     generators.add("handshake", "bundle")
     generators.add("handshake", "queue")
     generators.add("handshake", "view_queue")
+    generators.add("handshake", "state_store")
+    generators.add("handshake", "watched_merge")
     generators.add("handshake", "unbundle")
     generators.add("handshake", "uitofp")
     generators.add("handshake", "sitofp")
