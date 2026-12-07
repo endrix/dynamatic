@@ -518,12 +518,24 @@ void WriteModData::writeSignalDeclarations(
           // a memory's data signals: a RAM of one-bit words (an actor's
           // array of booleans) has std_logic_vector(0 downto 0) ports on
           // the generated RAM and controller alike.
+          // The names tested are the port's, not the whole signal's: an
+          // instance result's signal is `<instance>_<port>`, and an instance
+          // named for what it computes (MPEG-4's `..._DCRaddressing_...`)
+          // made every one-bit port of it a vector -- a RAM's `loadEn` and
+          // `storeEn` too, which the generated RAM and controller declare
+          // std_logic (GHDL: "can't associate").
+          std::string port = valueAndName.second;
+          if (auto res = dyn_cast<OpResult>(valueAndName.first))
+            if (auto instOp = dyn_cast<hw::InstanceOp>(res.getOwner()))
+              port = "_" + getHWModule(instOp)
+                               .getOutputNamesStr()[res.getResultNumber()]
+                               .str();
           bool forceArrayType =
-              valueAndName.second.find("_address") != std::string::npos ||
-              valueAndName.second.find("_loadAddr") != std::string::npos ||
-              valueAndName.second.find("_storeAddr") != std::string::npos ||
-              valueAndName.second.find("_loadData") != std::string::npos ||
-              valueAndName.second.find("_storeData") != std::string::npos;
+              port.find("_address") != std::string::npos ||
+              port.find("_loadAddr") != std::string::npos ||
+              port.find("_storeAddr") != std::string::npos ||
+              port.find("_loadData") != std::string::npos ||
+              port.find("_storeData") != std::string::npos;
 
           writeDeclaration(valueAndName.second,
                            !forceArrayType
