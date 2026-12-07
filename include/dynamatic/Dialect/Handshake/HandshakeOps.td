@@ -578,17 +578,21 @@ def StateStoreOp : Handshake_Op<"state_store", [
     THE CONTRACT ITS USER KEEPS. An answer's data come straight from the
     registers, so NO WRITE MAY BE TAKEN WHILE AN ANSWER IS PENDING (asked
     and not yet taken): a write landing then changes the data under a raised
-    valid. An elastic round keeps this by construction. A write port takes
-    its channels together, its `set` being the firing's one state result and
-    its `go` the departure of every push, so when it takes every result of
-    the firing's body has left; a body consumes its arguments (its read
-    answer among them) no later than its last result leaves, and the
-    decision's answers are consumed when the chosen firing's start is, so
-    every answer of the attempt has been taken by the cycle the write is,
-    and the registers change at the edge after. The store cannot enforce it
-    itself: a firing's read is released by its write being taken, so a
-    store that refused a write while an answer is pending would close a
-    logic loop through the firing.
+    valid. An elastic round keeps this by construction. Its decision's
+    answer: where a firing writes a field the decision reads, the decision
+    ends in one slot whose ready is a register (ONE_SLOT_BREAK_R), which
+    takes it whole in the cycle it is made, before any firing it chooses
+    starts (the chosen firing's start alone is not enough: a slot on
+    another branch's way, or the start leaving before the branch's other
+    copies, leaves the answer pending while the firing writes). A firing's
+    own answer: a write port takes its channels together, its `set` being
+    the firing's one state result and its `go` the departure of every push,
+    so when it takes every result of the firing's body has left, and a body
+    consumes its arguments (its read answer among them) no later than its
+    last result leaves. The store cannot enforce it itself: a firing's read
+    is released by its write being taken, so a store that refused a write
+    while an answer is pending would close a logic loop through the
+    firing.
 
     The result types follow from the attributes: `vals[i]` an integer of the
     widths of `readFields[i]` added, one `acks` control a write port. The
