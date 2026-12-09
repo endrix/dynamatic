@@ -9,7 +9,7 @@
 
 // CHECK-LABEL: hw.module @counter(
 // CHECK: hw.instance "state_store0" @handshake_state_store_0(ask0: %aD: !handshake.control<>, ask1: %a0: !handshake.control<>, set0: %s0: !handshake.channel<i32>, next0: %n0: !handshake.channel<i2>, next1: %n1: !handshake.channel<i2>, go0: %g0: !handshake.control<>, clk: %clk: i1, rst: %rst: i1) -> (val0: !handshake.channel<i2>, val1: !handshake.channel<i32>, ack0: !handshake.control<>, ack1: !handshake.control<>)
-// CHECK: hw.module.extern @handshake_state_store_0(in %ask0 : !handshake.control<>, in %ask1 : !handshake.control<>, in %set0 : !handshake.channel<i32>, in %next0 : !handshake.channel<i2>, in %next1 : !handshake.channel<i2>, in %go0 : !handshake.control<>, in %clk : i1, in %rst : i1, out val0 : !handshake.channel<i2>, out val1 : !handshake.channel<i32>, out ack0 : !handshake.control<>, out ack1 : !handshake.control<>) attributes {hw.name = "handshake.state_store", hw.parameters = {FIELD_ARRAY = "[]", FIELD_ELEM = "[]", FIELD_INITS = "[5,0]", FIELD_WIDTHS = "[32,2]", FSM_FIELD = "1", READ_FIELDS = "{{\[\[}}1],[0]]", SET_WIDTHS = "[32]", WRITE_GO = "[0,-1]", WRITE_ITEMS = "{{\[\[}}0,32,0,0],[]]", WRITE_NEXT = "[0,1]", WRITE_SET = "[0,-1]"}}
+// CHECK: hw.module.extern @handshake_state_store_0(in %ask0 : !handshake.control<>, in %ask1 : !handshake.control<>, in %set0 : !handshake.channel<i32>, in %next0 : !handshake.channel<i2>, in %next1 : !handshake.channel<i2>, in %go0 : !handshake.control<>, in %clk : i1, in %rst : i1, out val0 : !handshake.channel<i2>, out val1 : !handshake.channel<i32>, out ack0 : !handshake.control<>, out ack1 : !handshake.control<>) attributes {hw.name = "handshake.state_store", hw.parameters = {FIELD_ARRAY = "[]", FIELD_ELEM = "[]", FIELD_INITS = "[5,0]", FIELD_WIDTHS = "[32,2]", FSM_FIELD = "1", READ_FIELDS = "{{\[\[}}1],[0]]", SET_WIDTHS = "[32]", WRITE_FLOATS = "[]", WRITE_GO = "[0,-1]", WRITE_ITEMS = "{{\[\[}}0,32,0,0],[]]", WRITE_NEXT = "[0,1]", WRITE_SET = "[0,-1]"}}
 handshake.func @counter(%aD: !handshake.control<>, %a0: !handshake.control<>,
                         %s0: !handshake.channel<i32>, %n0: !handshake.channel<i2>,
                         %n1: !handshake.channel<i2>, %g0: !handshake.control<>, ...)
@@ -34,7 +34,7 @@ handshake.func @counter(%aD: !handshake.control<>, %a0: !handshake.control<>,
 // decimals at their fields' widths (2^64 + 1 at 80 bits, 127 at 7), FSM_FIELD
 // -1 for none.
 // CHECK-LABEL: hw.module @registers(
-// CHECK: hw.module.extern @handshake_state_store_0(in %ask0 : !handshake.control<>, in %set0 : !handshake.channel<i101>, in %clk : i1, in %rst : i1, out val0 : !handshake.channel<i103>, out ack0 : !handshake.control<>) attributes {hw.name = "handshake.state_store", hw.parameters = {FIELD_ARRAY = "[0,0,-1,-1]", FIELD_ELEM = "[0,1,0,0]", FIELD_INITS = "[0,9,18446744073709551617,127]", FIELD_WIDTHS = "[8,8,80,7]", FSM_FIELD = "-1", READ_FIELDS = "{{\[\[}}0,1,2,3]]", SET_WIDTHS = "[101]", WRITE_GO = "[-1]", WRITE_ITEMS = "{{\[\[}}0,1,1,0,1,1,2,0,2,8,3,0,10,80,0,2,90,7,0,3]]", WRITE_NEXT = "[-1]", WRITE_SET = "[0]"}}
+// CHECK: hw.module.extern @handshake_state_store_0(in %ask0 : !handshake.control<>, in %set0 : !handshake.channel<i101>, in %clk : i1, in %rst : i1, out val0 : !handshake.channel<i103>, out ack0 : !handshake.control<>) attributes {hw.name = "handshake.state_store", hw.parameters = {FIELD_ARRAY = "[0,0,-1,-1]", FIELD_ELEM = "[0,1,0,0]", FIELD_INITS = "[0,9,18446744073709551617,127]", FIELD_WIDTHS = "[8,8,80,7]", FSM_FIELD = "-1", READ_FIELDS = "{{\[\[}}0,1,2,3]]", SET_WIDTHS = "[101]", WRITE_FLOATS = "[]", WRITE_GO = "[-1]", WRITE_ITEMS = "{{\[\[}}0,1,1,0,1,1,2,0,2,8,3,0,10,80,0,2,90,7,0,3]]", WRITE_NEXT = "[-1]", WRITE_SET = "[0]"}}
 handshake.func @registers(%a0: !handshake.control<>, %s0: !handshake.channel<i101>, ...)
     -> (!handshake.channel<i103>, !handshake.control<>)
     attributes {argNames = ["a0", "s0"], resNames = ["v0", "k0"]} {
@@ -46,6 +46,36 @@ handshake.func @registers(%a0: !handshake.control<>, %s0: !handshake.channel<i10
        writeSet = array<i64: 0>, writeNext = array<i64: -1>, writeGo = array<i64: -1>,
        writeItems = [array<i64: 0, 1, 1, 0, 1, 1, 2, 0, 2, 8, 3, 0, 10, 80, 0, 2, 90, 7, 0, 3>]}
   end %v, %k : <i103>, <>
+}
+
+// -----
+
+// Float fields: the module's ports and the RTL's parameters know only
+// bits. A float channel is a channel of its width, an init is the float's
+// bits (0.5 in f32 is 1056964608), SET_WIDTHS has the float set's width
+// beside the integer set's, and WRITE_FLOATS gives each write port's float
+// sets as pairs of a set and a field ("[]" where no port has one).
+// CHECK-LABEL: hw.module @floats(
+// CHECK: hw.module.extern @handshake_state_store_0(in %ask0 : !handshake.control<>, in %ask1 : !handshake.control<>, in %set0 : !handshake.channel<i8>, in %set1 : !handshake.channel<i32>, in %go0 : !handshake.control<>, in %clk : i1, in %rst : i1, out val0 : !handshake.channel<i32>, out val1 : !handshake.channel<i8>, out ack0 : !handshake.control<>)
+// CHECK-SAME: FIELD_INITS = "[1056964608,0]"
+// CHECK-SAME: FIELD_WIDTHS = "[32,8]"
+// CHECK-SAME: READ_FIELDS = "{{\[\[}}0],[1]]"
+// CHECK-SAME: SET_WIDTHS = "[8,32]"
+// CHECK-SAME: WRITE_FLOATS = "{{\[\[}}1,0]]"
+// CHECK-SAME: WRITE_ITEMS = "{{\[\[}}0,8,0,1]]"
+handshake.func @floats(%a0: !handshake.control<>, %a1: !handshake.control<>,
+                       %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>,
+                       %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "s0", "s1", "g0"],
+                resNames = ["v0", "v1", "k0"]} {
+  %v:2, %k = state_store ask(%a0, %a1) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>],
+       writeSet = array<i64: 0>, writeNext = array<i64: -1>, writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 1>], writeFloats = [array<i64: 1, 0>]}
+  end %v#0, %v#1, %k : <f32>, <i8>, <>
 }
 
 // -----

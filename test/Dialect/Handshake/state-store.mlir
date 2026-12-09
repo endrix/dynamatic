@@ -94,6 +94,49 @@ handshake.func @wide(%a0: !handshake.control<>, %s0: !handshake.channel<i87>, ..
   end %v, %k : <i87>, <>
 }
 
+// Float fields. Fields 0 and 1 are floats of 32 bits (their inits float
+// attributes), field 2 a counter of 8 bits. A float field is answered
+// alone, on a read port of its own whose answer is of the float's type
+// (read ports 0 and 1); the counter is on read port 2. Write port 0 takes
+// the counter in its integer set and field 0 whole in a float set
+// (`writeFloats`: pairs of a set and a field), with its go: one take for
+// everything the firing writes. `writeFloats` prints since a port has one.
+// CHECK-LABEL: handshake.func @floats
+// CHECK: %vals:3, %acks = state_store ask(%arg0, %arg1, %arg2) set(%arg3 : <i8>, %arg4 : <f32>) go(%arg5) {fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8], fieldWidths = array<i64: 32, 32, 8>, readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>], writeFloats = [array<i64: 1, 0>], writeGo = array<i64: 0>, writeItems = [array<i64: 0, 8, 0, 2>], writeNext = array<i64: -1>, writeSet = array<i64: 0>}
+// CHECK: end %vals#0, %vals#1, %vals#2, %acks : <f32>, <f32>, <i8>, <>
+handshake.func @floats(%a0: !handshake.control<>, %a1: !handshake.control<>,
+                       %a2: !handshake.control<>, %s0: !handshake.channel<i8>,
+                       %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>,
+        !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"],
+                resNames = ["v0", "v1", "v2", "k0"]} {
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>, writeNext = array<i64: -1>, writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>], writeFloats = [array<i64: 1, 0>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// A float field written alone: the port has no integer set, a float set
+// and a go.
+// CHECK-LABEL: handshake.func @floatAlone
+// CHECK: %vals, %acks = state_store ask(%arg0) set(%arg1 : <f32>) go(%arg2) {fieldInits = [5.000000e-01 : f32], fieldWidths = array<i64: 32>, readFields = [array<i64: 0>], writeFloats = [array<i64: 0, 0>], writeGo = array<i64: 0>, writeItems = [array<i64>], writeNext = array<i64: -1>, writeSet = array<i64: -1>}
+// CHECK: end %vals, %acks : <f32>, <>
+handshake.func @floatAlone(%a0: !handshake.control<>, %s0: !handshake.channel<f32>,
+                           %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.control<>)
+    attributes {argNames = ["a0", "s0", "g0"], resNames = ["v0", "k0"]} {
+  %v, %k = state_store ask(%a0) set(%s0 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32>, fieldInits = [5.000000e-01 : f32],
+       readFields = [array<i64: 0>],
+       writeSet = array<i64: -1>, writeNext = array<i64: -1>, writeGo = array<i64: 0>,
+       writeItems = [array<i64>], writeFloats = [array<i64: 0, 0>]}
+  end %v, %k : <f32>, <>
+}
+
 // The generic form, every segment and default written out, is the same op:
 // a store of one field whose only write port is a go.
 // CHECK-LABEL: handshake.func @generic
@@ -106,7 +149,7 @@ handshake.func @generic(%a0: !handshake.control<>, %g0: !handshake.control<>, ..
       fieldInits = [3 : i4], fsmField = -1 : i64, fieldArray = array<i64>,
       fieldElem = array<i64>, readFields = [array<i64: 0>],
       writeSet = array<i64: -1>, writeNext = array<i64: -1>, writeGo = array<i64: 0>,
-      writeItems = [array<i64>],
+      writeItems = [array<i64>], writeFloats = [],
       operandSegmentSizes = array<i32: 1, 0, 0, 1>,
       resultSegmentSizes = array<i32: 1, 1>}>
       : (!handshake.control<>, !handshake.control<>)

@@ -538,11 +538,18 @@ def StateStoreOp : Handshake_Op<"state_store", [
 
     THE FIELDS. `fieldWidths` gives each field's (state variable's) width and
     `fieldInits` its value at reset, an `IntegerAttr` of type `i<width>` (a
-    field may be wider than 64 bits). A field is a scalar, or an element of
+    field may be wider than 64 bits). A FLOAT FIELD's init is a `FloatAttr`
+    of a float type as wide as the field (`5.000000e-01 : f32` for a field
+    of 32 bits), and the field travels as that type: it is answered alone,
+    by a read port of its own whose `vals` is a channel of the float type,
+    and written whole, by a float set (below). (A float side by side with
+    other fields in one integer word would be a cast, and no unit of the
+    dialect makes one.) A field is a scalar, or an element of
     a register array: `fieldArray` gives per field -1 for a scalar or the id
     of the array it is an element of, `fieldElem` its index within that
     array (both empty: every field a scalar). `fsmField` is the field the
-    `next` channels write, the schedule's state (-1: none).
+    `next` channels write, the schedule's state (-1: none). A float field
+    is a scalar and not the schedule's state.
 
     THE READ PORTS. Read port i answers the fields `readFields[i]`: an ask
     on `asks[i]`, a control, is answered on `vals[i]` with those fields side
@@ -550,15 +557,21 @@ def StateStoreOp : Handshake_Op<"state_store", [
     the ask and is not held: `vals[i]` is valid while `asks[i]` is, its data
     are the registers, and `asks[i]` is ready when `vals[i]` is.
 
-    THE WRITE PORTS. Write port p has up to three channels, at least one:
-    `sets[writeSet[p]]`, the values it writes; `nexts[writeNext[p]]`, the
-    schedule's next state, written to `fsmField`; and `gos[writeGo[p]]`, a
-    control that says when (an elastic round's: the firing's pushes have
-    left). An entry -1 says the port has no such channel. The port takes
-    when all of its channels are valid and its previous acknowledgment has
-    left; `acks[p]` is valid in the cycle of the take and held until taken,
-    and the registers hold the written values from the next cycle on.
-    `writeItems[p]` describes the port's `set` as a flat list of quadruples
+    THE WRITE PORTS. Write port p has these channels, at least one:
+    `sets[writeSet[p]]`, the integer values it writes; its FLOAT SETS, one
+    per float field it writes; `nexts[writeNext[p]]`, the schedule's next
+    state, written to `fsmField`; and `gos[writeGo[p]]`, a control that
+    says when (an elastic round's: the firing's pushes have left). An entry
+    -1 says the port has no such channel. `writeFloats[p]` gives the port's
+    float sets as a flat list of pairs `(set, field)`: `sets[set]`, a
+    channel of the field's float type, is the value of float field `field`
+    (`writeFloats` left out: no port has one). The port takes when all of
+    its channels are valid and its previous acknowledgment has left: one
+    take for everything a firing writes. `acks[p]` is valid in the cycle of
+    the take and held until taken, and the registers hold the written
+    values from the next cycle on.
+    `writeItems[p]` describes the port's integer `set` (`writeSet`) as a
+    flat list of quadruples
     `(offset, width, kind, target)`: kind 0, field `target` takes bits
     `[offset, offset+width)`; kinds 1, 2 and 3, the enable, the index and
     the value of register array `target`'s write, under which the element
@@ -585,17 +598,19 @@ def StateStoreOp : Handshake_Op<"state_store", [
     starts (the chosen firing's start alone is not enough: a slot on
     another branch's way, or the start leaving before the branch's other
     copies, leaves the answer pending while the firing writes). A firing's
-    own answer: a write port takes its channels together, its `set` being
-    the firing's one state result and its `go` the departure of every push,
+    own answers: a write port takes its channels together, its sets (the
+    integer one and a float set a float field) being all of the firing's
+    state results and its `go` the departure of every push,
     so when it takes every result of the firing's body has left, and a body
-    consumes its arguments (its read answer among them) no later than its
+    consumes its arguments (its read answers among them) no later than its
     last result leaves. The store cannot enforce it itself: a firing's read
     is released by its write being taken, so a store that refused a write
     while an answer is pending would close a logic loop through the
     firing.
 
     The result types follow from the attributes: `vals[i]` an integer of the
-    widths of `readFields[i]` added, one `acks` control a write port. The
+    widths of `readFields[i]` added (the float type of the one float field
+    it answers), one `acks` control a write port. The
     assembly format writes each `set` and `next` with its type and groups
     the operands after their keywords; no channel carries an extra signal.
 
@@ -630,7 +645,8 @@ def StateStoreOp : Handshake_Op<"state_store", [
                        DenseI64ArrayAttr:$writeSet,
                        DenseI64ArrayAttr:$writeNext,
                        DenseI64ArrayAttr:$writeGo,
-                       ArrayAttr:$writeItems);
+                       ArrayAttr:$writeItems,
+                       DefaultValuedAttr<ArrayAttr, "{}">:$writeFloats);
   let results = (outs Variadic<ChannelType>:$vals,
                       Variadic<ControlType>:$acks);
 
@@ -648,7 +664,24 @@ def StateStoreOp : Handshake_Op<"state_store", [
                    "::llvm::ArrayRef<int64_t>":$writeSet,
                    "::llvm::ArrayRef<int64_t>":$writeNext,
                    "::llvm::ArrayRef<int64_t>":$writeGo,
-                   "::llvm::ArrayRef<::llvm::SmallVector<int64_t>>":$writeItems)>
+                   "::llvm::ArrayRef<::llvm::SmallVector<int64_t>>":$writeItems)>,
+    // The same with each init as its attribute (an `IntegerAttr` of
+    // `i<width>`, or a `FloatAttr` of a float type of that width for a
+    // float field) and each write port's float sets (pairs of a set and a
+    // field; empty: no port has one).
+    OpBuilder<(ins "::mlir::ValueRange":$asks, "::mlir::ValueRange":$sets,
+                   "::mlir::ValueRange":$nexts, "::mlir::ValueRange":$gos,
+                   "::llvm::ArrayRef<int64_t>":$fieldWidths,
+                   "::llvm::ArrayRef<::mlir::Attribute>":$fieldInits,
+                   "int64_t":$fsmField,
+                   "::llvm::ArrayRef<int64_t>":$fieldArray,
+                   "::llvm::ArrayRef<int64_t>":$fieldElem,
+                   "::llvm::ArrayRef<::llvm::SmallVector<int64_t>>":$readFields,
+                   "::llvm::ArrayRef<int64_t>":$writeSet,
+                   "::llvm::ArrayRef<int64_t>":$writeNext,
+                   "::llvm::ArrayRef<int64_t>":$writeGo,
+                   "::llvm::ArrayRef<::llvm::SmallVector<int64_t>>":$writeItems,
+                   "::llvm::ArrayRef<::llvm::SmallVector<int64_t>>":$writeFloats)>
   ];
 
   let hasCustomAssemblyFormat = 1;
@@ -669,12 +702,29 @@ def StateStoreOp : Handshake_Op<"state_store", [
       kField = 0, kArrayEnable = 1, kArrayIndex = 2, kArrayValue = 3
     };
 
+    /// The float type of the field whose init is `init`; null for an
+    /// integer field (and for an init that is neither: the verifier's).
+    static ::mlir::Type floatFieldType(::mlir::Attribute init) {
+      auto real = ::llvm::dyn_cast_or_null<::mlir::FloatAttr>(init);
+      return real ? real.getType() : ::mlir::Type();
+    }
+
+    /// The float type of field `field`; null for an integer field.
+    ::mlir::Type getFloatFieldType(unsigned field) {
+      ::mlir::ArrayAttr inits = getFieldInits();
+      return field < inits.size() ? floatFieldType(inits[field])
+                                  : ::mlir::Type();
+    }
+
     /// The result types and the result segments the attributes give, in the
     /// order of the results: one answer of `fieldWidths` added over each
     /// entry of `readFields` (a field out of range counts one bit, and the
-    /// verifier refuses it), then `numWritePorts` acknowledgments.
+    /// verifier refuses it), or of the float type of the one float field it
+    /// answers (`fieldInits` says which fields are floats; null: none),
+    /// then `numWritePorts` acknowledgments.
     static void inferResults(::mlir::MLIRContext *ctx,
                              ::llvm::ArrayRef<int64_t> fieldWidths,
+                             ::mlir::ArrayAttr fieldInits,
                              ::mlir::ArrayAttr readFields,
                              unsigned numWritePorts,
                              ::llvm::SmallVectorImpl<::mlir::Type> &types,
@@ -686,7 +736,8 @@ def StateStoreOp : Handshake_Op<"state_store", [
     StateStoreOp::getRTLParameters() {
       // Each parameter a Python literal the generator reads as it is: a
       // list, a list of lists, or an integer. The inits are each field's
-      // bits as an unsigned decimal, so a field wider than 64 bits passes.
+      // bits as an unsigned decimal, so a field wider than 64 bits passes
+      // (a float field's: the bits of its value; the RTL knows no float).
       ::mlir::MLIRContext *ctx = (*this)->getContext();
       auto list = [](auto values) {
         std::string text = "[";
@@ -703,11 +754,14 @@ def StateStoreOp : Handshake_Op<"state_store", [
         return text + "]";
       };
       std::string inits = "[";
-      for (auto [pos, init] : ::llvm::enumerate(getFieldInits()))
+      for (auto [pos, init] : ::llvm::enumerate(getFieldInits())) {
+        auto real = ::llvm::dyn_cast<::mlir::FloatAttr>(init);
+        ::llvm::APInt bits =
+            real ? real.getValue().bitcastToAPInt()
+                 : ::llvm::cast<::mlir::IntegerAttr>(init).getValue();
         inits += (pos ? "," : "") +
-                 ::llvm::toString(::llvm::cast<::mlir::IntegerAttr>(init)
-                                      .getValue(),
-                                  /*Radix=*/10, /*Signed=*/false);
+                 ::llvm::toString(bits, /*Radix=*/10, /*Signed=*/false);
+      }
       inits += "]";
       ::llvm::SmallVector<int64_t> setWidths;
       for (::mlir::Value set : getSets())
@@ -729,7 +783,8 @@ def StateStoreOp : Handshake_Op<"state_store", [
         str("WRITE_SET", list(getWriteSet())),
         str("WRITE_NEXT", list(getWriteNext())),
         str("WRITE_GO", list(getWriteGo())),
-        str("WRITE_ITEMS", lists(getWriteItems()))
+        str("WRITE_ITEMS", lists(getWriteItems())),
+        str("WRITE_FLOATS", lists(getWriteFloats()))
       };
     }
   }];

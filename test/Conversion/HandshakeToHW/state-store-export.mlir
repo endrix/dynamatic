@@ -15,7 +15,7 @@
 // port 0 takes when its set, next and go are all valid and its last
 // acknowledgment has left; the fsm field is the OR of the two nexts, each
 // gated by its port's take; the counter resets to 5.
-// UNIT: -- handshake_state_store_0 : state_store({'field_widths': [32, 2], 'field_inits': [5, 0], 'fsm_field': 1, 'field_array': [], 'field_elem': [], 'read_fields': {{\[\[}}1], [0]], 'set_widths': [32], 'write_set': [0, -1], 'write_next': [0, 1], 'write_go': [0, -1], 'write_items': {{\[\[}}0, 32, 0, 0], []]})
+// UNIT: -- handshake_state_store_0 : state_store({'field_widths': [32, 2], 'field_inits': [5, 0], 'fsm_field': 1, 'field_array': [], 'field_elem': [], 'read_fields': {{\[\[}}1], [0]], 'set_widths': [32], 'write_set': [0, -1], 'write_next': [0, 1], 'write_go': [0, -1], 'write_items': {{\[\[}}0, 32, 0, 0], []], 'write_floats': []})
 // UNIT: entity handshake_state_store_0 is
 // UNIT:   val0 <= q_f1;
 // UNIT:   val0_valid <= ask0_valid;

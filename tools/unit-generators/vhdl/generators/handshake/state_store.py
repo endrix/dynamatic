@@ -14,7 +14,10 @@ def generate_state_store(name, params):
     would be a logic loop here.
 
     WRITE PORT p: its channels are `set<WRITE_SET[p]>`, `next<WRITE_NEXT[p]>`
-    and `go<WRITE_GO[p]>`, those that are not -1. The port takes when all of
+    and `go<WRITE_GO[p]>`, those that are not -1, and its float sets:
+    WRITE_FLOATS[p] is a flat list of pairs (set, field), `set<set>` being
+    the whole value of float field `field` (here its bits: the RTL knows no
+    float). The port takes when all of
     them are valid and its previous acknowledgment has left; `ack<p>` is
     valid in the cycle of the take and held until taken. WRITE_ITEMS[p] is a
     flat list of quadruples (offset, width, kind, target) on the `set`
@@ -47,7 +50,7 @@ def generate_state_store(name, params):
     integer), fsm_field (-1: none), field_array and field_elem (one entry a
     field, or empty: every field a scalar), read_fields, set_widths (the
     width of each `set` channel), write_set, write_next, write_go,
-    write_items.
+    write_items, write_floats (empty: no port has a float set).
     """
     widths = list(params["field_widths"])
     inits = list(params["field_inits"])
@@ -60,10 +63,12 @@ def generate_state_store(name, params):
     wnext = list(params.get("write_next", []))
     wgo = list(params.get("write_go", []))
     witems = [list(i) for i in params.get("write_items", [])]
+    wfloats = [list(i) for i in params.get("write_floats", [])] or \
+        [[] for _ in wset]
     _check(name, widths, inits, fsm, arrays, elems, reads, set_widths, wset,
-           wnext, wgo, witems)
+           wnext, wgo, witems, wfloats)
     return _state(name, widths, inits, fsm, arrays, elems, reads, set_widths,
-                  wset, wnext, wgo, witems)
+                  wset, wnext, wgo, witems, wfloats)
 
 
 def _fail(name, text):
@@ -71,7 +76,7 @@ def _fail(name, text):
 
 
 def _check(name, widths, inits, fsm, arrays, elems, reads, set_widths, wset,
-           wnext, wgo, witems):
+           wnext, wgo, witems, wfloats):
     """What the generator cannot write; the op's verifier refuses each of
     these, and more."""
     n = len(widths)
@@ -91,11 +96,22 @@ def _check(name, widths, inits, fsm, arrays, elems, reads, set_widths, wset,
         if not fields or any(not 0 <= f < n for f in fields):
             _fail(name, f"read port {i} answers fields {fields} of {n}")
     k = len(wset)
-    if not (len(wnext) == len(wgo) == len(witems) == k):
+    if not (len(wnext) == len(wgo) == len(witems) == len(wfloats) == k):
         _fail(name, "the write ports' attributes differ in length")
     for p in range(k):
-        if wset[p] < 0 and wnext[p] < 0 and wgo[p] < 0:
+        if wset[p] < 0 and wnext[p] < 0 and wgo[p] < 0 and not wfloats[p]:
             _fail(name, f"write port {p} has no channel")
+        if len(wfloats[p]) % 2:
+            _fail(name, f"write port {p}'s float sets are not pairs")
+        for q in range(0, len(wfloats[p]), 2):
+            j, f = wfloats[p][q:q + 2]
+            if not 0 <= j < len(set_widths) or not 0 <= f < n:
+                _fail(name, f"write port {p}: float set {j} of "
+                      f"{len(set_widths)} for field {f} of {n}")
+            if set_widths[j] != widths[f] or arrays[f] >= 0 or j == wset[p]:
+                _fail(name, f"write port {p}: float set {j} of "
+                      f"{set_widths[j]} bits for field {f}, a scalar of "
+                      f"{widths[f]} bits, and not the port's integer set")
         if wset[p] >= len(set_widths):
             _fail(name, f"write port {p}'s set {wset[p]} of "
                   f"{len(set_widths)}")
@@ -143,7 +159,7 @@ def _orr(terms, w):
 
 
 def _state(name, widths, inits, fsm, arrays, elems, reads, set_widths, wset,
-           wnext, wgo, witems):
+           wnext, wgo, witems, wfloats):
     n = len(widths)
     k = len(wset)
     ports = ["clk : in std_logic", "rst : in std_logic"]
@@ -164,11 +180,14 @@ def _state(name, widths, inits, fsm, arrays, elems, reads, set_widths, wset,
         ports += [f"ack{p}_valid : out std_logic", f"ack{p}_ready : in std_logic"]
 
     # each write port's channels, in the prototype's order: set, next, go
+    # (a float set after the integer one)
     chans = []
     for p in range(k):
         c = []
         if wset[p] >= 0:
             c.append(f"set{wset[p]}")
+        for q in range(0, len(wfloats[p]), 2):
+            c.append(f"set{wfloats[p][q]}")
         if wnext[p] >= 0:
             c.append(f"next{wnext[p]}")
         if wgo[p] >= 0:
@@ -254,6 +273,11 @@ def _state(name, widths, inits, fsm, arrays, elems, reads, set_widths, wset,
             if wnext[p] >= 0 and f == fsm:
                 en.append(f"take_w{p}")
                 da.append(f"(next{wnext[p]} and {_ones(w, f'tr_w{p}')})")
+            for q in range(0, len(wfloats[p]), 2):
+                if wfloats[p][q + 1] == f:
+                    en.append(f"take_w{p}")
+                    da.append(f"(set{wfloats[p][q]} and "
+                              f"{_ones(w, f'tr_w{p}')})")
         init = inits[f] & ((1 << w) - 1)
         if arrays[f] >= 0 and en:
             # An element written directly (an item of kind 0 on it) beside

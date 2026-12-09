@@ -1228,20 +1228,32 @@ LogicalResult ViewQueueOp::verify() {
 //===----------------------------------------------------------------------===//
 
 void StateStoreOp::inferResults(MLIRContext *ctx, ArrayRef<int64_t> fieldWidths,
-                                ArrayAttr readFields, unsigned numWritePorts,
+                                ArrayAttr fieldInits, ArrayAttr readFields,
+                                unsigned numWritePorts,
                                 SmallVectorImpl<Type> &types,
                                 SmallVectorImpl<int32_t> &segments) {
   size_t start = types.size();
   for (Attribute entry : readFields) {
     // A field the store does not have, or a read of no field, still gets a
     // type here (a bit), so that the verifier can say what is wrong.
+    // A float field answered alone travels as its type; beside other
+    // fields it counts its bits here, and the verifier refuses the port.
     uint64_t bits = 0;
-    if (auto fields = dyn_cast<DenseI64ArrayAttr>(entry))
+    Type real;
+    if (auto fields = dyn_cast<DenseI64ArrayAttr>(entry)) {
       for (int64_t field : fields.asArrayRef())
         bits += field >= 0 && (size_t)field < fieldWidths.size() &&
                         fieldWidths[field] > 0
                     ? (uint64_t)fieldWidths[field]
                     : 1;
+      if (fields.size() == 1 && fieldInits && fields[0] >= 0 &&
+          (size_t)fields[0] < fieldInits.size())
+        real = floatFieldType(fieldInits[fields[0]]);
+    }
+    if (real) {
+      types.push_back(ChannelType::get(real));
+      continue;
+    }
     bits = std::clamp<uint64_t>(bits, 1, IntegerType::kMaxWidth);
     types.push_back(ChannelType::get(IntegerType::get(ctx, bits)));
   }
@@ -1261,6 +1273,31 @@ void StateStoreOp::build(OpBuilder &odsBuilder, OperationState &odsState,
                          ArrayRef<int64_t> writeNext,
                          ArrayRef<int64_t> writeGo,
                          ArrayRef<SmallVector<int64_t>> writeItems) {
+  // each init at its own width: the verifier refuses one that is not the
+  // field's, rather than the builder cutting or widening it
+  MLIRContext *ctx = odsBuilder.getContext();
+  SmallVector<Attribute> inits;
+  for (const APInt &init : fieldInits)
+    inits.push_back(
+        IntegerAttr::get(IntegerType::get(ctx, init.getBitWidth()), init));
+  build(odsBuilder, odsState, asks, sets, nexts, gos, fieldWidths,
+        ArrayRef<Attribute>(inits), fsmField, fieldArray, fieldElem,
+        readFields, writeSet, writeNext, writeGo, writeItems,
+        /*writeFloats=*/ArrayRef<SmallVector<int64_t>>());
+}
+
+void StateStoreOp::build(OpBuilder &odsBuilder, OperationState &odsState,
+                         ValueRange asks, ValueRange sets, ValueRange nexts,
+                         ValueRange gos, ArrayRef<int64_t> fieldWidths,
+                         ArrayRef<Attribute> fieldInits, int64_t fsmField,
+                         ArrayRef<int64_t> fieldArray,
+                         ArrayRef<int64_t> fieldElem,
+                         ArrayRef<SmallVector<int64_t>> readFields,
+                         ArrayRef<int64_t> writeSet,
+                         ArrayRef<int64_t> writeNext,
+                         ArrayRef<int64_t> writeGo,
+                         ArrayRef<SmallVector<int64_t>> writeItems,
+                         ArrayRef<SmallVector<int64_t>> writeFloats) {
   MLIRContext *ctx = odsBuilder.getContext();
   odsState.addOperands(asks);
   odsState.addOperands(sets);
@@ -1279,13 +1316,7 @@ void StateStoreOp::build(OpBuilder &odsBuilder, OperationState &odsState,
     return odsBuilder.getArrayAttr(entries);
   };
   props.fieldWidths = odsBuilder.getDenseI64ArrayAttr(fieldWidths);
-  // each init at its own width: the verifier refuses one that is not the
-  // field's, rather than the builder cutting or widening it
-  SmallVector<Attribute> inits;
-  for (const APInt &init : fieldInits)
-    inits.push_back(
-        IntegerAttr::get(IntegerType::get(ctx, init.getBitWidth()), init));
-  props.fieldInits = odsBuilder.getArrayAttr(inits);
+  props.fieldInits = odsBuilder.getArrayAttr(fieldInits);
   // the defaults are left out, as the printer leaves them out
   if (fsmField != -1)
     props.fsmField = odsBuilder.getI64IntegerAttr(fsmField);
@@ -1298,10 +1329,15 @@ void StateStoreOp::build(OpBuilder &odsBuilder, OperationState &odsState,
   props.writeNext = odsBuilder.getDenseI64ArrayAttr(writeNext);
   props.writeGo = odsBuilder.getDenseI64ArrayAttr(writeGo);
   props.writeItems = lists(writeItems);
+  // (left out when no port has a float set, as the printer leaves it out)
+  if (llvm::any_of(writeFloats, [](const SmallVector<int64_t> &pairs) {
+        return !pairs.empty();
+      }))
+    props.writeFloats = lists(writeFloats);
   SmallVector<Type> types;
   SmallVector<int32_t> segments;
-  inferResults(ctx, fieldWidths, props.readFields, writeSet.size(), types,
-               segments);
+  inferResults(ctx, fieldWidths, props.fieldInits, props.readFields,
+               writeSet.size(), types, segments);
   odsState.addTypes(types);
   llvm::copy(segments, props.resultSegmentSizes.begin());
 }
@@ -1374,7 +1410,10 @@ ParseResult StateStoreOp::parse(OpAsmParser &parser, OperationState &result) {
                                  "with an entry per write port");
   SmallVector<Type> types;
   SmallVector<int32_t> segments;
-  inferResults(parser.getContext(), widths.asArrayRef(), reads,
+  // (the inits say which fields are floats; an op without them is the
+  // verifier's to refuse)
+  inferResults(parser.getContext(), widths.asArrayRef(),
+               dyn_cast_or_null<ArrayAttr>(attrs.get("fieldInits")), reads,
                writeSet.size(), types, segments);
   result.addTypes(types);
   Properties &props = result.getOrAddProperties<Properties>();
@@ -1425,6 +1464,8 @@ void StateStoreOp::print(OpAsmPrinter &p) {
     elided.push_back(getFieldArrayAttrName());
   if (getFieldElem().empty())
     elided.push_back(getFieldElemAttrName());
+  if (getWriteFloats().empty())
+    elided.push_back(getWriteFloatsAttrName());
   p.printOptionalAttrDict((*this)->getAttrs(), elided);
 }
 
@@ -1486,8 +1527,19 @@ LogicalResult StateStoreOp::verify() {
     return emitOpError() << "has " << arrayOf.size()
                          << " entries in 'fieldArray' but " << elemOf.size()
                          << " in 'fieldElem': one of each per field, or none";
+  // field -> its float type (null: an integer field)
+  SmallVector<Type> realOf(numFields);
   for (auto [field, init] : llvm::enumerate(getFieldInits())) {
     Type want = IntegerType::get(ctx, widths[field]);
+    if (Type real = floatFieldType(init)) {
+      if (cast<FloatType>(real).getWidth() != widths[field])
+        return emitOpError() << "field " << field << "'s init is a float of "
+                             << "type " << real << ", but the field is "
+                             << widths[field] << " bits: a float field's "
+                             << "init is of a float type of its width";
+      realOf[field] = real;
+      continue;
+    }
     auto attr = dyn_cast<IntegerAttr>(init);
     if (!attr || attr.getType() != want)
       return emitOpError() << "field " << field << "'s init must be an "
@@ -1507,6 +1559,10 @@ LogicalResult StateStoreOp::verify() {
                               "scalar";
     if (array == -1)
       continue;
+    if (realOf[field])
+      return emitOpError() << "field " << field << " is a float ("
+                           << realOf[field] << ") and an element of array "
+                           << array << ": a float field is a scalar";
     if (elem < 0)
       return emitOpError() << "field " << field << " is element " << elem
                            << " of array " << array
@@ -1529,6 +1585,10 @@ LogicalResult StateStoreOp::verify() {
     return emitOpError() << "'fsmField' is field " << fsm
                          << ", but the store has " << numFields
                          << " fields (-1: none)";
+  if (fsm != -1 && realOf[fsm])
+    return emitOpError() << "'fsmField' is field " << fsm << ", a float ("
+                         << realOf[fsm] << "): the schedule's state is an "
+                         << "integer";
 
   // the read ports
   ArrayAttr reads = getReadFields();
@@ -1545,11 +1605,17 @@ LogicalResult StateStoreOp::verify() {
                            << entry;
     if (fields.empty())
       return emitOpError() << "read port " << port << " answers no field";
-    for (int64_t field : fields.asArrayRef())
+    for (int64_t field : fields.asArrayRef()) {
       if (field < 0 || field >= (int64_t)numFields)
         return emitOpError() << "read port " << port << " answers field "
                              << field << ", but the store has " << numFields
                              << " fields";
+      if (realOf[field] && fields.size() > 1)
+        return emitOpError() << "read port " << port << " answers field "
+                             << field << ", a float (" << realOf[field]
+                             << "), beside " << fields.size() - 1
+                             << " more: a float field is answered alone";
+    }
   }
 
   // the write ports and their channels
@@ -1588,13 +1654,86 @@ LogicalResult StateStoreOp::verify() {
                              << "] belongs to no write port";
     return success();
   };
-  if (failed(owned(writeSet, getSets().size(), "set")) ||
-      failed(owned(writeNext, getNexts().size(), "next")) ||
+  // The float sets: `writeFloats`, pairs (set, field) a write port, or
+  // left out. A float field is written whole, by a set of its type.
+  ArrayAttr writeFloats = getWriteFloats();
+  if (!writeFloats.empty() && writeFloats.size() != numPorts)
+    return emitOpError() << "has " << numPorts << " write ports in "
+                         << "'writeSet' but " << writeFloats.size()
+                         << " in 'writeFloats': one entry per write port, "
+                            "or none";
+  // port -> its float sets, as (set, field)
+  SmallVector<SmallVector<std::pair<int64_t, int64_t>>> floatSets(numPorts);
+  // set -> the port that takes it as a float set (-1: none)
+  SmallVector<int64_t> floatOwner(getSets().size(), -1);
+  for (auto [port, entry] : llvm::enumerate(writeFloats)) {
+    auto flat = dyn_cast<DenseI64ArrayAttr>(entry);
+    if (!flat || flat.size() % 2)
+      return emitOpError() << "write port " << port << "'s float sets must "
+                           << "be an array<i64: ...> of (set, field) pairs, "
+                              "not "
+                           << entry;
+    llvm::SmallDenseSet<int64_t> fieldsHere;
+    for (size_t at = 0; at < flat.size(); at += 2) {
+      int64_t set = flat[at], field = flat[at + 1];
+      if (set < 0 || set >= (int64_t)getSets().size())
+        return emitOpError() << "write port " << port << "'s float set is "
+                             << "sets[" << set << "], but there are "
+                             << getSets().size();
+      if (field < 0 || field >= (int64_t)numFields || !realOf[field])
+        return emitOpError() << "write port " << port << "'s float set "
+                             << "sets[" << set << "] writes field " << field
+                             << ", which is not a float field";
+      if (floatOwner[set] != -1)
+        return emitOpError() << "sets[" << set << "] is a float set of "
+                             << "write ports " << floatOwner[set] << " and "
+                             << port << " (or twice of one)";
+      floatOwner[set] = port;
+      Type have = cast<ChannelType>(getSets()[set].getType()).getDataType();
+      if (have != realOf[field])
+        return emitOpError() << "write port " << port << "'s float set "
+                             << "sets[" << set << "] carries " << have
+                             << ", but field " << field << " is "
+                             << realOf[field];
+      if (!fieldsHere.insert(field).second)
+        return emitOpError() << "write port " << port << " writes field "
+                             << field << " twice";
+      floatSets[port].push_back({set, field});
+    }
+  }
+  // each set is one write port's: its integer set, or one of its float sets
+  {
+    SmallVector<int64_t> owner(floatOwner.begin(), floatOwner.end());
+    for (auto [port, set] : llvm::enumerate(writeSet)) {
+      if (set == -1)
+        continue;
+      if (set < 0 || set >= (int64_t)owner.size())
+        return emitOpError() << "write port " << port << "'s set is sets["
+                             << set << "], but there are " << owner.size();
+      if (owner[set] != -1)
+        return emitOpError() << "sets[" << set << "] belongs to write ports "
+                             << owner[set] << " and " << port;
+      owner[set] = port;
+      Type have = cast<ChannelType>(getSets()[set].getType()).getDataType();
+      if (!isa<IntegerType>(have))
+        return emitOpError() << "write port " << port << "'s set carries "
+                             << have << ": the set of 'writeSet' holds "
+                             << "integer fields side by side, and a float "
+                             << "field is written by a float set "
+                             << "('writeFloats')";
+    }
+    for (auto [set, port] : llvm::enumerate(owner))
+      if (port == -1)
+        return emitOpError() << "sets[" << set
+                             << "] belongs to no write port";
+  }
+  if (failed(owned(writeNext, getNexts().size(), "next")) ||
       failed(owned(writeGo, getGos().size(), "go")))
     return failure();
   bool anyNext = false;
   for (size_t port = 0; port < numPorts; ++port) {
-    if (writeSet[port] == -1 && writeNext[port] == -1 && writeGo[port] == -1)
+    if (writeSet[port] == -1 && writeNext[port] == -1 &&
+        writeGo[port] == -1 && floatSets[port].empty())
       return emitOpError() << "write port " << port
                            << " has no channel: a write port has a set, a "
                               "next or a go";
@@ -1641,6 +1780,8 @@ LogicalResult StateStoreOp::verify() {
     llvm::SmallDenseSet<int64_t> written;
     if (writeNext[port] != -1)
       written.insert(fsm);
+    for (auto [set, field] : floatSets[port])
+      written.insert(field);
     std::map<int64_t, std::array<int64_t, 4>> arrayParts;
     for (size_t item = 0; item < items.size() / 4; ++item) {
       int64_t offset = items[4 * item], width = items[4 * item + 1],
@@ -1673,6 +1814,12 @@ LogicalResult StateStoreOp::verify() {
           return emitOpError() << "write port " << port << " writes field "
                                << target << ", but the store has "
                                << numFields << " fields";
+        if (realOf[target])
+          return emitOpError() << "write port " << port << "'s item " << item
+                               << " writes field " << target << ", a float ("
+                               << realOf[target] << "), as a slice of its "
+                               << "integer set: a float field is written by "
+                               << "a float set ('writeFloats')";
         // (an element of an array may be written directly, beside the
         // array's port: checked against the port's parts below)
         if (!written.insert(target).second)
@@ -1727,7 +1874,7 @@ LogicalResult StateStoreOp::verify() {
   // the results, as the attributes give them
   SmallVector<Type> types;
   SmallVector<int32_t> segments;
-  inferResults(ctx, widths, reads, numPorts, types, segments);
+  inferResults(ctx, widths, getFieldInits(), reads, numPorts, types, segments);
   if (!llvm::equal(getResultTypes(), types)) {
     InFlightDiagnostic diag = emitOpError("results must be ");
     llvm::interleaveComma(types, diag);

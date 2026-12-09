@@ -2219,9 +2219,13 @@
       {
         "name": "WRITE_ITEMS",
         "type": "string"
+      },
+      {
+        "name": "WRITE_FLOATS",
+        "type": "string"
       }
     ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t state_store -p field_widths=\"$FIELD_WIDTHS\" field_inits=\"$FIELD_INITS\" fsm_field=\"$FSM_FIELD\" field_array=\"$FIELD_ARRAY\" field_elem=\"$FIELD_ELEM\" read_fields=\"$READ_FIELDS\" set_widths=\"$SET_WIDTHS\" write_set=\"$WRITE_SET\" write_next=\"$WRITE_NEXT\" write_go=\"$WRITE_GO\" write_items=\"$WRITE_ITEMS\"",
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t state_store -p field_widths=\"$FIELD_WIDTHS\" field_inits=\"$FIELD_INITS\" fsm_field=\"$FSM_FIELD\" field_array=\"$FIELD_ARRAY\" field_elem=\"$FIELD_ELEM\" read_fields=\"$READ_FIELDS\" set_widths=\"$SET_WIDTHS\" write_set=\"$WRITE_SET\" write_next=\"$WRITE_NEXT\" write_go=\"$WRITE_GO\" write_items=\"$WRITE_ITEMS\" write_floats=\"$WRITE_FLOATS\"",
     "no-extra-signals": true
   },
   {

@@ -3,6 +3,8 @@
 // RUN: FileCheck %s --input-file %t/c.vhd --check-prefix=STORE
 // RUN: python3 %dynamatic_src_root/tools/unit-generators/vhdl/vhdl-unit-generator.py -n d -o %t/d.vhd -t state_store -p field_widths=[2,2,3] field_inits=[0,1,0] field_array=[0,0,-1] field_elem=[0,1,0] read_fields=[[0,1,2]] set_widths=[5,4] write_set=[0,1] write_next=[-1,-1] write_go=[-1,-1] write_items=[[0,2,0,1,2,3,0,2],[0,1,1,0,1,1,2,0,2,2,3,0]]
 // RUN: FileCheck %s --input-file %t/d.vhd --check-prefix=DIRECT
+// RUN: python3 %dynamatic_src_root/tools/unit-generators/vhdl/vhdl-unit-generator.py -n f -o %t/f.vhd -t state_store -p field_widths=[32,32,8] field_inits=[1056964608,0,0] read_fields=[[0],[1],[2]] set_widths=[8,32] write_set=[0] write_next=[-1] write_go=[0] write_items=[[0,8,0,2]] write_floats=[[1,0]]
+// RUN: FileCheck %s --input-file %t/f.vhd --check-prefix=FLOAT
 // RUN: set -f; G=%dynamatic_src_root/tools/unit-generators/vhdl/vhdl-unit-generator.py; for p in \
 // RUN:   "field_widths=[] field_inits=[] read_fields=[] write_set=[] write_next=[] write_go=[] write_items=[]" \
 // RUN:   "field_widths=[8] field_inits=[0,0] read_fields=[[0]] write_set=[] write_next=[] write_go=[] write_items=[]" \
@@ -19,7 +21,8 @@
 // RUN:   "field_widths=[2] field_inits=[0] read_fields=[[0]] set_widths=[2] write_set=[0] write_next=[-1] write_go=[-1] write_items=[[1,2,0,0]]" \
 // RUN:   "field_widths=[2,2] field_inits=[0,0] field_array=[0,0] field_elem=[0,1] read_fields=[[0]] set_widths=[6] write_set=[0] write_next=[-1] write_go=[-1] write_items=[[0,2,0,0,2,1,1,0,3,1,2,0,4,2,3,0]]" \
 // RUN:   "field_widths=[2] field_inits=[0] read_fields=[[0]] set_widths=[2] write_set=[0] write_next=[-1] write_go=[-1] write_items=[[0,1,1,0]]" \
-// RUN:   "field_widths=[2] field_inits=[0] read_fields=[[0]] set_widths=[2] write_set=[0] write_next=[-1] write_go=[-1] write_items=[[0,2,5,0]]"; do \
+// RUN:   "field_widths=[2] field_inits=[0] read_fields=[[0]] set_widths=[2] write_set=[0] write_next=[-1] write_go=[-1] write_items=[[0,2,5,0]]" \
+// RUN:   "field_widths=[32] field_inits=[0] read_fields=[[0]] set_widths=[16] write_set=[-1] write_next=[-1] write_go=[-1] write_items=[[]] write_floats=[[0,0]]"; do \
 // RUN:   ! python3 $G -n bad -o %t/bad.vhd -t state_store -p $p 2>&1 || exit 1; \
 // RUN:   done | FileCheck %s --check-prefix=BAD
 
@@ -71,6 +74,33 @@
 // DIRECT-NEXT:   e_f2 <= rst or take_w0;
 // DIRECT-NEXT:   d_f2 <= (set0(4 downto 2) and (2 downto 0 => tr_w0));
 
+// Float fields (here their bits: the RTL knows no float). Fields 0 and 1
+// are floats of 32 bits, field 0 reset to 0.5 (its bits, 0x3f000000), each
+// answered alone on a read port of its own; field 2 is a counter of 8 bits.
+// Write port 0 takes the counter in its integer set and field 0 whole in a
+// float set (`write_floats`, pairs of a set and a field), with its go: one
+// take for both, when all three are valid.
+// FLOAT:      entity f is
+// FLOAT:      val0 : out std_logic_vector(31 downto 0);
+// FLOAT:      set1 : in std_logic_vector(31 downto 0);
+// FLOAT:      architecture arch of f is
+// FLOAT:        val0 <= q_f0;
+// FLOAT:        val1 <= q_f1;
+// FLOAT:        val2 <= q_f2;
+// FLOAT:        all_w0 <= set0_valid and set1_valid and go0_valid;
+// FLOAT-NEXT:   take_w0 <= all_w0 and not pend_w0;
+// FLOAT-NEXT:   set0_ready <= set1_valid and go0_valid and not pend_w0;
+// FLOAT-NEXT:   set1_ready <= set0_valid and go0_valid and not pend_w0;
+// FLOAT-NEXT:   go0_ready <= set0_valid and set1_valid and not pend_w0;
+// FLOAT-NEXT:   ack0_valid <= take_w0 or pend_w0;
+// FLOAT-NEXT:   tr_w0 <= take_w0 and not rst;
+// FLOAT-NEXT:   e_f0 <= rst or take_w0;
+// FLOAT-NEXT:   d_f0 <= (set1 and (31 downto 0 => tr_w0)) or ("00111111000000000000000000000000" and (31 downto 0 => rst));
+// FLOAT-NEXT:   e_f1 <= rst;
+// FLOAT-NEXT:   d_f1 <= "00000000000000000000000000000000";
+// FLOAT-NEXT:   e_f2 <= rst or take_w0;
+// FLOAT-NEXT:   d_f2 <= (set0(7 downto 0) and (7 downto 0 => tr_w0));
+
 // What the generator cannot write is refused, each with its reason (the
 // op's verifier refuses each of these first, and more).
 // BAD: state store bad: no field
@@ -89,3 +119,4 @@
 // BAD: state store bad: write port 0 writes element 0 of array 0 directly and the array through its port
 // BAD: state store bad: write port 0 writes array 0, which has no element
 // BAD: state store bad: write port 0: an item of kind 5
+// BAD: state store bad: write port 0: float set 0 of 16 bits for field 0, a scalar of 32 bits, and not the port's integer set

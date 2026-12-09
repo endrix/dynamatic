@@ -821,6 +821,293 @@ handshake.func @valueWidth(%a0: !handshake.control<>, %s0: !handshake.channel<i1
 
 // -----
 
+// A float field's init is of a float type of the field's width.
+handshake.func @floatInitWidth(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f64>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{field 0's init is a float of type 'f64', but the field is 32 bits: a float field's init is of a float type of its width}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f64, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>],
+       writeFloats = [array<i64: 1, 0>]}
+  end %v#0, %v#1, %v#2, %k : <f64>, <f32>, <i8>, <>
+}
+
+// -----
+
+// A float field is answered alone.
+handshake.func @floatReadBeside(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<i40>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{read port 1 answers field 1, a float ('f32'), beside 1 more: a float field is answered alone}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1, 2>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>],
+       writeFloats = [array<i64: 1, 0>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <i40>, <i8>, <>
+}
+
+// -----
+
+// A float field is a scalar.
+handshake.func @floatInArray(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{field 0 is a float ('f32') and an element of array 0: a float field is a scalar}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       fieldArray = array<i64: 0, 0, -1>,
+       fieldElem = array<i64: 0, 1, 0>,
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>],
+       writeFloats = [array<i64: 1, 0>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
+// The schedule's state is an integer.
+handshake.func @floatFsm(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{'fsmField' is field 1, a float ('f32'): the schedule's state is an integer}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       fsmField = 1 : i64,
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>],
+       writeFloats = [array<i64: 1, 0>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
+// A float field is not a slice of the integer set.
+handshake.func @floatAsSlice(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i32>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{write port 0's item 0 writes field 1, a float ('f32'), as a slice of its integer set: a float field is written by a float set ('writeFloats')}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i32>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 32, 0, 1>],
+       writeFloats = [array<i64: 1, 0>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
+// The set of 'writeSet' holds integers.
+handshake.func @floatIntegerSet(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<f32>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{write port 0's set carries 'f32': the set of 'writeSet' holds integer fields side by side, and a float field is written by a float set ('writeFloats')}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <f32>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64>],
+       writeFloats = [array<i64: 1, 0>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
+// A float set carries its field's type.
+handshake.func @floatSetType(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f64>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{write port 0's float set sets[1] carries 'f64', but field 0 is 'f32'}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f64>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>],
+       writeFloats = [array<i64: 1, 0>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
+// A float set writes a float field.
+handshake.func @floatSetOfInteger(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{write port 0's float set sets[1] writes field 2, which is not a float field}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64>],
+       writeFloats = [array<i64: 1, 2>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
+// A float set is one of the op's sets.
+handshake.func @floatSetPastEnd(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{write port 0's float set is sets[2], but there are 2}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>],
+       writeFloats = [array<i64: 2, 0>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
+// A set is one port's, once.
+handshake.func @floatSetTwice(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{sets[1] is a float set of write ports 0 and 0 (or twice of one)}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>],
+       writeFloats = [array<i64: 1, 0, 1, 1>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
+// A set is one port's: its integer set or a float set.
+handshake.func @floatSetAlsoInteger(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3", "r4"]} {
+  // expected-error @below {{sets[1] belongs to write ports 0 and 1}}
+  %v:3, %k:2 = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0, 1>,
+       writeNext = array<i64: -1, -1>,
+       writeGo = array<i64: 0, -1>,
+       writeItems = [array<i64: 0, 8, 0, 2>, array<i64>],
+       writeFloats = [array<i64: 1, 0>, array<i64>]}
+  end %v#0, %v#1, %v#2, %k#0, %k#1 : <f32>, <f32>, <i8>, <>, <>
+}
+
+// -----
+
+// A port writes a float field once.
+handshake.func @floatFieldTwice(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %s2: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "s2", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{write port 0 writes field 0 twice}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>, %s2 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>],
+       writeFloats = [array<i64: 1, 0, 2, 0>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
+// 'writeFloats' has an entry per write port, or is left out.
+handshake.func @floatsCount(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{has 1 write ports in 'writeSet' but 2 in 'writeFloats': one entry per write port, or none}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>],
+       writeFloats = [array<i64: 1, 0>, array<i64>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
+// Float sets are pairs of a set and a field.
+handshake.func @floatsNotPairs(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{write port 0's float sets must be an array<i64: ...> of (set, field) pairs, not array<i64: 1>}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>],
+       writeFloats = [array<i64: 1>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
+// A set no port takes would never be taken.
+handshake.func @floatSetUnowned(%a0: !handshake.control<>, %a1: !handshake.control<>, %a2: !handshake.control<>, %s0: !handshake.channel<i8>, %s1: !handshake.channel<f32>, %g0: !handshake.control<>, ...)
+    -> (!handshake.channel<f32>, !handshake.channel<f32>, !handshake.channel<i8>, !handshake.control<>)
+    attributes {argNames = ["a0", "a1", "a2", "s0", "s1", "g0"], resNames = ["r0", "r1", "r2", "r3"]} {
+  // expected-error @below {{sets[1] belongs to no write port}}
+  %v:3, %k = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0)
+      {fieldWidths = array<i64: 32, 32, 8>,
+       fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8],
+       readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>],
+       writeSet = array<i64: 0>,
+       writeNext = array<i64: -1>,
+       writeGo = array<i64: 0>,
+       writeItems = [array<i64: 0, 8, 0, 2>]}
+  end %v#0, %v#1, %v#2, %k : <f32>, <f32>, <i8>, <>
+}
+
+// -----
+
 // The parser needs 'fieldWidths', 'readFields' and 'writeSet' for the types.
 handshake.func @noWidths(%a0: !handshake.control<>, ...) -> !handshake.channel<i8>
     attributes {argNames = ["a0"], resNames = ["r0"]} {
