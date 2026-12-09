@@ -539,6 +539,25 @@
         "type": "dataflow",
         "data-lb": 1,
         "extra-eq": 0
+      },
+      {
+        "name": "ANTITOKENS",
+        "type": "unsigned",
+        "eq": 0,
+        "generic": false
+      }
+    ],
+    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_select_join.vhd",
+    "module-name": "handshake_select_join"
+  },
+  {
+    "name": "handshake.select",
+    "parameters": [
+      {
+        "name": "DATA_TYPE",
+        "type": "dataflow",
+        "data-lb": 1,
+        "extra-eq": 0
       }
     ],
     "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_select.vhd"
