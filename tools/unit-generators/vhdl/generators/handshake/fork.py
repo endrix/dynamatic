@@ -12,13 +12,16 @@ def generate_fork(name, params):
 
     bitwidth = params["bitwidth"]
     extra_signals = params.get("extra_signals", None)
+    # 0: one register an output at every size (the library's PHASE_FORM)
+    phase_form = params.get("phase_form", 1)
 
     if extra_signals:
-        return _generate_fork_signal_manager(name, size, bitwidth, extra_signals)
+        return _generate_fork_signal_manager(
+            name, size, bitwidth, extra_signals, phase_form)
     elif bitwidth == 0:
-        return _generate_fork_dataless(name, size)
+        return _generate_fork_dataless(name, size, phase_form)
     else:
-        return _generate_fork(name, size, bitwidth)
+        return _generate_fork(name, size, bitwidth, phase_form)
 
 
 # From this many outputs on, the fork keeps its state against a phase
@@ -26,8 +29,8 @@ def generate_fork(name, params):
 PHASE_MIN = 3
 
 
-def _generate_fork_dataless(name, size):
-    if size >= PHASE_MIN:
+def _generate_fork_dataless(name, size, phase_form=1):
+    if phase_form and size >= PHASE_MIN:
         return _generate_fork_dataless_phase(name, size)
 
     or_n_name = f"{name}_or_n"
@@ -160,10 +163,10 @@ end architecture;
     return entity + architecture
 
 
-def _generate_fork(name, size, bitwidth):
+def _generate_fork(name, size, bitwidth, phase_form=1):
     inner_name = f"{name}_inner"
 
-    dependencies = _generate_fork_dataless(inner_name, size)
+    dependencies = _generate_fork_dataless(inner_name, size, phase_form)
 
     entity = f"""
 library ieee;
@@ -213,7 +216,8 @@ end architecture;
     return dependencies + entity + architecture
 
 
-def _generate_fork_signal_manager(name, size, bitwidth, extra_signals):
+def _generate_fork_signal_manager(name, size, bitwidth, extra_signals,
+                                  phase_form=1):
     extra_signals_bitwidth = get_concat_extra_signals_bitwidth(extra_signals)
     return generate_concat_signal_manager(
         name,
@@ -229,4 +233,5 @@ def _generate_fork_signal_manager(name, size, bitwidth, extra_signals):
             "size": size
         }],
         extra_signals,
-        lambda name: _generate_fork(name, size, bitwidth + extra_signals_bitwidth))
+        lambda name: _generate_fork(
+            name, size, bitwidth + extra_signals_bitwidth, phase_form))

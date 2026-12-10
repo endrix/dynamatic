@@ -611,6 +611,28 @@
         "type": "dataflow",
         "data-lb": 1,
         "extra-eq": 0
+      },
+      {
+        "name": "IMPL",
+        "type": "string",
+        "eq": "comb",
+        "generic": false
+      }
+    ],
+    "generic": "$DYNAMATIC/data/verilog/arith/muli_comb.v",
+    "dependencies": [
+      "join_type"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.muli",
+    "parameters": [
+      {
+        "name": "DATA_TYPE",
+        "type": "dataflow",
+        "data-lb": 1,
+        "extra-eq": 0
       }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/muli.v",

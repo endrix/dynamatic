@@ -3,7 +3,9 @@
 // RUN: FileCheck %s --input-file %t/r.vhd --check-prefix=READERS
 // RUN: python3 %dynamatic_src_root/tools/unit-generators/vhdl/vhdl-unit-generator.py -n s -o %t/s.vhd -t view_queue -p num_slots=128 bitwidth=32 readers="'64sw'" peek=0 view=0
 // RUN: FileCheck %s --input-file %t/s.vhd --check-prefix=SERIAL
-// RUN: for p in "2 1x 0 0" "2 none 0 0" "2 3 0 0" "2 1 1 0" "2 2w 0 0" "2 none 0 1"; do set -- $p; \
+// RUN: python3 %dynamatic_src_root/tools/unit-generators/vhdl/vhdl-unit-generator.py -n z -o %t/z.vhd -t view_queue -p num_slots=0 bitwidth=8 readers="'1,1'" peek=1 view=1
+// RUN: FileCheck %s --input-file %t/z.vhd --check-prefix=NOSLOT
+// RUN: for p in "2 1x 0 0" "2 none 0 0" "2 3 0 0" "2 1 1 0" "2 2w 0 0" "2 none 0 1" "0 2 0 0" "0 1s 0 0" "0 1sw 0 0" "0 1 2 1" "0 1 1 0" "-1 1 0 0"; do set -- $p; \
 // RUN:   ! python3 %dynamatic_src_root/tools/unit-generators/vhdl/vhdl-unit-generator.py -n bad -o %t/bad.vhd -t view_queue -p num_slots=$1 bitwidth=8 readers="'$2'" peek=$3 view=$4 2>&1 || exit 1; \
 // RUN:   done | FileCheck %s --check-prefix=BAD
 
@@ -36,6 +38,24 @@
 // SERIAL:      took0_v <= (dlv0 and owed0 and last0) or took0_pend;
 // SERIAL:      if take0_now = '1' then owe0 <= 63;
 
+// With no slot, the view of a channel fed from outside: the token stays on
+// `ins` until a granted take passes it on in its own cycle (reader 1 only
+// while reader 0 asks nothing), each reader's acknowledgment held until
+// taken; the answer to an ask is the token under the bit that says it is
+// there, held when not taken in the ask's cycle.
+// NOSLOT:      entity z is
+// NOSLOT:      cview : out std_logic_vector(8 downto 0);
+// NOSLOT:      grant0 <= '1' when take0_valid = '1' else '0';
+// NOSLOT:      now0 <= grant0 and ins_valid and outs0_ready and not pend0;
+// NOSLOT:      outs0 <= ins;
+// NOSLOT:      took0_valid <= now0 or pend0;
+// NOSLOT:      grant1 <= '1' when take1_valid = '1' and take0_valid = '0' else '0';
+// NOSLOT:      ins_ready <= now0 or now1;
+// NOSLOT:      cview_c <= ins & ins_valid;
+// NOSLOT:      cview <= cview_reg when cview_full = '1' else cview_c;
+// NOSLOT:      cask_ready <= not cview_full;
+// NOSLOT:      pend0 <= (now0 or pend0) and not took0_ready;
+
 // What the unit cannot be is refused, each with its reason.
 // BAD: view queue reader 0: '1x' is not a rate followed by nothing, 's' or 'sw'
 // BAD: view queue bad: no reader that takes (a plain FIFO is a handshake.queue)
@@ -43,3 +63,9 @@
 // BAD: view queue bad: peek 1 with no view
 // BAD: view queue reader 0: '2w' is not a rate followed by nothing, 's' or 'sw'
 // BAD: view queue bad: no reader that takes (a plain FIFO is a handshake.queue)
+// BAD: view queue bad: reader 0 takes 2, but a view with no slot passes one token a take
+// BAD: view queue bad: reader 0 takes 1s, but a view with no slot passes one token a take
+// BAD: view queue bad: reader 0 takes 1sw, but a view with no slot passes one token a take
+// BAD: view queue bad: peek 2 with no slot (at most the token on ins)
+// BAD: view queue bad: peek 1 with no view
+// BAD: view queue bad: -1 slots

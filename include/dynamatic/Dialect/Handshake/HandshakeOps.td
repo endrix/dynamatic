@@ -415,12 +415,25 @@ def ViewQueueOp : Handshake_Op<"view_queue", [
     the count can only grow. An answer is a lower bound, the queue under a
     timing where the writer was slower.
 
+    WITH NO SLOT (`numSlots = 0`) the op is the view of a channel fed from
+    outside the network, which has no queue there: a port the network gives
+    no queue, where a slot would add a cycle. The token stays on `ins` until
+    a take passes it on, in the cycle the take is granted (the take's tokens
+    are `ins`'s, and `ins` is ready when a take is); `took[i]` acknowledges
+    it as above. The answer to an ask says whether a token is on `ins` in
+    the ask's cycle, a count of 0 or 1 in one bit, then the token itself
+    when `peek` is 1, and is held in a register when it is not taken in that
+    cycle. Every reader takes one token a take, none serially, and the view
+    shows at most the token on `ins`: the verifier refuses rates above one,
+    serial or wait-whole readers and a peek above one.
+
     The types follow from `ins`'s type and the attributes, so the assembly
     format writes `ins`'s type alone: `outs[i]` of a serial or rate-one
     reader is a channel of the token's type; `outs[i]` of a reader taking
     several tokens at once, an integer of their bits; `view` an integer of
     the count's bits and `peek` tokens'. The count's bits are the fewest
-    that hold 0 to `numSlots`. No channel carries an extra signal.
+    that hold 0 to `numSlots`, and one with no slot (0 or 1 token). No
+    channel carries an extra signal.
 
     Example, an actor's input port that two actions take one token from,
     whose guards read the count and the head:
@@ -434,7 +447,7 @@ def ViewQueueOp : Handshake_Op<"view_queue", [
   let arguments = (ins ChannelType:$ins,
                        Variadic<ControlType>:$takes,
                        Optional<ControlType>:$ask,
-                       ConfinedAttr<I64Attr, [IntMinValue<1>]>:$numSlots,
+                       ConfinedAttr<I64Attr, [IntMinValue<0>]>:$numSlots,
                        DefaultValuedAttr<DenseI64ArrayAttr, "{}">:$rates,
                        DefaultValuedAttr<DenseI64ArrayAttr, "{}">:$serial,
                        DefaultValuedAttr<DenseI64ArrayAttr, "{}">:$waitWhole,
@@ -463,9 +476,12 @@ def ViewQueueOp : Handshake_Op<"view_queue", [
     std::string getOperandName(unsigned idx);
     std::string getResultName(unsigned idx);
 
-    /// Bits of a count from 0 to numSlots inclusive: the view's count.
-    unsigned getCountWidth() {
-      return ::llvm::Log2_64_Ceil((uint64_t)getNumSlots() + 1);
+    /// Bits of a count from 0 to numSlots inclusive: the view's count. With
+    /// no slot the count is 0 or 1, the token on `ins` or none: one bit.
+    unsigned getCountWidth() { return countWidth(getNumSlots()); }
+    static unsigned countWidth(int64_t numSlots) {
+      return ::llvm::Log2_64_Ceil(
+          (uint64_t)std::max<int64_t>(numSlots, 1) + 1);
     }
 
     /// Whether reader `reader` takes one token a transfer, and whether its
@@ -501,6 +517,363 @@ def ViewQueueOp : Handshake_Op<"view_queue", [
          ::mlir::StringAttr::get(ctx, getReadersEncoding())},
         {::mlir::StringAttr::get(ctx, "PEEK"), num(getPeek())},
         {::mlir::StringAttr::get(ctx, "VIEW"), num(getAsk() ? 1 : 0)}
+      };
+    }
+  }];
+}
+
+def StateStoreOp : Handshake_Op<"state_store", [
+  HasClock,
+  AttrSizedOperandSegments,
+  AttrSizedResultSegments,
+  NamedIOInterface
+]> {
+  let summary = "an actor's state, read by asking, written by acknowledged ports";
+  let description = [{
+    An actor's state variables, each one register bank that never moves: the
+    state an elastic round carries between firings. A firing reads the state
+    by asking and writes it through an acknowledged write port. Every port is
+    a handshake channel, so the state travels as no token and a slot placed
+    on any of its channels changes only the cycles.
+
+    THE FIELDS. `fieldWidths` gives each field's (state variable's) width and
+    `fieldInits` its value at reset, an `IntegerAttr` of type `i<width>` (a
+    field may be wider than 64 bits). A FLOAT FIELD's init is a `FloatAttr`
+    of a float type as wide as the field (`5.000000e-01 : f32` for a field
+    of 32 bits), and the field travels as that type: it is answered alone,
+    by a read port of its own whose `vals` is a channel of the float type,
+    and written whole, by a float set (below). (A float side by side with
+    other fields in one integer word would be a cast, and no unit of the
+    dialect makes one.) A field is a scalar, or an element of
+    a register array: `fieldArray` gives per field -1 for a scalar or the id
+    of the array it is an element of, `fieldElem` its index within that
+    array (both empty: every field a scalar). `fsmField` is the field the
+    `next` channels write, the schedule's state (-1: none). A float field
+    is a scalar and not the schedule's state.
+
+    THE READ PORTS. Read port i answers the fields `readFields[i]`: an ask
+    on `asks[i]`, a control, is answered on `vals[i]` with those fields side
+    by side, the first in the low bits. The answer is given in the cycle of
+    the ask and is not held: `vals[i]` is valid while `asks[i]` is, its data
+    are the registers, and `asks[i]` is ready when `vals[i]` is.
+
+    THE WRITE PORTS. Write port p has these channels, at least one:
+    `sets[writeSet[p]]`, the integer values it writes; its FLOAT SETS, one
+    per float field it writes; `nexts[writeNext[p]]`, the schedule's next
+    state, written to `fsmField`; and `gos[writeGo[p]]`, a control that
+    says when (an elastic round's: the firing's pushes have left). An entry
+    -1 says the port has no such channel. `writeFloats[p]` gives the port's
+    float sets as a flat list of pairs `(set, field)`: `sets[set]`, a
+    channel of the field's float type, is the value of float field `field`
+    (`writeFloats` left out: no port has one). The port takes when all of
+    its channels are valid and its previous acknowledgment has left: one
+    take for everything a firing writes. `acks[p]` is valid in the cycle of
+    the take and held until taken, and the registers hold the written
+    values from the next cycle on.
+    `writeItems[p]` describes the port's integer `set` (`writeSet`) as a
+    flat list of quadruples
+    `(offset, width, kind, target)`: kind 0, field `target` takes bits
+    `[offset, offset+width)`; kinds 1, 2 and 3, the enable, the index and
+    the value of register array `target`'s write, under which the element
+    whose `fieldElem` is the index takes the value when the enable is 1.
+    Every element of an array takes the array's write value, each under its
+    own enable. An item of kind 0 may also name an element of an array: a
+    direct write of that element beside the array's port (a firing that
+    writes several elements at once, which one port's single index cannot
+    say); a write port writes an array one way, through its port or its
+    elements directly, never both.
+
+    THE WRITERS ARE EXCLUSIVE: an actor's firings never overlap, so no two
+    write ports take in one cycle, and a field's next value is the OR of
+    each writer's slice, gated by its take. At reset every field loads its
+    `fieldInits`.
+
+    THE CONTRACT ITS USER KEEPS. An answer's data come straight from the
+    registers, so NO WRITE MAY BE TAKEN WHILE AN ANSWER IS PENDING (asked
+    and not yet taken): a write landing then changes the data under a raised
+    valid. An elastic round keeps this by construction. Its decision's
+    answer: where a firing writes a field the decision reads, the decision
+    ends in one slot whose ready is a register (ONE_SLOT_BREAK_R), which
+    takes it whole in the cycle it is made, before any firing it chooses
+    starts (the chosen firing's start alone is not enough: a slot on
+    another branch's way, or the start leaving before the branch's other
+    copies, leaves the answer pending while the firing writes). A firing's
+    own answers: a write port takes its channels together, its sets (the
+    integer one and a float set a float field) being all of the firing's
+    state results and its `go` the departure of every push,
+    so when it takes every result of the firing's body has left, and a body
+    consumes its arguments (its read answers among them) no later than its
+    last result leaves. The store cannot enforce it itself: a firing's read
+    is released by its write being taken, so a store that refused a write
+    while an answer is pending would close a logic loop through the
+    firing.
+
+    The result types follow from the attributes: `vals[i]` an integer of the
+    widths of `readFields[i]` added (the float type of the one float field
+    it answers), one `acks` control a write port. The
+    assembly format writes each `set` and `next` with its type and groups
+    the operands after their keywords; no channel carries an extra signal.
+
+    Example: a state of two fields, a counter of 32 bits (reset to 5) and
+    the schedule's state of 2 bits; a decision that reads the schedule's
+    state, a firing that reads the counter and writes it back with its next
+    state when its pushes have left, and a firing that only moves the
+    schedule:
+
+    ```mlir
+    %vals:2, %acks:2 = handshake.state_store ask(%aD, %a0)
+        set(%s0 : <i32>) next(%n0 : <i2>, %n1 : <i2>) go(%g0)
+        {fieldWidths = array<i64: 32, 2>, fieldInits = [5 : i32, 0 : i2],
+         fsmField = 1 : i64,
+         readFields = [array<i64: 1>, array<i64: 0>],
+         writeSet = array<i64: 0, -1>, writeNext = array<i64: 0, 1>,
+         writeGo = array<i64: 0, -1>,
+         writeItems = [array<i64: 0, 32, 0, 0>, array<i64>]}
+    ```
+  }];
+
+  let arguments = (ins Variadic<ControlType>:$asks,
+                       Variadic<ChannelType>:$sets,
+                       Variadic<ChannelType>:$nexts,
+                       Variadic<ControlType>:$gos,
+                       DenseI64ArrayAttr:$fieldWidths,
+                       ArrayAttr:$fieldInits,
+                       DefaultValuedAttr<I64Attr, "-1">:$fsmField,
+                       DefaultValuedAttr<DenseI64ArrayAttr, "{}">:$fieldArray,
+                       DefaultValuedAttr<DenseI64ArrayAttr, "{}">:$fieldElem,
+                       ArrayAttr:$readFields,
+                       DenseI64ArrayAttr:$writeSet,
+                       DenseI64ArrayAttr:$writeNext,
+                       DenseI64ArrayAttr:$writeGo,
+                       ArrayAttr:$writeItems,
+                       DefaultValuedAttr<ArrayAttr, "{}">:$writeFloats);
+  let results = (outs Variadic<ChannelType>:$vals,
+                      Variadic<ControlType>:$acks);
+
+  // Builds the op with the result types its attributes give. Each init is
+  // the field's value at its own width (the verifier refuses another).
+  let builders = [
+    OpBuilder<(ins "::mlir::ValueRange":$asks, "::mlir::ValueRange":$sets,
+                   "::mlir::ValueRange":$nexts, "::mlir::ValueRange":$gos,
+                   "::llvm::ArrayRef<int64_t>":$fieldWidths,
+                   "::llvm::ArrayRef<::llvm::APInt>":$fieldInits,
+                   "int64_t":$fsmField,
+                   "::llvm::ArrayRef<int64_t>":$fieldArray,
+                   "::llvm::ArrayRef<int64_t>":$fieldElem,
+                   "::llvm::ArrayRef<::llvm::SmallVector<int64_t>>":$readFields,
+                   "::llvm::ArrayRef<int64_t>":$writeSet,
+                   "::llvm::ArrayRef<int64_t>":$writeNext,
+                   "::llvm::ArrayRef<int64_t>":$writeGo,
+                   "::llvm::ArrayRef<::llvm::SmallVector<int64_t>>":$writeItems)>,
+    // The same with each init as its attribute (an `IntegerAttr` of
+    // `i<width>`, or a `FloatAttr` of a float type of that width for a
+    // float field) and each write port's float sets (pairs of a set and a
+    // field; empty: no port has one).
+    OpBuilder<(ins "::mlir::ValueRange":$asks, "::mlir::ValueRange":$sets,
+                   "::mlir::ValueRange":$nexts, "::mlir::ValueRange":$gos,
+                   "::llvm::ArrayRef<int64_t>":$fieldWidths,
+                   "::llvm::ArrayRef<::mlir::Attribute>":$fieldInits,
+                   "int64_t":$fsmField,
+                   "::llvm::ArrayRef<int64_t>":$fieldArray,
+                   "::llvm::ArrayRef<int64_t>":$fieldElem,
+                   "::llvm::ArrayRef<::llvm::SmallVector<int64_t>>":$readFields,
+                   "::llvm::ArrayRef<int64_t>":$writeSet,
+                   "::llvm::ArrayRef<int64_t>":$writeNext,
+                   "::llvm::ArrayRef<int64_t>":$writeGo,
+                   "::llvm::ArrayRef<::llvm::SmallVector<int64_t>>":$writeItems,
+                   "::llvm::ArrayRef<::llvm::SmallVector<int64_t>>":$writeFloats)>
+  ];
+
+  let hasCustomAssemblyFormat = 1;
+  let hasVerifier = 1;
+
+  let extraClassDeclaration = [{
+    /// The RTL's port names: `ask<i>`, `set<j>`, `next<k>`, `go<l>`;
+    /// `val<i>`, `ack<p>`. No `_` before an index: the exporter would read
+    /// the port as an array.
+    std::string getOperandName(unsigned idx);
+    std::string getResultName(unsigned idx);
+
+    /// The number of write ports (the entries of `writeSet`).
+    unsigned getNumWritePorts() { return getWriteSet().size(); }
+
+    /// The kinds of a write item.
+    enum ItemKind : int64_t {
+      kField = 0, kArrayEnable = 1, kArrayIndex = 2, kArrayValue = 3
+    };
+
+    /// The float type of the field whose init is `init`; null for an
+    /// integer field (and for an init that is neither: the verifier's).
+    static ::mlir::Type floatFieldType(::mlir::Attribute init) {
+      auto real = ::llvm::dyn_cast_or_null<::mlir::FloatAttr>(init);
+      return real ? real.getType() : ::mlir::Type();
+    }
+
+    /// The float type of field `field`; null for an integer field.
+    ::mlir::Type getFloatFieldType(unsigned field) {
+      ::mlir::ArrayAttr inits = getFieldInits();
+      return field < inits.size() ? floatFieldType(inits[field])
+                                  : ::mlir::Type();
+    }
+
+    /// The result types and the result segments the attributes give, in the
+    /// order of the results: one answer of `fieldWidths` added over each
+    /// entry of `readFields` (a field out of range counts one bit, and the
+    /// verifier refuses it), or of the float type of the one float field it
+    /// answers (`fieldInits` says which fields are floats; null: none),
+    /// then `numWritePorts` acknowledgments.
+    static void inferResults(::mlir::MLIRContext *ctx,
+                             ::llvm::ArrayRef<int64_t> fieldWidths,
+                             ::mlir::ArrayAttr fieldInits,
+                             ::mlir::ArrayAttr readFields,
+                             unsigned numWritePorts,
+                             ::llvm::SmallVectorImpl<::mlir::Type> &types,
+                             ::llvm::SmallVectorImpl<int32_t> &segments);
+  }];
+
+  let extraClassDefinition = [{
+    ::mlir::FailureOr<::llvm::SmallVector<::mlir::NamedAttribute>>
+    StateStoreOp::getRTLParameters() {
+      // Each parameter a Python literal the generator reads as it is: a
+      // list, a list of lists, or an integer. The inits are each field's
+      // bits as an unsigned decimal, so a field wider than 64 bits passes
+      // (a float field's: the bits of its value; the RTL knows no float).
+      ::mlir::MLIRContext *ctx = (*this)->getContext();
+      auto list = [](auto values) {
+        std::string text = "[";
+        for (auto [pos, value] : ::llvm::enumerate(values))
+          text += (pos ? "," : "") + std::to_string(value);
+        return text + "]";
+      };
+      auto lists = [&](::mlir::ArrayAttr attr) {
+        std::string text = "[";
+        for (auto [pos, entry] : ::llvm::enumerate(attr))
+          text += (pos ? "," : "") +
+                  list(::llvm::cast<::mlir::DenseI64ArrayAttr>(entry)
+                           .asArrayRef());
+        return text + "]";
+      };
+      std::string inits = "[";
+      for (auto [pos, init] : ::llvm::enumerate(getFieldInits())) {
+        auto real = ::llvm::dyn_cast<::mlir::FloatAttr>(init);
+        ::llvm::APInt bits =
+            real ? real.getValue().bitcastToAPInt()
+                 : ::llvm::cast<::mlir::IntegerAttr>(init).getValue();
+        inits += (pos ? "," : "") +
+                 ::llvm::toString(bits, /*Radix=*/10, /*Signed=*/false);
+      }
+      inits += "]";
+      ::llvm::SmallVector<int64_t> setWidths;
+      for (::mlir::Value set : getSets())
+        setWidths.push_back(
+            ::llvm::cast<ChannelType>(set.getType()).getDataBitWidth());
+      auto str = [&](::llvm::StringRef name, const std::string &value) {
+        return ::mlir::NamedAttribute(::mlir::StringAttr::get(ctx, name),
+                                      ::mlir::StringAttr::get(ctx, value));
+      };
+      return ::llvm::SmallVector<::mlir::NamedAttribute>{
+        str("FIELD_WIDTHS", list(getFieldWidths())),
+        str("FIELD_INITS", inits),
+        str("FSM_FIELD",
+            std::to_string(static_cast<int64_t>(getFsmField()))),
+        str("FIELD_ARRAY", list(getFieldArray())),
+        str("FIELD_ELEM", list(getFieldElem())),
+        str("READ_FIELDS", lists(getReadFields())),
+        str("SET_WIDTHS", list(setWidths)),
+        str("WRITE_SET", list(getWriteSet())),
+        str("WRITE_NEXT", list(getWriteNext())),
+        str("WRITE_GO", list(getWriteGo())),
+        str("WRITE_ITEMS", lists(getWriteItems())),
+        str("WRITE_FLOATS", lists(getWriteFloats()))
+      };
+    }
+  }];
+}
+
+def WatchedMergeOp : Handshake_Op<"watched_merge", [
+  HasClock,
+  NamedIOInterface
+]> {
+  let summary = "a merge that tells each writer when its token has left";
+  let description = [{
+    The port several exclusive writers push to and each writer's watch of
+    its own push, in one unit: `n` inputs of one type, one output of that
+    type, and one control `left<i>` an input.
+
+    Input i's token passes to the output and a token leaves on `left<i>` in
+    ONE cycle: the transfers happen together or not at all. That is what a
+    lazy fork on each input in front of a merge gives while no channel
+    separates the two, and it is why they are one unit here. Built of the
+    two ops, the fork's copy travels to the merge on a channel; a slot
+    placed on that channel lets the fork say "left" while the token is
+    still in the slot, and a later token on a lower input then passes it:
+    the port's order is lost. Here there is no such channel. A slot on an
+    input, on the output or on a `left<i>` changes the cycles and never the
+    order.
+
+    THE HANDSHAKE. Input i offers when it is valid and its `left<i>` can be
+    taken. The lowest input that offers is selected, as a merge selects its
+    lowest valid input (exclusive writers leave the selection nothing to
+    decide). The output is valid when an input offers, with the selected
+    input's data. The selected input is ready, and its `left<i>` valid,
+    when the output is ready. So the output's valid reads the `left`
+    readies and a `left<i>`'s valid reads the output's ready, a lazy fork's
+    two rules; and a `left<i>`'s valid reads its own ready, as a merge's
+    input ready reads its valid: a consumer of `left<i>` whose ready reads
+    its valid would close a loop through the unit.
+
+    `leftSlots`: each `left<i>` leaves through a transparent slot of the
+    unit, a `ONE_SLOT_BREAK_R` buffer inside it. The slot holds the control
+    until it is taken, so input i's token passes to the output whether or
+    not `left<i>` is taken in that cycle, and a `left<i>`'s ready reaches
+    nothing but the slot's register. An elastic round whose firing pushes
+    to several ports needs it: the firing joins its `left`s, and without
+    the slots its pushes could only leave together.
+
+    The inputs, all of the output's type, carry no extra signal.
+
+    Example:
+
+    ```mlir
+    %out, %lefts:2 = watched_merge %a, %b : <i32>
+    %out, %lefts:3 = watched_merge %a, %b, %c {leftSlots} : <i32>
+    ```
+  }];
+
+  let arguments = (ins Variadic<HandshakeType>:$dataOperands,
+                       UnitAttr:$leftSlots);
+  let results = (outs HandshakeType:$out,
+                      Variadic<ControlType>:$lefts);
+
+  // Builds the op with its result types: the inputs' type, and a control
+  // an input.
+  let builders = [
+    OpBuilder<(ins "::mlir::ValueRange":$dataOperands,
+                   CArg<"bool", "false">:$leftSlots)>
+  ];
+
+  let hasCustomAssemblyFormat = 1;
+  let hasVerifier = 1;
+
+  let extraClassDeclaration = [{
+    /// The RTL's port names: `ins_<i>` (an array, as a merge's inputs),
+    /// `outs`, and `left<i>` (no `_` before the index: each its own port).
+    std::string getOperandName(unsigned idx);
+    std::string getResultName(unsigned idx);
+  }];
+
+  let extraClassDefinition = [{
+    ::mlir::FailureOr<::llvm::SmallVector<::mlir::NamedAttribute>>
+    WatchedMergeOp::getRTLParameters() {
+      // The inputs and whether each `left` has its slot. The token's width
+      // reaches the generator as BITWIDTH, read from the first input at
+      // export.
+      ::mlir::MLIRContext *ctx = (*this)->getContext();
+      ::mlir::Type ui32 = ::mlir::IntegerType::get(ctx, 32, ::mlir::IntegerType::Unsigned);
+      auto num = [&](uint64_t v) { return ::mlir::IntegerAttr::get(ui32, v); };
+      return ::llvm::SmallVector<::mlir::NamedAttribute>{
+        {::mlir::StringAttr::get(ctx, "SIZE"), num((*this)->getNumOperands())},
+        {::mlir::StringAttr::get(ctx, "LEFT_SLOTS"), num(getLeftSlots() ? 1 : 0)}
       };
     }
   }];

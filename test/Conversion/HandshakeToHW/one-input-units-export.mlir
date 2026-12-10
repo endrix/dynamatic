@@ -36,7 +36,7 @@
 // CHECK:        ins(0) => d,
 // CHECK-NEXT:   ins_valid(0) => d_valid,
 // CHECK-NEXT:   ins_ready(0) => d_ready,
-// CHECK:      fork0 : entity work.handshake_fork(arch) generic map(1, 8)
+// CHECK:      fork0 : entity work.handshake_fork(arch) generic map(1, 8, 1)
 // CHECK:        outs(0) => fork0_outs_0,
 // CHECK-NEXT:   outs_valid(0) => fork0_outs_0_valid,
 // CHECK-NEXT:   outs_ready(0) => fork0_outs_0_ready
@@ -62,7 +62,7 @@
 // CHECK:      join0 : entity work.handshake_join(arch) generic map(1)
 // CHECK:        ins_valid(0) => y_valid,
 // CHECK-NEXT:   ins_ready(0) => y_ready,
-// CHECK:      fork1 : entity work.fork_dataless(arch) generic map(1)
+// CHECK:      fork1 : entity work.fork_dataless(arch) generic map(1, 1)
 // CHECK:        outs_valid(0) => fork1_outs_0_valid,
 // CHECK-NEXT:   outs_ready(0) => fork1_outs_0_ready
 

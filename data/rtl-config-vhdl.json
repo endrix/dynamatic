@@ -539,6 +539,25 @@
         "type": "dataflow",
         "data-lb": 1,
         "extra-eq": 0
+      },
+      {
+        "name": "ANTITOKENS",
+        "type": "unsigned",
+        "eq": 0,
+        "generic": false
+      }
+    ],
+    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_select_join.vhd",
+    "module-name": "handshake_select_join"
+  },
+  {
+    "name": "handshake.select",
+    "parameters": [
+      {
+        "name": "DATA_TYPE",
+        "type": "dataflow",
+        "data-lb": 1,
+        "extra-eq": 0
       }
     ],
     "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_select.vhd"
@@ -838,6 +857,10 @@
         "data-eq": 0,
         "extra-eq": 0,
         "generic": false
+      },
+      {
+        "name": "PHASE_FORM",
+        "type": "unsigned"
       }
     ],
     "generic": "$DYNAMATIC/data/vhdl/handshake/dataless/fork.vhd",
@@ -860,6 +883,10 @@
         "type": "dataflow",
         "data-lb": 1,
         "extra-eq": 0
+      },
+      {
+        "name": "PHASE_FORM",
+        "type": "unsigned"
       }
     ],
     "generic": "$DYNAMATIC/data/vhdl/handshake/fork.vhd",
@@ -875,9 +902,13 @@
       {
         "name": "SIZE",
         "type": "unsigned"
+      },
+      {
+        "name": "PHASE_FORM",
+        "type": "unsigned"
       }
     ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t fork -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t fork -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS phase_form=$PHASE_FORM",
     "dependencies": [
       "types"
     ]
@@ -2154,7 +2185,7 @@
       {
         "name": "NUM_SLOTS",
         "type": "unsigned",
-        "lb": 1
+        "lb": 0
       },
       {
         "name": "READERS",
@@ -2171,6 +2202,81 @@
       }
     ],
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t view_queue -p num_slots=$NUM_SLOTS bitwidth=$BITWIDTH readers=\"'$READERS'\" peek=$PEEK view=$VIEW",
+    "no-extra-signals": true
+  },
+  {
+    "name": "handshake.state_store",
+    "parameters": [
+      {
+        "name": "FIELD_WIDTHS",
+        "type": "string"
+      },
+      {
+        "name": "FIELD_INITS",
+        "type": "string"
+      },
+      {
+        "name": "FSM_FIELD",
+        "type": "string"
+      },
+      {
+        "name": "FIELD_ARRAY",
+        "type": "string"
+      },
+      {
+        "name": "FIELD_ELEM",
+        "type": "string"
+      },
+      {
+        "name": "READ_FIELDS",
+        "type": "string"
+      },
+      {
+        "name": "SET_WIDTHS",
+        "type": "string"
+      },
+      {
+        "name": "WRITE_SET",
+        "type": "string"
+      },
+      {
+        "name": "WRITE_NEXT",
+        "type": "string"
+      },
+      {
+        "name": "WRITE_GO",
+        "type": "string"
+      },
+      {
+        "name": "WRITE_ITEMS",
+        "type": "string"
+      },
+      {
+        "name": "WRITE_FLOATS",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t state_store -p field_widths=\"$FIELD_WIDTHS\" field_inits=\"$FIELD_INITS\" fsm_field=\"$FSM_FIELD\" field_array=\"$FIELD_ARRAY\" field_elem=\"$FIELD_ELEM\" read_fields=\"$READ_FIELDS\" set_widths=\"$SET_WIDTHS\" write_set=\"$WRITE_SET\" write_next=\"$WRITE_NEXT\" write_go=\"$WRITE_GO\" write_items=\"$WRITE_ITEMS\" write_floats=\"$WRITE_FLOATS\"",
+    "no-extra-signals": true
+  },
+  {
+    "name": "handshake.watched_merge",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned",
+        "lb": 1
+      },
+      {
+        "name": "LEFT_SLOTS",
+        "type": "unsigned",
+        "ub": 1
+      }
+    ],
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t watched_merge -p size=$SIZE bitwidth=$BITWIDTH left_slots=$LEFT_SLOTS",
+    "dependencies": [
+      "types"
+    ],
     "no-extra-signals": true
   },
   {
@@ -2326,6 +2432,17 @@
       }
     ],
     "generic": "$DYNAMATIC/data/vhdl/arith/raw/arith_trunci.vhd",
+    "raw-vector-ports": true
+  },
+  {
+    "name": "arith.bitcast",
+    "parameters": [
+      {
+        "name": "DATA_WIDTH",
+        "type": "unsigned"
+      }
+    ],
+    "generic": "$DYNAMATIC/data/vhdl/arith/raw/arith_bitcast.vhd",
     "raw-vector-ports": true
   },
   {

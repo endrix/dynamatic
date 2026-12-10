@@ -25,6 +25,15 @@
 # report is the honest one, at the price of a placement. The macros' LEFs
 # come from MACRO_LEFS.
 #
+# SEQ_SWEEP=1 removes, before the mapping, every flip-flop that is constant
+# or equal to another in every state reachable after reset: ABC's `scorr` on
+# the generic netlist (pdk-lib.sh, pdk_synth_commands, says how and why).
+# The design needs a `clk` and the recipe's RESET_PORT. The flip-flops it
+# gives to ABC come back under ABC's names, so a report (and FF_PROVENANCE's
+# dump) names those by them. The generic netlist after the sweep, ports
+# intact, is written to <top>.swept.v beside the mapped one, for a
+# simulation to check the sweep on.
+#
 # ASAP7 (SLVT by default, typical corner) as streamblocks'
 # install_synthesis_tools.sh lays it out: ASAP7_DIR holds the TT liberty
 # files of all three threshold flavours, and ASAP7_VT picks one (slvt, lvt,
@@ -107,7 +116,8 @@ STA_LOG="$LOG_DIR/$TOP.timing.rpt"
 YS_SCRIPT="$LOG_DIR/$TOP.synth.ys"
 {
   printf '%s\n' "$READ" | sed 's/; */\n/g'
-  pdk_synth_commands "$TOP"
+  pdk_synth_commands "$TOP" $([[ "${SEQ_SWEEP:-0}" == 1 ]] && echo sweep)
+  [[ "${SEQ_SWEEP:-0}" == 1 ]] && echo "write_verilog -noattr $LOG_DIR/$TOP.swept.v"
   # FF_PROVENANCE=1: every flip-flop as generic synthesis leaves it, with
   # the attributes the library mapping drops -- its hdlname, the instance
   # path the flattening kept, says which unit's register it is, and its D
@@ -240,12 +250,12 @@ FLOPS=$(awk -v n="$NUM" -v re="$FLOP_RE" '$0 ~ "^ +[0-9]+ +" n " cells$" {s = 0}
 BUFS=$(awk -v n="$NUM" -v re="$BUF_RE" '$0 ~ "^ +[0-9]+ +" n " cells$" {s = 0} $0 ~ "^ +[0-9]+ +" n " +" re {s += $1} END {print s + 0}' "$SYNTH_LOG")
 MACROS=$(awk -v n="$NUM" -v re="$CELL_RE" '$0 ~ "^ +[0-9]+ +" n " cells$" {s = ""} $0 ~ "^ +[0-9]+ +" n "   [A-Za-z_]" && $3 !~ re {s = s sprintf("%s%d x %s (%.3f um2 each)", (s == "" ? "" : ", "), $1, $3, $2 / $1)} END {print s}' "$SYNTH_LOG")
 if [[ "${PLACE:-0}" == "1" ]]; then
-  echo "report-timing: $TOP on $PDK_LABEL, placed and repaired (${UTILIZATION:-50}% utilization)"
+  echo "report-timing: $TOP on $PDK_LABEL, placed and repaired (${UTILIZATION:-50}% utilization)$([[ "${SEQ_SWEEP:-0}" == 1 ]] && echo ', sequential sweep')"
   echo "  cells $CELLS, flip-flops $FLOPS, fan-out buffers $BUFS, cell area $AREA um2 (after synthesis)"
   echo "  repair: $INSERTED buffers inserted, $RESIZED instances resized"
   echo "  slack before placement $SYNTH_WNS, placed $PLACED_WNS, repaired $WNS (${TIME_SCALE}x ps)"
 else
-  echo "report-timing: $TOP on $PDK_LABEL, post-synthesis"
+  echo "report-timing: $TOP on $PDK_LABEL, post-synthesis$([[ "${SEQ_SWEEP:-0}" == 1 ]] && echo ', sequential sweep')"
   echo "  cells $CELLS, flip-flops $FLOPS, fan-out buffers $BUFS, cell area $AREA um2"
 fi
 [[ -n "$MACROS" ]] && echo "  macros: $MACROS"

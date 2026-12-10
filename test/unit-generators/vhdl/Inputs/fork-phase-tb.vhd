@@ -18,7 +18,8 @@ use ieee.std_logic_1164.all;
 use ieee.math_real.all;
 
 entity tb is
-  generic (SIZE : integer := 4; CYCLES : integer := 20000);
+  generic (SIZE : integer := 4; CYCLES : integer := 20000;
+           PHASE_FORM : integer := 1);
 end entity;
 
 architecture sim of tb is
@@ -30,7 +31,8 @@ architecture sim of tb is
 begin
   clk <= not clk after 5 ns;
 
-  lib : entity work.fork_dataless generic map (SIZE => SIZE)
+  lib : entity work.fork_dataless
+    generic map (SIZE => SIZE, PHASE_FORM => PHASE_FORM)
     port map (clk => clk, rst => rst, ins_valid => iv, ins_ready => lib_ir,
               outs_valid => lib_ov, outs_ready => ordy);
 

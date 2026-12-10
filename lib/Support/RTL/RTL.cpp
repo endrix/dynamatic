@@ -346,6 +346,8 @@ LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
       handshakeOp == "handshake.fork" ||
       handshakeOp == "handshake.lazy_fork" ||
       handshakeOp == "handshake.merge" ||
+      // the token's width, its inputs': the `left`s are controls
+      handshakeOp == "handshake.watched_merge" ||
       handshakeOp == "handshake.first" ||
       handshakeOp == "handshake.priority" ||
       handshakeOp == "handshake.commit" ||
@@ -466,6 +468,9 @@ LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
              handshakeOp == "handshake.maximumf" ||
              handshakeOp == "handshake.minimumf" ||
              handshakeOp == "handshake.join" || handshakeOp == "ii_monitor" ||
+             // a state store's widths are its own parameters: its fields',
+             // and each `set` channel's (SET_WIDTHS)
+             handshakeOp == "handshake.state_store" ||
              // the OR of a kill domain's commits, a lowering's own unit: its
              // SIZE is its one parameter
              handshakeOp == "kill_or") {
@@ -635,7 +640,11 @@ RTLMatch::registerExtraSignalParameters(hw::HWModuleExternOp &modOp,
       // SIZE_WIDTH/SPACE_WIDTH rather than tunneled through.
       handshakeOp == "handshake.queue" ||
       // A view queue's channels carry none (its verifier refuses them).
-      handshakeOp == "handshake.view_queue"
+      handshakeOp == "handshake.view_queue" ||
+      // Nor do a state store's.
+      handshakeOp == "handshake.state_store" ||
+      // Nor do a watched merge's.
+      handshakeOp == "handshake.watched_merge"
       // clang-format on
   ) {
     // Skip

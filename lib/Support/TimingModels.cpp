@@ -64,6 +64,17 @@ unsigned dynamatic::getOpDatawidth(Operation *op) {
         // view a count beside the tokens it shows
         return getHandshakeTypeBitWidth(queue.getIns().getType());
       })
+      .Case<handshake::StateStoreOp>([&](handshake::StateStoreOp store) {
+        // the widest field's, a register's: the asks, gos and acks are
+        // controls, and an answer or a set holds fields side by side
+        return static_cast<unsigned>(
+            *llvm::max_element(store.getFieldWidths()));
+      })
+      .Case<handshake::WatchedMergeOp>([&](handshake::WatchedMergeOp merge) {
+        // the token's: the inputs and the output are of one type, the
+        // `left`s controls
+        return getHandshakeTypeBitWidth(merge.getOut().getType());
+      })
       .Case<handshake::CommitOp, handshake::StandInOp>([&](auto) {
         // the channel through it; the kill is a raw wire beside it
         return getHandshakeTypeBitWidth(op->getOperand(0).getType());
@@ -162,6 +173,9 @@ static unsigned getUnitSize(Operation *op) {
       .Case<handshake::MergeOp, handshake::FirstOp, handshake::JoinOp,
             handshake::BlockerOp>(
           [](auto joinOp) { return joinOp->getNumOperands(); })
+      // a watched merge by its inputs, as the merge inside it
+      .Case<handshake::WatchedMergeOp>(
+          [](auto mergeOp) { return mergeOp->getNumOperands(); })
       // a race by its inputs, tokens and flags together, as a first by its
       // operands -- each input's ready reads the others' valids -- or by its
       // candidates where it has more (ALTERNATIVES: candidates of one answer
@@ -201,6 +215,18 @@ const TimingModel *TimingDatabase::getModel(Operation *op) const {
   if (isa<handshake::LoadOp>(op) && op->hasAttr(handshake::KILL_DOMAIN_ATTR)) {
     if (const TimingModel *model =
             getModel(StringRef((baseName + ".kill_drop").str())))
+      return model;
+  }
+
+  // A view queue with no slot is another circuit, the view of a channel
+  // fed from outside: its token and its answer pass from `ins` in the
+  // cycle, where a queue's leave registers. Its own entry,
+  // `handshake.view_queue.no_slot`, where the model has one; the base
+  // entry otherwise.
+  if (auto view = dyn_cast<handshake::ViewQueueOp>(op);
+      view && view.getNumSlots() == 0) {
+    if (const TimingModel *model =
+            getModel(StringRef((baseName + ".no_slot").str())))
       return model;
   }
 
@@ -352,13 +378,15 @@ FailureOr<double> TimingDatabase::getLatency(Operation *op,
   // was chosen before placement: a sequential divider or multiplier
   // (hw.parameters IMPL = "sequential", BITWIDTH cycles a result where the
   // model's pipelined unit takes a fixed few) says so on the op, and the
-  // model's entry is for the other implementation. Any other op's latency
+  // model's entry is for the other implementation. So does the product of
+  // no latency (IMPL = "comb", latency 0: the multiplier is the operands'
+  // wires, which the model's pipelined entry is not). Any other op's latency
   // is the model's, whatever it carries: set-unit-impl-attr may run again
   // with another model or period and must not read its own earlier write.
   if (auto attr = op->getAttrOfType<IntegerAttr>("latency"))
     if (auto params = op->getAttrOfType<DictionaryAttr>("hw.parameters"))
       if (auto impl = dyn_cast_or_null<StringAttr>(params.get("IMPL")))
-        if (impl.getValue() == "sequential")
+        if (impl.getValue() == "sequential" || impl.getValue() == "comb")
           return static_cast<double>(attr.getInt());
 
   const TimingModel *model = getModel(op);

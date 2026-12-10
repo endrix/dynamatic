@@ -94,6 +94,29 @@ pdk_write_abc_constr() {
 # multiply out of the sum it belongs to, so a sequential multiplier's step,
 # an accumulator plus a partial product, pays two adders: 402 to 600 ps at
 # 32 bits.
+#
+# The sequential sweep (`pdk_synth_commands <top> sweep`, report-timing.sh's
+# SEQ_SWEEP=1). Nothing above removes a register that is constant, or equal
+# to another, in every state the design can reach: `abc` sees the logic
+# between flip-flops, never a flip-flop. A handshake netlist has many: an
+# eager fork whose outputs all go to one join, with no slot between, never
+# has an output that took the token while another did not, so its register
+# stays at its reset value; and the joins then AND valids that are equal.
+# The sweep is ABC's `scorr` (signal correspondence, an induction over the
+# registers from their values after reset) on the gates and the flip-flops,
+# before the `$alu` cells are mapped, so that the prefix adders are not
+# rebuilt as chains. A register's value after reset is what one cycle of
+# simulation under reset gives it (`sim -w`); a register that has none (no
+# reset, nothing constant behind it) is not given to ABC: ABC would assume it
+# starts at 0 ("the don't-care are assumed to be 0"), and a merge that leans
+# on that is not a proof. Left out, its output is a free input of the proof.
+# On PicoRV32's Core, the handshake units without esa-token-dags-as-wires:
+# 6,082 flip-flops to 3,702, every program's trace unchanged.
+# A blackbox (an SRAM macro, HDL_SRAM=1) cannot be simulated, so for the one
+# cycle of `sim` its module is an empty one: its outputs are unknown, and a
+# register they reach under reset gets no value and stays out of the proof.
+# It is a blackbox again before anything else runs; to ABC its outputs are
+# inputs of the proof, as any cell ABC does not map.
 pdk_synth_commands() {
   local adder map=""
   adder="$(echo "${ADDER:-}" | tr -d '[:space:]')"
@@ -108,7 +131,24 @@ pdk_synth_commands() {
     'techmap t:$alu %n' \
     "opt -fast" \
     "abc" \
-    "opt -fast" \
+    "opt -fast"
+  if [[ "${2:-}" == "sweep" ]]; then
+    printf '%s\n' \
+      "setattr -mod -set seq_sweep_blackbox 1 =A:blackbox" \
+      "setattr -mod -unset blackbox =A:seq_sweep_blackbox" \
+      "sim -clock clk -reset $RESET_PORT -rstlen 1 -n 1 -w" \
+      "setattr -mod -set blackbox 1 =A:seq_sweep_blackbox" \
+      "setattr -mod -unset seq_sweep_blackbox =A:seq_sweep_blackbox" \
+      'dfflegalize -cell $_DFF_P_ 01' \
+      "opt_clean" \
+      'select -set seq_sweep_known t:$_DFF_P_ %co:+[Q] a:init %i %ci:+[Q] t:$_DFF_P_ %i' \
+      'select * t:$_DFF_P_ %d @seq_sweep_known %u' \
+      'abc -dff -script +strash;scorr;map' \
+      "select -clear" \
+      "setattr -unset init w:*" \
+      "opt_clean"
+  fi
+  printf '%s\n' \
     "techmap -map +/techmap.v$map" \
     "opt -fast" \
     "hierarchy -check" \

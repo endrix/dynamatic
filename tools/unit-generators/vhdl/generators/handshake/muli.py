@@ -6,9 +6,42 @@ def generate_muli(name, params):
     impl = params.get("impl", "pipelined")
     if impl == "sequential":
         return _generate_muli_sequential(name, params)
+    if impl == "comb":
+        return _generate_muli_comb(name, params)
     if impl != "pipelined":
-        raise ValueError(f"muli: unknown impl {impl!r} (pipelined or sequential)")
+        raise ValueError(f"muli: unknown impl {impl!r} (pipelined, sequential or comb)")
     return _generate_muli_pipelined(name, params)
+
+
+def _generate_muli_comb(name, params):
+    """The product of no latency: the low BITWIDTH bits of lhs * rhs on the
+    operands' wires, the two operands joined (`result_valid` is both
+    operands' valid, each operand's ready the other's valid and the
+    result's ready). It computes what `unbundle` of each operand, a `join`
+    of their controls, `arith.muli` on their data and a `bundle` of the
+    join and the product compute, as one unit: nothing can stand between
+    the join and the product. The low bits of a product do not depend on
+    the operands' sign. LATENCY is 0 (the unit has none)."""
+
+    bitwidth = params["bitwidth"]
+    latency = int(params.get("latency", 0))
+    if latency != 0:
+        raise ValueError(f"muli: impl 'comb' has latency 0, not {latency}")
+    if params.get("extra_signals", None):
+        raise ValueError("muli: the comb multiplier carries no extra signals")
+
+    body = f"""
+  result <= std_logic_vector(resize(unsigned(lhs) * unsigned(rhs), {bitwidth}));
+    """
+
+    return generate_arith_binary(
+        name=name,
+        handshake_op="muli (comb)",
+        bitwidth=bitwidth,
+        body=body,
+        extra_signals=None,
+        latency=0
+    )
 
 
 def _generate_muli_pipelined(name, params):

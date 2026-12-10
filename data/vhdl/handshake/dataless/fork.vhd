@@ -34,7 +34,11 @@
 -- end of the paths into the fork to the start of the paths out of it.
 --
 -- One and two outputs keep the first form: the completion drives at most two
--- registers there. The unit generator's fork is this logic at every size
+-- registers there. With PHASE_FORM = 0 every size keeps it: the phase form
+-- moves the completion's fan-out, it does not remove it, and where the
+-- outputs' paths are the long ones the first form is the smaller and the
+-- faster (a fork's hw.parameters name it; 1 otherwise). The unit generator's
+-- fork is this logic at every size, by its `phase_form` parameter
 -- (tools/unit-generators/vhdl/generators/handshake/fork.py).
 
 library ieee;
@@ -43,7 +47,8 @@ use ieee.numeric_std.all;
 
 entity fork_dataless is
   generic (
-    SIZE : integer
+    SIZE       : integer;
+    PHASE_FORM : integer := 1
   );
   port (
     clk, rst : in std_logic;
@@ -59,7 +64,7 @@ end entity;
 architecture arch of fork_dataless is
   constant PHASE_MIN : integer := 3;
 begin
-  gen_plain : if SIZE < PHASE_MIN generate
+  gen_plain : if SIZE < PHASE_MIN or PHASE_FORM = 0 generate
     signal blockStopArray : std_logic_vector(SIZE - 1 downto 0);
     signal anyBlockStop   : std_logic;
     signal backpressure   : std_logic;
@@ -87,7 +92,7 @@ begin
     end generate;
   end generate;
 
-  gen_phase : if SIZE >= PHASE_MIN generate
+  gen_phase : if SIZE >= PHASE_MIN and PHASE_FORM /= 0 generate
     signal phase        : std_logic;
     signal emitted      : std_logic_vector(SIZE - 1 downto 0);
     signal transmit     : std_logic_vector(SIZE - 1 downto 0);

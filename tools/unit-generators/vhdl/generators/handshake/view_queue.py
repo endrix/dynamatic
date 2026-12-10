@@ -47,6 +47,16 @@ def generate_view_queue(name, params):
     offered as a plain channel beside a count view; and a count that
     subtracts this cycle's takes.
 
+    With no slot (num_slots 0) it is the view of a channel fed from outside
+    the network, which has no queue there: the token stays on `ins` until a
+    take passes it on, in the cycle the take is granted, and the answer to an
+    ask says whether a token is there in the ask's cycle (a count of 0 or 1,
+    one bit, then the token itself when PEEK is 1), held in a register when
+    it is not taken in that cycle. Its readers take one token a take, none
+    serially, and it peeks at most at that token. That form is the round
+    prototype's view_arch (units.py in elastic-hand-round), ported as the
+    rest is.
+
     Parameters: num_slots, bitwidth, readers (parse_readers), peek, view
     (0/1, the ask port).
     """
@@ -56,13 +66,26 @@ def generate_view_queue(name, params):
     peek = params.get("peek", 0)
     view = bool(params.get("view", 0))
 
-    if n < 1:
+    if n < 0:
         raise ValueError(f"view queue {name}: {n} slots")
     if w < 1:
         raise ValueError(f"view queue {name}: a token of {w} bits")
     if not readers:
         raise ValueError(f"view queue {name}: no reader that takes (a plain "
                          "FIFO is a handshake.queue)")
+    if n == 0:
+        for k, (rate, serial, whole) in enumerate(readers):
+            if rate != 1 or serial or whole:
+                raise ValueError(f"view queue {name}: reader {k} takes "
+                                 f"{rate}{'s' if serial else ''}"
+                                 f"{'w' if whole else ''}, but a view with "
+                                 "no slot passes one token a take")
+        if peek and not view:
+            raise ValueError(f"view queue {name}: peek {peek} with no view")
+        if peek > 1:
+            raise ValueError(f"view queue {name}: peek {peek} with no slot "
+                             "(at most the token on ins)")
+        return _view(name, w, len(readers), peek, view)
     for k, (rate, serial, whole) in enumerate(readers):
         if rate > n:
             raise ValueError(f"view queue {name}: reader {k} takes {rate} "
@@ -82,6 +105,71 @@ def generate_view_queue(name, params):
 
 def _cw(n):
     return max(1, math.ceil(math.log2(n + 1)))
+
+
+def _view(name, w, readers, peek, view):
+    """The prototype's view_arch: a view queue with no slot, for a port the
+    network gives no queue (a port fed from outside). Every line of its
+    architecture is the prototype's; the entity is the view queue's (the
+    prototype took it from a placeholder of the same ports)."""
+    vw = 1 + (w if peek else 0)
+    ports = ["clk, rst : in std_logic",
+             f"ins : in std_logic_vector({w - 1} downto 0)",
+             "ins_valid : in std_logic", "ins_ready : out std_logic"]
+    for i in range(readers):
+        ports += [f"take{i}_valid : in std_logic", f"take{i}_ready : out std_logic",
+                  f"took{i}_valid : out std_logic", f"took{i}_ready : in std_logic",
+                  f"outs{i} : out std_logic_vector({w - 1} downto 0)",
+                  f"outs{i}_valid : out std_logic", f"outs{i}_ready : in std_logic"]
+    if view:
+        ports += ["cask_valid : in std_logic", "cask_ready : out std_logic",
+                  f"cview : out std_logic_vector({vw - 1} downto 0)",
+                  "cview_valid : out std_logic", "cview_ready : in std_logic"]
+    s = """library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+"""
+    s += f"\nentity {name} is\n  port (\n    " + ";\n    ".join(ports) + "\n  );\nend entity;\n"
+    s += f"\narchitecture arch of {name} is\n"
+    for i in range(readers):
+        s += f"  signal grant{i}, now{i}, pend{i} : std_logic;\n"
+    if view:
+        s += f"  signal cview_c, cview_reg : std_logic_vector({vw - 1} downto 0);\n"
+        s += "  signal cview_full : std_logic;\n"
+    s += "begin\n"
+    for i in range(readers):
+        hi = "".join(f" and take{j}_valid = '0'" for j in range(i))
+        s += f"  grant{i} <= '1' when take{i}_valid = '1'{hi} else '0';\n"
+        s += f"  now{i} <= grant{i} and ins_valid and outs{i}_ready and not pend{i};\n"
+        s += f"  outs{i} <= ins;\n"
+        s += f"  outs{i}_valid <= grant{i} and ins_valid and not pend{i};\n"
+        s += f"  take{i}_ready <= now{i};\n"
+        s += f"  took{i}_valid <= now{i} or pend{i};\n"
+    s += "  ins_ready <= " + " or ".join(f"now{i}" for i in range(readers)) + ";\n"
+    if view:
+        # the count (0 or 1) in the low bit, the token above it
+        s += "  cview_c <= ins & ins_valid;\n" if peek else "  cview_c(0) <= ins_valid;\n"
+        s += "  cview_valid <= cask_valid or cview_full;\n"
+        s += "  cview <= cview_reg when cview_full = '1' else cview_c;\n"
+        s += "  cask_ready <= not cview_full;\n"
+    s += "  process (clk) is\n  begin\n    if rising_edge(clk) then\n"
+    s += "      if rst = '1' then\n"
+    s += "".join(f"        pend{i} <= '0';\n" for i in range(readers))
+    if view:
+        s += "        cview_full <= '0';\n"
+        s += "        cview_reg <= (others => '0');\n"
+    s += "      else\n"
+    s += "".join(f"        pend{i} <= (now{i} or pend{i}) and not took{i}_ready;\n"
+                 for i in range(readers))
+    if view:
+        s += "        if cview_full = '1' then\n"
+        s += "          if cview_ready = '1' then cview_full <= '0'; end if;\n"
+        s += "        elsif cask_valid = '1' and cview_ready = '0' then\n"
+        s += "          cview_full <= '1';\n"
+        s += "          cview_reg <= cview_c;\n"
+        s += "        end if;\n"
+    s += "      end if;\n    end if;\n  end process;\nend architecture;\n"
+    return s
 
 
 def _tehb(ask, ans, comp, width):
@@ -200,7 +288,10 @@ architecture arch of {name} is
     if view:
         owes = " + ".join(f"owe{i}" for i in range(k) if serial[i]) or "0"
         s += f"  owed_all <= {owes};\n"
-        s += "  avail_c <= count - owed_all;\n"
+        # (on the registers themselves, which change in one delta: through
+        # owed_all the difference is negative for a delta after the last
+        # owed token leaves, and a simulator's range check stops on it)
+        s += f"  avail_c <= count - ({owes});\n"
         s += f"  base <= (head + owed_all) mod {n};\n"
         parts = [f"mem((base + {t}) mod {n})" for t in reversed(range(peek))]
         parts.append(f"std_logic_vector(to_unsigned(avail_c, {cw}))")
