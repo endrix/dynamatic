@@ -447,9 +447,13 @@ FailureOr<handshake::FuncOp> LowerFuncToHandshake::lowerSignature(
 
       trueOperands.push_back(blockCtrl);
       falseOperands.push_back(blockCtrl);
+      // The condition as an operand, not through `getCondition()`: that
+      // accessor casts to an `i1`, and under fast token delivery a condition
+      // that is a phi is already the channel of its GSA mux here
+      // (`addGsaGates` runs before this and reroutes the phi's uses).
       rewriter.replaceOp(termOp, cf::CondBranchOp::create(
                                      rewriter, condBrOp->getLoc(),
-                                     condBrOp.getCondition(),
+                                     condBrOp.getConditionMutable().get(),
                                      condBrOp.getTrueDest(), trueOperands,
                                      condBrOp.getFalseDest(), falseOperands));
 
@@ -680,7 +684,8 @@ void LowerFuncToHandshake::addBranchOps(
 
     Value isConditional = nullptr;
     if (cf::CondBranchOp condBranchOp = dyn_cast<cf::CondBranchOp>(termOp)) {
-      isConditional = condBranchOp.getCondition();
+      // Untyped, for the reason given in `lowerSignature`.
+      isConditional = condBranchOp.getConditionMutable().get();
       isConditional = rewriter.getRemappedValue(isConditional);
       assert(isConditional && "Failed to remap branch operand");
     } else if (isa<func::ReturnOp>(termOp)) {

@@ -728,7 +728,9 @@ LogicalResult ftd::FtdLowerFuncToHandshake::matchAndRewrite(
     });
 
     if (!hasHandshakeCondBr) {
-      Value cond = rewriter.getRemappedValue(condBr.getCondition());
+      // Untyped: a phi condition is its GSA mux's channel by now.
+      Value cond =
+          rewriter.getRemappedValue(condBr.getConditionMutable().get());
       assert(cond && "Failed to remap condition");
       Value ctrl = block.getArguments().back();
       rewriter.setInsertionPoint(condBr);
