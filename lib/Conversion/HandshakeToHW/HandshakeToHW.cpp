@@ -594,6 +594,26 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         // Number of output channels and bitwidth
         addUnsigned("SIZE", op->getNumResults());
         addType("DATA_TYPE", op->getOperand(0));
+        // An eager fork's form (`PHASE_FORM`, 1 unless the op's
+        // hw.parameters say 0): from three outputs on the fork keeps its
+        // state against a phase, so that a token's completion drives one
+        // flip-flop; with 0 it keeps one register an output at every size
+        // (data/vhdl/handshake/dataless/fork.vhd). The two are one unit at
+        // their ports. The lazy fork has no state.
+        if (!isa<handshake::ForkOp>(op))
+          return;
+        // `init` copied the op's own hw.parameters already; the value is
+        // re-added in the unsigned encoding the RTL config verifies.
+        unsigned phaseForm = 1;
+        if (auto paramsAttr = op->getAttrOfType<mlir::DictionaryAttr>(
+                RTL_PARAMETERS_ATTR_NAME))
+          if (auto v = dyn_cast_or_null<mlir::IntegerAttr>(
+                  paramsAttr.get("PHASE_FORM")))
+            phaseForm = v.getValue().getZExtValue();
+        llvm::erase_if(parameters, [](NamedAttribute a) {
+          return a.getName() == "PHASE_FORM";
+        });
+        addUnsigned("PHASE_FORM", phaseForm);
       })
       .Case<handshake::MuxOp>([&](handshake::MuxOp muxOp) {
         // Number of input data channels, data bitwidth, and select bitwidth;

@@ -4,8 +4,9 @@ use work.types.all;
 
 entity handshake_fork is
   generic (
-    SIZE     : integer;
-    DATA_TYPE : integer
+    SIZE       : integer;
+    DATA_TYPE  : integer;
+    PHASE_FORM : integer := 1
   );
   port (
     clk, rst : in std_logic;
@@ -22,7 +23,8 @@ end entity;
 
 architecture arch of handshake_fork is
 begin
-  control : entity work.fork_dataless generic map (SIZE)
+  control : entity work.fork_dataless
+    generic map (SIZE => SIZE, PHASE_FORM => PHASE_FORM)
     port map(
       clk        => clk,
       rst        => rst,

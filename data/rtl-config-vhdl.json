@@ -857,6 +857,10 @@
         "data-eq": 0,
         "extra-eq": 0,
         "generic": false
+      },
+      {
+        "name": "PHASE_FORM",
+        "type": "unsigned"
       }
     ],
     "generic": "$DYNAMATIC/data/vhdl/handshake/dataless/fork.vhd",
@@ -879,6 +883,10 @@
         "type": "dataflow",
         "data-lb": 1,
         "extra-eq": 0
+      },
+      {
+        "name": "PHASE_FORM",
+        "type": "unsigned"
       }
     ],
     "generic": "$DYNAMATIC/data/vhdl/handshake/fork.vhd",
@@ -894,9 +902,13 @@
       {
         "name": "SIZE",
         "type": "unsigned"
+      },
+      {
+        "name": "PHASE_FORM",
+        "type": "unsigned"
       }
     ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t fork -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t fork -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS phase_form=$PHASE_FORM",
     "dependencies": [
       "types"
     ]

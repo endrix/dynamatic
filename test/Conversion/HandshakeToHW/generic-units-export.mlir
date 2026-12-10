@@ -14,11 +14,11 @@
 // values. A source has no parameter that shows its control type, so its
 // entry says "no-extra-signals": the speculative one is generated.
 
-// CHECK-DAG: fork0 : entity work.handshake_fork(arch) generic map(3, 8)
-// CHECK-DAG: fork1 : entity work.fork_dataless(arch) generic map(2)
+// CHECK-DAG: fork0 : entity work.handshake_fork(arch) generic map(3, 8, 1)
+// CHECK-DAG: fork1 : entity work.fork_dataless(arch) generic map(2, 1)
 // CHECK-DAG: fork2 : entity work.handshake_fork_{{[0-9]+}}(arch)
-// CHECK-DAG: fork3 : entity work.handshake_fork(arch) generic map(3, 16)
-// CHECK-DAG: fork4 : entity work.handshake_fork(arch) generic map(2, 1)
+// CHECK-DAG: fork3 : entity work.handshake_fork(arch) generic map(3, 16, 1)
+// CHECK-DAG: fork4 : entity work.handshake_fork(arch) generic map(2, 1, 1)
 // CHECK-DAG: fork5 : entity work.handshake_fork_{{[0-9]+}}(arch)
 // CHECK-DAG: lazy_fork0 : entity work.lazy_fork(arch) generic map(2, 8)
 // CHECK-DAG: lazy_fork1 : entity work.lazy_fork_dataless(arch) generic map(2)
