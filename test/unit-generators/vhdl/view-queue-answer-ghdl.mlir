@@ -5,8 +5,8 @@
 // RUN:   mkdir "q$1-$3-$4" && (cd "q$1-$3-$4" && $g -n dut -o dut.vhd -t view_queue -p num_slots=$1 bitwidth=$2 readers="'$3'" peek=$4 view=1 && \
 // RUN:   $b $1 $2 $3 $4 20000 1 > tb.vhd && ghdl -a --std=08 dut.vhd tb.vhd && ghdl --elab-run --std=08 tb) || exit 1; done 2>&1 | FileCheck %s
 // RUN: cd %t && mkdir lesion && cd lesion && python3 %dynamatic_src_root/tools/unit-generators/vhdl/vhdl-unit-generator.py -n dut -o dut.vhd -t view_queue -p num_slots=4 bitwidth=8 readers="'1,1,1,1'" peek=1 view=1 && \
-// RUN:   sed -i -e 's/h := (head + taken) mod 4;/h := head;/' -e "s/if push_now = '1' and x = tail then/if false then/" -e 's/c := count + p - taken - o;/c := count - o;/' dut.vhd && \
-// RUN:   grep -c -e "h := head;" -e "if false then" -e "c := count - o;" dut.vhd | FileCheck %s --check-prefix=LESIONED && \
+// RUN:   sed -i -e "s/if push_now = '1' and count = 1 then tok0 := ins; else tok0 := mem((head + 1) mod 4); end if;/if push_now = '1' and count = 0 then tok0 := ins; else tok0 := mem((head + 0) mod 4); end if;/" dut.vhd && \
+// RUN:   grep -c -e "if push_now = '1' and count = 0 then tok0 := ins; else tok0 := mem((head + 0) mod 4); end if;" dut.vhd | FileCheck %s --check-prefix=LESIONED && \
 // RUN:   python3 %S/Inputs/view-queue-bench.py 4 8 1,1,1,1 1 20000 1 > tb.vhd && ghdl -a --std=08 dut.vhd tb.vhd && \
 // RUN:   not ghdl --elab-run --std=08 tb 2>&1 | FileCheck %s --check-prefix=LESION
 
@@ -33,9 +33,9 @@
 // CHECK-NOT: not the queue's
 // CHECK-NOT: failure
 
-// The bench's own control: the same unit with its register one cycle late,
-// taking the queue as it was before the edge (the head before the takes, no
-// push), fails it.
-// LESIONED: 3
-// LESION: answer count
+// The bench's own control: the same unit whose take selects the token of
+// the wrong view (on a take, the head token of the view after none: the
+// token taken) fails it.
+// LESIONED: 2
+// LESION: answer token 0 is not the queue's
 // LESION: BENCH n=4 readers=1,1,1,1 peek=1: {{[0-9]+}} answers not the queue's
