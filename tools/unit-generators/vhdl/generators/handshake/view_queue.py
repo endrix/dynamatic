@@ -36,16 +36,28 @@ def generate_view_queue(name, params):
     `cview` with the tokens no take has been promised and the first PEEK of
     them (the count in the low bits, then token 0, token 1, ...).
 
+    The answer to an ask comes from a register, so that a guard reading it
+    starts at a flip-flop: at each clock edge, unless an ask stays
+    unanswered, the register takes the view of the queue as the edge leaves
+    it (the head after that cycle's takes, the tokens still owed after them,
+    the token a push writes into a slot the view shows, the count), and an
+    answer not taken in its ask's cycle is that register, kept until taken.
+    The answers are the prototype's, cycle for cycle: the prototype read the
+    slots through a mux on the head in the ask's cycle and held an answer
+    not taken in a second register. Neither a mux over the slots nor that
+    hold's select is between the register and the round any more; the mux
+    is on the register's input, after the cycle's takes and push.
+
     Ported from the elastic round's prototype generator (vq_gen.py in
     streamblocks-mlir's test/EsaHardware/elastic-round, #539), whose text it
-    writes for every form the op has: the same architecture, signal for
-    signal, under the unit's own name. The prototype's forms the op does not
-    have are not ported: a round on the producer side (reservations, their
-    grants and the push acknowledgments: the round's pushes are elastic) and
-    with it a plain consumer side (a queue plain on both sides is a plain
-    FIFO); a room view (no round chooses by an output's room); the head
-    offered as a plain channel beside a count view; and a count that
-    subtracts this cycle's takes.
+    writes for every form the op has but for the answer's register: the same
+    architecture, signal for signal, under the unit's own name. The
+    prototype's forms the op does not have are not ported: a round on the
+    producer side (reservations, their grants and the push acknowledgments:
+    the round's pushes are elastic) and with it a plain consumer side (a queue
+    plain on both sides is a plain FIFO); a room view (no round chooses by an
+    output's room); the head offered as a plain channel beside a count view;
+    and a count that subtracts this cycle's takes.
 
     With no slot (num_slots 0) it is the view of a channel fed from outside
     the network, which has no queue there: the token stays on `ins` until a
@@ -172,37 +184,10 @@ use ieee.numeric_std.all;
     return s
 
 
-def _tehb(ask, ans, comp, width):
-    """The answer port of an ask: comp passes through when taken in the ask's
-    cycle, else it is captured and held until taken."""
-    return f"""
-  {ans}_valid <= {ask}_valid or {ans}_full;
-  {ans} <= {ans}_reg when {ans}_full = '1' else {comp};
-  {ask}_ready <= not {ans}_full;
-  process (clk) is
-  begin
-    if rising_edge(clk) then
-      if rst = '1' then
-        {ans}_full <= '0';
-        {ans}_reg <= (others => '0');
-      else
-        if {ans}_full = '1' then
-          if {ans}_ready = '1' then
-            {ans}_full <= '0';
-          end if;
-        elsif {ask}_valid = '1' and {ans}_ready = '0' then
-          {ans}_full <= '1';
-          {ans}_reg <= {comp};
-        end if;
-      end if;
-    end if;
-  end process;
-"""
-
-
 def _vq(name, n, w, rates, peek, serial, view, whole):
     """The prototype's vq() for the op's form: a plain producer side and a
-    round's consumer side. Every line it writes is the prototype's."""
+    round's consumer side. Every line it writes is the prototype's but the
+    answer's (_view_register)."""
     cw = _cw(n)
     maxr = max(rates)
     ports = ["clk, rst : in std_logic",
@@ -239,10 +224,7 @@ architecture arch of {name} is
     s += "".join(f"  signal grant{i}, can{i}, take{i}_now, took{i}_pend, took{i}_v, dlv{i}, owed{i}, last{i} : std_logic;\n" for i in range(len(rates)))
     s += "".join(f"  signal owe{i} : natural range 0 to {r};\n" for i, r in enumerate(rates) if serial[i])
     if view:
-        s += f"  signal owed_all : natural range 0 to {max(rates) * len(rates)};\n"
-        s += f"  signal avail_c : natural range 0 to {n};\n"
-        s += f"  signal base : natural range 0 to {max(n - 1, 1)};\n"
-        s += f"  signal cview_c, cview_reg : std_logic_vector({cw + peek * w - 1} downto 0);\n"
+        s += f"  signal cview_v : std_logic_vector({cw + peek * w - 1} downto 0);\n"
         s += "  signal cview_full : std_logic;\n"
     s += "begin\n"
     s += f"""  ins_ready_i <= '1' when count < {n} else '0';
@@ -286,17 +268,7 @@ architecture arch of {name} is
         (f"1 when dlv{i} = '1'" if serial[i] else f"{r} when dlv{i} = '1'") for i, r in enumerate(rates))
     s += f"  taken <= {terms} else\n           0;\n"
     if view:
-        owes = " + ".join(f"owe{i}" for i in range(k) if serial[i]) or "0"
-        s += f"  owed_all <= {owes};\n"
-        # (on the registers themselves, which change in one delta: through
-        # owed_all the difference is negative for a delta after the last
-        # owed token leaves, and a simulator's range check stops on it)
-        s += f"  avail_c <= count - ({owes});\n"
-        s += f"  base <= (head + owed_all) mod {n};\n"
-        parts = [f"mem((base + {t}) mod {n})" for t in reversed(range(peek))]
-        parts.append(f"std_logic_vector(to_unsigned(avail_c, {cw}))")
-        s += "  cview_c <= " + " & ".join(parts) + ";\n"
-        s += _tehb("cask", "cview", "cview_c", cw + peek * w)
+        s += _view_register(n, w, rates, peek, serial, cw)
     s += f"""
   process (clk) is
     variable c : natural range 0 to {n + 1};
@@ -333,3 +305,71 @@ end architecture;
         upd_lines += f"\n        took{i}_pend <= took{i}_v and not took{i}_ready;"
     s = s.replace("{PENDRST}", rst_lines).replace("{PENDUPD}", upd_lines)
     return s
+
+
+def _view_register(n, w, rates, peek, serial, cw):
+    """The ask's answer from a register, cview_v. At a clock edge where no
+    ask stays unanswered (no ask, or the answer taken), it takes the view
+    of the state the edge leaves: the head after this cycle's takes (head +
+    taken), the tokens owed after them (a serial reader's owe as the main
+    process sets it), the first PEEK tokens after those, each the token this
+    cycle's push writes when it lands in that slot and the slot's otherwise,
+    and the count less the owed tokens. An answer not taken in its ask's
+    cycle is the register itself, kept until taken (cview_full says so, as
+    the prototype's hold did). That is the prototype's answer in every cycle:
+    its live answer read the same view from the registers after the edge,
+    and its hold kept the answer of the ask's cycle. Computed in the clocked
+    process from settled signals, so a simulator sees no transient value;
+    the count is a natural, and a simulator stops on it below zero, as on
+    the prototype's avail_c."""
+    k = len(rates)
+    sumr = sum(r for i, r in enumerate(rates) if serial[i])
+    hr = max(n - 1, 1)
+    decl = (f"    variable p : natural range 0 to 1;\n"
+            f"    variable o : natural range 0 to {max(sumr, 1)};\n"
+            f"    variable h, b, x : natural range 0 to {hr};\n"
+            f"    variable c : natural range 0 to {n};\n")
+    decl += "".join(f"    variable tok{t} : std_logic_vector({w - 1} downto 0);\n" for t in range(peek))
+    owe = ""
+    for i, r in enumerate(rates):
+        if serial[i]:
+            owe += (f"\n          if take{i}_now = '1' then o := o + {r - 1};"
+                    f"\n          elsif (dlv{i} and owed{i}) = '1' then o := o + owe{i} - 1;"
+                    f"\n          else o := o + owe{i};"
+                    f"\n          end if;")
+    toks = ""
+    for t in range(peek):
+        toks += (f"          x := (b + {t}) mod {n};\n"
+                 f"          if push_now = '1' and x = tail then tok{t} := ins; else tok{t} := mem(x); end if;\n")
+    view = " & ".join([f"tok{t}" for t in reversed(range(peek))] + [f"std_logic_vector(to_unsigned(c, {cw}))"])
+    reset = " & ".join([f"mem({t % n})" for t in reversed(range(peek))] + [f"std_logic_vector(to_unsigned(0, {cw}))"])
+    return f"""
+  cview_valid <= cask_valid or cview_full;
+  cview <= cview_v;
+  cask_ready <= not cview_full;
+  process (clk) is
+{decl}  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        cview_full <= '0';
+        cview_v <= {reset};
+      else
+        if cview_full = '1' then
+          if cview_ready = '1' then
+            cview_full <= '0';
+          end if;
+        elsif cask_valid = '1' and cview_ready = '0' then
+          cview_full <= '1';
+        end if;
+        if (cask_valid = '0' and cview_full = '0') or cview_ready = '1' then
+          if push_now = '1' then p := 1; else p := 0; end if;
+          o := 0;{owe}
+          h := (head + taken) mod {n};
+          b := (h + o) mod {n};
+{toks}          c := count + p - taken - o;
+          cview_v <= {view};
+        end if;
+      end if;
+    end if;
+  end process;
+"""
