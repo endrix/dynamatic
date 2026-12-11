@@ -46,7 +46,11 @@ def generate_view_queue(name, params):
     slots through a mux on the head in the ask's cycle and held an answer
     not taken in a second register. Neither a mux over the slots nor that
     hold's select is between the register and the round any more; the mux
-    is on the register's input, after the cycle's takes and push.
+    is on the register's input. There the take, which settles last (it is
+    the round's decision of that cycle), selects among views read from the
+    registers alone, one for each advance of the head it can make
+    (_view_register), so it crosses one select, not an add, a mux over the
+    slots and a compare with the tail.
 
     Ported from the elastic round's prototype generator (vq_gen.py in
     streamblocks-mlir's test/EsaHardware/elastic-round, #539), whose text it
@@ -310,37 +314,55 @@ end architecture;
 def _view_register(n, w, rates, peek, serial, cw):
     """The ask's answer from a register, cview_v. At a clock edge where no
     ask stays unanswered (no ask, or the answer taken), it takes the view
-    of the state the edge leaves: the head after this cycle's takes (head +
-    taken), the tokens owed after them (a serial reader's owe as the main
-    process sets it), the first PEEK tokens after those, each the token this
-    cycle's push writes when it lands in that slot and the slot's otherwise,
-    and the count less the owed tokens. An answer not taken in its ask's
-    cycle is the register itself, kept until taken (cview_full says so, as
-    the prototype's hold did). That is the prototype's answer in every cycle:
-    its live answer read the same view from the registers after the edge,
-    and its hold kept the answer of the ask's cycle. Computed in the clocked
-    process from settled signals, so a simulator sees no transient value;
-    the count is a natural, and a simulator stops on it below zero, as on
-    the prototype's avail_c."""
-    k = len(rates)
-    sumr = sum(r for i, r in enumerate(rates) if serial[i])
-    hr = max(n - 1, 1)
+    of the state the edge leaves: the head after this cycle's takes and the
+    tokens owed after them, the first PEEK tokens after those, each the
+    token this cycle's push writes when it lands in that slot and the slot's
+    otherwise, and the count less the owed tokens. An answer not taken in
+    its ask's cycle is the register itself, kept until taken (cview_full
+    says so, as the prototype's hold did). That is the prototype's answer in
+    every cycle: its live answer read the same view from the registers after
+    the edge, and its hold kept the answer of the ask's cycle.
+
+    The view depends on the cycle only through the advance: how far the
+    edge moves the head, plus the tokens it leaves owed (the view starts
+    after them). A take by a reader of rate r advances it by r: the reader
+    takes all r, or, serially, its first token and owes the r - 1 others; a
+    take is granted only while no serial reader owes, and only one a cycle.
+    With no take the advance is the tokens owed now: an owed transfer moves
+    the head by one and owes one fewer. So the register's input holds one
+    view for each rate and one for no take, each read from the registers
+    alone at fixed offsets from the head, and the take (take<i>_now, which
+    settles last: it comes from the round's decision of the cycle) selects
+    one. In a view of advance a, token t is the pushed one exactly when the
+    queue holds a + t tokens (the tail is the head plus the count, modulo
+    the slots, and a push means count < NUM_SLOTS), so the push's compare
+    reads the count, not the tail. Computed in the clocked process from settled signals, so a
+    simulator sees no transient value; the count is a natural, and a
+    simulator stops on it below zero, as on the prototype's avail_c."""
+    owes = " + ".join(f"owe{i}" for i in range(len(rates)) if serial[i])
+    by_rate = {}
+    for i, r in enumerate(rates):
+        by_rate.setdefault(r, []).append(i)
+
+    def view_at(adv):
+        # the view of advance adv: an int (a take's rate, or 0 with no
+        # serial reader) or the owed tokens' sum
+        s = ""
+        for t in range(peek):
+            j = str(adv + t) if isinstance(adv, int) else f"{adv} + {t}" if t else adv
+            s += (f"            if push_now = '1' and count = {j} then tok{t} := ins; "
+                  f"else tok{t} := mem((head + {j}) mod {n}); end if;\n")
+        return s + (f"            c := count + p - {adv};\n" if isinstance(adv, int)
+                    else f"            c := count + p - ({adv});\n")
+
+    arms = ""
+    for k, (r, readers) in enumerate(sorted(by_rate.items())):
+        cond = " or ".join(f"take{i}_now" for i in readers)
+        arms += f"          {'if' if k == 0 else 'elsif'} ({cond}) = '1' then\n" + view_at(r)
+    arms += "          else\n" + view_at(owes or 0) + "          end if;\n"
     decl = (f"    variable p : natural range 0 to 1;\n"
-            f"    variable o : natural range 0 to {max(sumr, 1)};\n"
-            f"    variable h, b, x : natural range 0 to {hr};\n"
             f"    variable c : natural range 0 to {n};\n")
     decl += "".join(f"    variable tok{t} : std_logic_vector({w - 1} downto 0);\n" for t in range(peek))
-    owe = ""
-    for i, r in enumerate(rates):
-        if serial[i]:
-            owe += (f"\n          if take{i}_now = '1' then o := o + {r - 1};"
-                    f"\n          elsif (dlv{i} and owed{i}) = '1' then o := o + owe{i} - 1;"
-                    f"\n          else o := o + owe{i};"
-                    f"\n          end if;")
-    toks = ""
-    for t in range(peek):
-        toks += (f"          x := (b + {t}) mod {n};\n"
-                 f"          if push_now = '1' and x = tail then tok{t} := ins; else tok{t} := mem(x); end if;\n")
     view = " & ".join([f"tok{t}" for t in reversed(range(peek))] + [f"std_logic_vector(to_unsigned(c, {cw}))"])
     reset = " & ".join([f"mem({t % n})" for t in reversed(range(peek))] + [f"std_logic_vector(to_unsigned(0, {cw}))"])
     return f"""
@@ -363,11 +385,8 @@ def _view_register(n, w, rates, peek, serial, cw):
         end if;
         if (cask_valid = '0' and cview_full = '0') or cview_ready = '1' then
           if push_now = '1' then p := 1; else p := 0; end if;
-          o := 0;{owe}
-          h := (head + taken) mod {n};
-          b := (h + o) mod {n};
-{toks}          c := count + p - taken - o;
-          cview_v <= {view};
+          -- a view for each advance the edge can make; the take selects
+{arms}          cview_v <= {view};
         end if;
       end if;
     end if;

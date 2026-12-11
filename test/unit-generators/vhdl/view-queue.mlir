@@ -18,7 +18,10 @@
 // with the count no take is owed (2 bits) under the head token, from a
 // register that takes, at each edge, the queue as the edge leaves it (the
 // head after the cycle's takes, the token a push writes into the slot it
-// shows) and keeps the answer while it is not taken.
+// shows) and keeps the answer while it is not taken. Its input holds the
+// view after a take (both readers take one token) and the view after none,
+// each from the registers (the push lands in the view when the queue holds
+// as many tokens as the view skips); the take selects one.
 // READERS:      entity r is
 // READERS:      take0_valid : in std_logic;
 // READERS:      took0_valid : out std_logic;
@@ -32,10 +35,14 @@
 // READERS:      cview <= cview_v;
 // READERS:      cask_ready <= not cview_full;
 // READERS:      if (cask_valid = '0' and cview_full = '0') or cview_ready = '1' then
-// READERS:      h := (head + taken) mod 2;
-// READERS:      if push_now = '1' and x = tail then tok0 := ins; else tok0 := mem(x); end if;
-// READERS:      c := count + p - taken - o;
-// READERS:      cview_v <= tok0 & std_logic_vector(to_unsigned(c, 2));
+// READERS:      if (take0_now or take1_now) = '1' then
+// READERS-NEXT:   if push_now = '1' and count = 1 then tok0 := ins; else tok0 := mem((head + 1) mod 2); end if;
+// READERS-NEXT:   c := count + p - 1;
+// READERS-NEXT: else
+// READERS-NEXT:   if push_now = '1' and count = 0 then tok0 := ins; else tok0 := mem((head + 0) mod 2); end if;
+// READERS-NEXT:   c := count + p - 0;
+// READERS-NEXT: end if;
+// READERS-NEXT: cview_v <= tok0 & std_logic_vector(to_unsigned(c, 2));
 // READERS-NOT:  cview_c
 
 // A serial reader of 64 that waits for them all: the request with the first
