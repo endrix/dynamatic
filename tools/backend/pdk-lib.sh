@@ -117,6 +117,24 @@ pdk_write_abc_constr() {
 # register they reach under reset gets no value and stays out of the proof.
 # It is a blackbox again before anything else runs; to ABC its outputs are
 # inputs of the proof, as any cell ABC does not map.
+#
+# What the sweep is given: the flip-flops with a value after reset and the
+# logic of their next state, their D inputs' cone back to flip-flops and
+# inputs, and nothing else. `scorr` disproves every false candidate (a pair
+# of nodes, or a node and a constant, that simulation from reset did not
+# tell apart) with one SAT call and a simulation of its counterexample over
+# the whole netlist, and the datapath that only reaches registers without a
+# reset value, the ports or a macro is most of the netlist and most of the
+# candidates: on the whole idct at 250 ps, 26,123 counterexamples over
+# 176,745 AND nodes took 692 s of a 1,140 s synthesis. Left out, that logic
+# keeps the generic mapping's structure and the final mapping takes it as it
+# is. The proof is the same induction on a smaller netlist; what it can lose
+# is a candidate outside the cone that helped a proof inside it: the idct
+# keeps 4,297 of its 5,146 flip-flops where the whole netlist kept 4,233, its
+# dependence-order variant 4,459 either way. Whole netlist to cone, at 250 ps
+# (cells / flip-flops / path): idct 1,140 s to 472 s, 151,475 / 26,406 /
+# 1,316.2 to 151,443 / 26,465 / 1,325.9; the PicoRV32 Core at 1 ns 162 s to
+# 157 s, 27,621 / 3,790 / 647.1 to 27,484 / 3,788 / 639.5.
 pdk_synth_commands() {
   local adder map=""
   adder="$(echo "${ADDER:-}" | tr -d '[:space:]')"
@@ -142,7 +160,7 @@ pdk_synth_commands() {
       'dfflegalize -cell $_DFF_P_ 01' \
       "opt_clean" \
       'select -set seq_sweep_known t:$_DFF_P_ %co:+[Q] a:init %i %ci:+[Q] t:$_DFF_P_ %i' \
-      'select * t:$_DFF_P_ %d @seq_sweep_known %u' \
+      'select @seq_sweep_known %ci1:+[D] %cie*' \
       'abc -dff -script +strash;scorr;map' \
       "select -clear" \
       "setattr -unset init w:*" \
