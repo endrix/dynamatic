@@ -15,8 +15,10 @@
 // Two readers of one token: reader 1's take is granted only while reader 0
 // asks nothing; a take waits in the queue until its tokens are there and is
 // acknowledged in its own transfer's cycle or after; the ask is answered
-// with the count no take is owed (2 bits) under the head token, held when
-// not taken in the ask's cycle.
+// with the count no take is owed (2 bits) under the head token, from a
+// register that takes, at each edge, the queue as the edge leaves it (the
+// head after the cycle's takes, the token a push writes into the slot it
+// shows) and keeps the answer while it is not taken.
 // READERS:      entity r is
 // READERS:      take0_valid : in std_logic;
 // READERS:      took0_valid : out std_logic;
@@ -26,9 +28,15 @@
 // READERS:      can0 <= '1' when count >= 1 else '0';
 // READERS:      grant1 <= '1' when take1_valid = '1' and take0_valid = '0' and not (false) else '0';
 // READERS:      took1_v <= take1_now or took1_pend;
-// READERS:      cview_c <= mem((base + 0) mod 2) & std_logic_vector(to_unsigned(avail_c, 2));
 // READERS:      cview_valid <= cask_valid or cview_full;
+// READERS:      cview <= cview_v;
 // READERS:      cask_ready <= not cview_full;
+// READERS:      if (cask_valid = '0' and cview_full = '0') or cview_ready = '1' then
+// READERS:      h := (head + taken) mod 2;
+// READERS:      if push_now = '1' and x = tail then tok0 := ins; else tok0 := mem(x); end if;
+// READERS:      c := count + p - taken - o;
+// READERS:      cview_v <= tok0 & std_logic_vector(to_unsigned(c, 2));
+// READERS-NOT:  cview_c
 
 // A serial reader of 64 that waits for them all: the request with the first
 // token, the other 63 owed one a cycle, the acknowledgment with the last.
