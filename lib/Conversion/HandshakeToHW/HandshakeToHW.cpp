@@ -491,11 +491,18 @@ public:
     if (extModOp != externalModules.end())
       return (*extModOp).getName().str();
 
-    // Generate a unique name
+    // Generate a unique name. The names taken are gathered in one walk of the
+    // extern modules, rather than looking each candidate up in the module
+    // (a linear walk a candidate: quadratic in a kind's extern modules, times
+    // the module's size). The same name results: the first index free.
     std::string name = getOpName() + "_";
+    llvm::StringSet<> taken;
+    for (hw::HWModuleExternOp ext : externalModules)
+      if (ext.getName().starts_with(name))
+        taken.insert(ext.getName());
     for (size_t i = 0;; ++i) {
       std::string candidateName = name + std::to_string(i);
-      if (!modOp.lookupSymbol<hw::HWModuleExternOp>(candidateName))
+      if (!taken.contains(candidateName))
         return candidateName;
     }
     llvm_unreachable("cannot generate unique name");
