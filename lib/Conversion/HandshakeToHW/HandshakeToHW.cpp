@@ -3142,10 +3142,10 @@ static LogicalResult closeKillDomains(handshake::FuncOp funcOp) {
   enum class KillReset { State, Nothing, Unknown };
   auto killResetOf = [](Operation *op) {
     if (isa<handshake::BufferOp, handshake::ForkOp, handshake::SplitOp,
-            handshake::MergeOp,
-            handshake::MuxOp, handshake::ControlMergeOp, handshake::InitOp,
-            handshake::InstanceOp, handshake::SelectOp, handshake::FirstOp,
-            handshake::PriorityOp, handshake::RaceOp, handshake::QueueOp>(op))
+            handshake::MergeOp, handshake::MuxOp, handshake::ControlMergeOp,
+            handshake::InitOp, handshake::InstanceOp, handshake::SelectOp,
+            handshake::FirstOp, handshake::PriorityOp, handshake::RaceOp,
+            handshake::QueueOp>(op))
       return KillReset::State;
     // A pipelined operator: its stages are Dynamatic's delay buffer, reset
     // synchronously.
