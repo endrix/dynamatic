@@ -40,6 +40,19 @@
 #                 technology LEF's), the wire RC script, the placement site,
 #                 the pin layers, and the OpenROAD binary
 #
+# Three more settings are about the generic synthesis, not the library, and
+# hold whatever the PDK:
+#
+#   ADDER         the prefix adder an add or a compare becomes: sklansky
+#                 (the default), kogge-stone, han-carlson, or yosys for
+#                 yosys' own (pdk_synth_commands says why)
+#   SYNTH_NOSHARE 1 leaves `share` out of the coarse synthesis; 0, the
+#                 default, keeps it, as yosys' `synth` does
+#                 (pdk_synth_commands says when it matters)
+#   YOSYS_MAX_THREADS
+#                 how many threads yosys runs its threaded passes on: 1
+#                 unless set (exported below, which says why)
+#
 # Every setting is overridable from the environment before this is sourced.
 PDK="${PDK:-asap7}"
 _pdk_dir="$(dirname "${BASH_SOURCE[0]}")"
@@ -54,6 +67,17 @@ fi
 source "$_pdk_dir/$PDK-lib.sh" || return $?
 unset _pdk_dir
 
+# Yosys 0.68 runs opt_clean, opt_merge and abc on threads, as many as the
+# machine has unless YOSYS_MAX_THREADS caps them, and its threaded opt_clean
+# races: on Gemmini's Chisel RTL (Gemmini_wrapper), the coarse synthesis
+# died right after an opt_clean on "Assert `memory_strings.count(...MEMID...)'
+# failed in kernel/rtlil.cc:2642" (the design check: a memory port names a
+# memory the module does not have); with one thread it went through.
+# So every yosys this recipe runs is single-threaded unless the caller asks
+# for more; a caller that runs several designs at once gets its parallelism
+# from the designs.
+export YOSYS_MAX_THREADS="${YOSYS_MAX_THREADS:-1}"
+
 # pdk_write_abc_constr <file>: what ABC assumes at the design's boundary.
 pdk_write_abc_constr() {
   printf 'set_driving_cell %s\nset_load %s\n' "$DRIVER_CELL" "$LOAD_FF" > "$1"
@@ -63,6 +87,32 @@ pdk_write_abc_constr() {
 # command a line, before the flip-flops and the logic are mapped to the
 # library. report-timing.sh and the characterization's backend both run it,
 # so that a unit's delay and a design's path come from one flow.
+#
+# The coarse synthesis. It is yosys' `synth -top <top> -flatten -run
+# begin:fine`, its `begin` and `coarse` scripts as yosys 0.68's `help synth`
+# lists them, written out a command a line for two changes. The first
+# `opt_clean`, right after the flattening, purges. Flattening turns every
+# port of every instance and every signal of every unit into a wire with a
+# public name, an alias of the net it is connected to, and opt_clean keeps
+# an alias with a public name unless it purges; every pass after it then
+# walks them all. On the Gemmini variant's Exec actor under the elastic
+# round that was 22.5 million wire bits (2.0 million under round=taps), and
+# its synthesis did not leave the coarse passes in 20 minutes; purged, it
+# took 624 s on one thread (48,955 cells, 13,575 flip-flops, 412.0 ps at
+# 1 ns), and the Conv actor 656 s rather than 978 s for the same netlist
+# within ABC's noise (252,875 cells, 16,469 flip-flops, 1,033.2 ps, against
+# 252,743, 16,467 and 1,030.6). A purge keeps one name a net, a public one
+# when the net has any, so a report, or FF_PROVENANCE's dump, may name a
+# net by another of its aliases than before. The two later `opt_clean`s
+# keep the default: they see what the passes between made, not the
+# flattening's aliases, and took 1.2 s each on that Exec.
+#
+# SYNTH_NOSHARE=1 leaves out `share`, yosys' SAT-based sharing of a multiply,
+# a shift or a memory port between uses that never happen in one cycle (as
+# `synth -noshare` would). On large RTL that is where the time goes: the
+# Chisel Gemmini's Mesh and its ExecuteController did not get through it in
+# 20 minutes, and without it took 554 s and 617 s on one thread. Off by
+# default, which is what `synth` does.
 #
 # The adder. Yosys maps every carry chain (an add, a subtract, a compare: an
 # `$alu` cell) to a Brent-Kung lookahead unit, and ABC rebuilds that as a
@@ -136,12 +186,33 @@ pdk_write_abc_constr() {
 # 1,316.2 to 151,443 / 26,465 / 1,325.9; the PicoRV32 Core at 1 ns 162 s to
 # 157 s, 27,621 / 3,790 / 647.1 to 27,484 / 3,788 / 639.5.
 pdk_synth_commands() {
-  local adder map=""
+  local adder map="" share=share
   adder="$(echo "${ADDER:-}" | tr -d '[:space:]')"
   adder="${adder:-sklansky}"
   [[ "$adder" != "yosys" ]] && map=" -map +/choices/$adder.v"
+  [[ "${SYNTH_NOSHARE:-0}" == 1 ]] && share=""
+  # synth -top $1 -flatten -run begin:fine, its begin and coarse scripts
   printf '%s\n' \
-    "synth -top $1 -flatten -run begin:fine" \
+    "hierarchy -check -top $1" \
+    "proc" \
+    "check" \
+    "flatten" \
+    "opt_expr" \
+    "opt_clean -purge" \
+    "check" \
+    "opt -nodffe -nosdff" \
+    "fsm" \
+    "opt" \
+    "wreduce" \
+    "peepopt" \
+    "opt_clean" \
+    "alumacc" \
+    ${share:+"$share"} \
+    "opt" \
+    "memory -nomap" \
+    "opt_clean"
+  # synth's fine script, its gate mapping kept apart (above)
+  printf '%s\n' \
     "opt -fast -full" \
     "memory_map" \
     "opt -full" \
