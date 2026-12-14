@@ -1185,6 +1185,20 @@ ready to the output's valid, the output's ready to a `left`'s valid); with
 have no row for it. `test/Transforms/BufferPlacement/watched-merge-timing.mlir`
 holds the placer to the row.
 
+`handshake.split` and `handshake.concat`, which read an elastic round's
+state fields off its answer and write them into its `state_next`, are on
+`skipping_units_generated` too (their windows have no range), and their rows
+are composed, not measured, in both models. A split is an eager fork whose
+outputs are windows of its token: its control is the fork's and its data are
+wires, so its row is the fork's (in the ASAP7 model the fork's sized rows
+too, `handshake.split.size.<N>`, which `TimingDatabase::getModel` reads by
+the split's outputs as it reads a fork's). A concat is a join whose token is
+its inputs side by side: its data are wires, so its row is a binary unit's
+(`handshake.ori`'s, whose control is the same join) with no data delay and
+no VD. Neither is a bound for a join of many inputs: the valid is an AND over
+them, which the rows time as one of two. `test/Transforms/BufferPlacement/split-concat-timing.mlir`
+holds the placer to the rows.
+
 Latency is not measured here. `main.py` copies each unit's latency table from
 `--reference-json` (by default `data/components.json`), since a unit's pipeline
 depth is a property of its RTL and not of what it is mapped onto; units the

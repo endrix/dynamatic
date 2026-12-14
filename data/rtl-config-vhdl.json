@@ -2280,6 +2280,47 @@
     "no-extra-signals": true
   },
   {
+    "name": "handshake.split",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned",
+        "lb": 1
+      },
+      {
+        "name": "INPUT_WIDTH",
+        "type": "unsigned",
+        "lb": 1
+      },
+      {
+        "name": "OFFSETS",
+        "type": "string"
+      },
+      {
+        "name": "WIDTHS",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t split -p input_width=$INPUT_WIDTH offsets=\"$OFFSETS\" widths=\"$WIDTHS\"",
+    "no-extra-signals": true
+  },
+  {
+    "name": "handshake.concat",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned",
+        "lb": 1
+      },
+      {
+        "name": "WIDTHS",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t concat -p widths=\"$WIDTHS\"",
+    "no-extra-signals": true
+  },
+  {
     "name": "arith.andi",
     "parameters": [
       {

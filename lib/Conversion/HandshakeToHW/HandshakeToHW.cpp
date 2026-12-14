@@ -999,6 +999,17 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         for (NamedAttribute param : *params)
           addParam(param.getName().getValue(), param.getValue());
       })
+      .Case<handshake::SplitOp, handshake::ConcatOp>([&](auto splitOrConcat) {
+        // The op's own RTL parameters (getRTLParameters): a split's outputs,
+        // its token's width and each output's window (OFFSETS, WIDTHS); a
+        // concat's inputs and their widths (WIDTHS). Every port's width
+        // follows from them.
+        FailureOr<SmallVector<NamedAttribute>> params =
+            splitOrConcat.getRTLParameters();
+        assert(succeeded(params) && "a split or a concat has its parameters");
+        for (NamedAttribute param : *params)
+          addParam(param.getName().getValue(), param.getValue());
+      })
       .Case<handshake::UnbundleOp, handshake::BundleOp>([&](auto op) {
         // Both ops come in two forms -- one that splits/joins a channel into a
         // control and a data signal, and one that splits/joins a control into
@@ -3130,10 +3141,11 @@ static LogicalResult closeKillDomains(handshake::FuncOp funcOp) {
   // rather than left with the module's reset beside units that lose theirs.
   enum class KillReset { State, Nothing, Unknown };
   auto killResetOf = [](Operation *op) {
-    if (isa<handshake::BufferOp, handshake::ForkOp, handshake::MergeOp,
-            handshake::MuxOp, handshake::ControlMergeOp, handshake::InitOp,
-            handshake::InstanceOp, handshake::SelectOp, handshake::FirstOp,
-            handshake::PriorityOp, handshake::RaceOp, handshake::QueueOp>(op))
+    if (isa<handshake::BufferOp, handshake::ForkOp, handshake::SplitOp,
+            handshake::MergeOp, handshake::MuxOp, handshake::ControlMergeOp,
+            handshake::InitOp, handshake::InstanceOp, handshake::SelectOp,
+            handshake::FirstOp, handshake::PriorityOp, handshake::RaceOp,
+            handshake::QueueOp>(op))
       return KillReset::State;
     // A pipelined operator: its stages are Dynamatic's delay buffer, reset
     // synchronously.
@@ -3143,9 +3155,10 @@ static LogicalResult closeKillDomains(handshake::FuncOp funcOp) {
         return KillReset::State;
     }
     if (isa<handshake::ArithOpInterface, handshake::SinkOp, handshake::SourceOp,
-            handshake::JoinOp, handshake::LazyForkOp, handshake::BranchOp,
-            handshake::ConditionalBranchOp, handshake::BlockerOp,
-            handshake::NotIOp, handshake::BundleOp, handshake::UnbundleOp>(op))
+            handshake::JoinOp, handshake::ConcatOp, handshake::LazyForkOp,
+            handshake::BranchOp, handshake::ConditionalBranchOp,
+            handshake::BlockerOp, handshake::NotIOp, handshake::BundleOp,
+            handshake::UnbundleOp>(op))
       return KillReset::Nothing;
     return KillReset::Unknown;
   };
@@ -3813,6 +3826,8 @@ public:
         ConvertToHWInstance<handshake::DeadBufferOp>,
         ConvertToHWInstance<handshake::ForkOp>,
         ConvertToHWInstance<handshake::LazyForkOp>,
+        ConvertToHWInstance<handshake::SplitOp>,
+        ConvertToHWInstance<handshake::ConcatOp>,
         ConvertToHWInstance<handshake::LoadOp>,
         ConvertToHWInstance<handshake::StoreOp>,
         ConvertToHWInstance<handshake::NotIOp>,

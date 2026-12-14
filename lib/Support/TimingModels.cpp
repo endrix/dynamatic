@@ -75,6 +75,14 @@ unsigned dynamatic::getOpDatawidth(Operation *op) {
         // `left`s controls
         return getHandshakeTypeBitWidth(merge.getOut().getType());
       })
+      .Case<handshake::SplitOp>([&](handshake::SplitOp split) {
+        // the token's: each output a window of it
+        return getHandshakeTypeBitWidth(split.getIns().getType());
+      })
+      .Case<handshake::ConcatOp>([&](handshake::ConcatOp concat) {
+        // the token's: the inputs side by side
+        return getHandshakeTypeBitWidth(concat.getOuts().getType());
+      })
       .Case<handshake::CommitOp, handshake::StandInOp>([&](auto) {
         // the channel through it; the kill is a raw wire beside it
         return getHandshakeTypeBitWidth(op->getOperand(0).getType());
@@ -163,7 +171,7 @@ const TimingModel *TimingDatabase::getModel(StringRef timingModelKey) const {
 /// into its registers. 0 for every other unit.
 static unsigned getUnitSize(Operation *op) {
   return llvm::TypeSwitch<Operation *, unsigned>(op)
-      .Case<handshake::ForkOp, handshake::LazyForkOp>(
+      .Case<handshake::ForkOp, handshake::LazyForkOp, handshake::SplitOp>(
           [](auto forkOp) { return forkOp->getNumResults(); })
       .Case<handshake::MuxOp>(
           [](handshake::MuxOp muxOp) { return muxOp.getDataOperands().size(); })
@@ -171,7 +179,7 @@ static unsigned getUnitSize(Operation *op) {
         return cmergeOp.getDataOperands().size();
       })
       .Case<handshake::MergeOp, handshake::FirstOp, handshake::JoinOp,
-            handshake::BlockerOp>(
+            handshake::BlockerOp, handshake::ConcatOp>(
           [](auto joinOp) { return joinOp->getNumOperands(); })
       // a watched merge by its inputs, as the merge inside it
       .Case<handshake::WatchedMergeOp>(
