@@ -2289,6 +2289,144 @@ def NotIOp : Handshake_Op<"noti", [
   }];
 }
 
+def SplitOp : Handshake_Op<"split", [
+  Pure,
+  HasClock,
+  NamedIOInterface
+]> {
+  let summary = "an eager fork whose outputs are windows of its token's bits";
+  let description = [{
+    An eager fork whose output k carries bits [offsets[k], offsets[k] + w)
+    of the token, w the width of output k, where a fork's every output
+    carries the whole token. The windows may lie anywhere in the token and
+    may overlap; a bit of the token that no window holds goes nowhere.
+
+    Each output is a channel of its own: it is valid while the token is and
+    it has not taken it yet, and the token is taken once every output has
+    (Dynamatic's eager fork, one register an output). The data of an output
+    are wires to the token's, so they are stable while the token's are, and
+    an output's valid falls only after its transfer. With one output the op
+    is the window alone: no register, valid and ready straight through.
+
+    It reads the fields of a value that holds several side by side (an
+    elastic round's state answer) without a copy of the whole value, a
+    shift and a truncation a field.
+
+    Example:
+
+    ```mlir
+    %lo, %hi = split %x {offsets = array<i64: 0, 32>} : <i64> to <i32>, <i32>
+    ```
+  }];
+
+  let arguments = (ins ChannelType:$ins, DenseI64ArrayAttr:$offsets);
+  let results = (outs Variadic<ChannelType>:$outs);
+  let assemblyFormat = [{
+    $ins attr-dict `:` custom<HandshakeType>(type($ins)) `to`
+    custom<HandshakeTypes>(type($outs))
+  }];
+  let hasVerifier = 1;
+
+  let extraClassDeclaration = [{
+    /// The RTL's port names: `ins`; `outs<k>` (no `_` before an index: the
+    /// exporter would read the port as an array, and the outputs' widths
+    /// differ).
+    std::string getOperandName(unsigned idx);
+    std::string getResultName(unsigned idx);
+  }];
+
+  let extraClassDefinition = [{
+    ::mlir::FailureOr<::llvm::SmallVector<::mlir::NamedAttribute>>
+    SplitOp::getRTLParameters() {
+      // The outputs' first bits and widths as Python lists, which the
+      // generator reads as they are.
+      ::mlir::MLIRContext *ctx = (*this)->getContext();
+      ::mlir::Type ui32 = ::mlir::IntegerType::get(ctx, 32, ::mlir::IntegerType::Unsigned);
+      std::string offsets = "[", widths = "[";
+      for (auto [k, out] : ::llvm::enumerate(getOuts())) {
+        offsets += (k ? "," : "") + std::to_string(getOffsets()[k]);
+        widths += (k ? "," : "") +
+                  std::to_string(::llvm::cast<ChannelType>(out.getType())
+                                     .getDataBitWidth());
+      }
+      offsets += "]";
+      widths += "]";
+      return ::llvm::SmallVector<::mlir::NamedAttribute>{
+        {::mlir::StringAttr::get(ctx, "SIZE"),
+         ::mlir::IntegerAttr::get(ui32, (unsigned)getOuts().size())},
+        {::mlir::StringAttr::get(ctx, "INPUT_WIDTH"),
+         ::mlir::IntegerAttr::get(
+             ui32, ::llvm::cast<ChannelType>(getIns().getType())
+                       .getDataBitWidth())},
+        {::mlir::StringAttr::get(ctx, "OFFSETS"),
+         ::mlir::StringAttr::get(ctx, offsets)},
+        {::mlir::StringAttr::get(ctx, "WIDTHS"),
+         ::mlir::StringAttr::get(ctx, widths)}
+      };
+    }
+  }];
+}
+
+def ConcatOp : Handshake_Op<"concat", [
+  Pure,
+  NamedIOInterface
+]> {
+  let summary = "a join whose token is its inputs' bits side by side";
+  let description = [{
+    A join of its inputs whose token is their data side by side, the first
+    input in the low bits: the result's width is the sum of the inputs'.
+    The result is valid when every input is, and an input is ready when the
+    result is ready and every other input is valid (Dynamatic's join). The
+    data are wires.
+
+    It writes several fields of one value (an elastic round's `state_next`)
+    without an extension, a shift and an OR a field.
+
+    Example:
+
+    ```mlir
+    %x = concat %lo, %hi : <i32>, <i32> to <i64>
+    ```
+  }];
+
+  let arguments = (ins Variadic<ChannelType>:$ins);
+  let results = (outs ChannelType:$outs);
+  let assemblyFormat = [{
+    $ins attr-dict `:` custom<HandshakeTypes>(type($ins)) `to`
+    custom<HandshakeType>(type($outs))
+  }];
+  let hasVerifier = 1;
+
+  let builders = [OpBuilder<(ins "::mlir::ValueRange":$ins)>];
+
+  let extraClassDeclaration = [{
+    /// The RTL's port names: `ins<k>` (no `_` before an index, as a split's
+    /// outputs), `outs`.
+    std::string getOperandName(unsigned idx);
+    std::string getResultName(unsigned idx);
+  }];
+
+  let extraClassDefinition = [{
+    ::mlir::FailureOr<::llvm::SmallVector<::mlir::NamedAttribute>>
+    ConcatOp::getRTLParameters() {
+      ::mlir::MLIRContext *ctx = (*this)->getContext();
+      ::mlir::Type ui32 = ::mlir::IntegerType::get(ctx, 32, ::mlir::IntegerType::Unsigned);
+      std::string widths = "[";
+      for (auto [k, in] : ::llvm::enumerate(getIns()))
+        widths += (k ? "," : "") +
+                  std::to_string(::llvm::cast<ChannelType>(in.getType())
+                                     .getDataBitWidth());
+      widths += "]";
+      return ::llvm::SmallVector<::mlir::NamedAttribute>{
+        {::mlir::StringAttr::get(ctx, "SIZE"),
+         ::mlir::IntegerAttr::get(ui32, (unsigned)getIns().size())},
+        {::mlir::StringAttr::get(ctx, "WIDTHS"),
+         ::mlir::StringAttr::get(ctx, widths)}
+      };
+    }
+  }];
+}
+
 //===----------------------------------------------------------------------===//
 // Memory interfaces
 //===----------------------------------------------------------------------===//

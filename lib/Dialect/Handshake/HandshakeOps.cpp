@@ -1960,6 +1960,98 @@ LogicalResult WatchedMergeOp::verify() {
   return success();
 }
 
+//===----------------------------------------------------------------------===//
+// SplitOp, ConcatOp
+//===----------------------------------------------------------------------===//
+
+/// The width of an integer channel with no extra signal, or none.
+static std::optional<unsigned> plainIntWidth(Type type) {
+  auto channel = dyn_cast<ChannelType>(type);
+  if (!channel || channel.getNumExtraSignals() ||
+      !isa<IntegerType>(channel.getDataType()))
+    return std::nullopt;
+  return channel.getDataBitWidth();
+}
+
+std::string SplitOp::getOperandName(unsigned idx) {
+  assert(idx < (*this)->getNumOperands() && "index too high");
+  return "ins";
+}
+
+std::string SplitOp::getResultName(unsigned idx) {
+  assert(idx < getNumResults() && "index too high");
+  return "outs" + std::to_string(idx);
+}
+
+LogicalResult SplitOp::verify() {
+  std::optional<unsigned> width = plainIntWidth(getIns().getType());
+  if (!width)
+    return emitOpError("splits an integer channel with no extra signal, not ")
+           << getIns().getType();
+  if (getOuts().empty())
+    return emitOpError("has no output: a split has at least one");
+  ArrayRef<int64_t> offsets = getOffsets();
+  if (offsets.size() != getOuts().size())
+    return emitOpError() << "has " << getOuts().size() << " outputs but "
+                         << offsets.size() << " offsets: one an output";
+  for (auto [k, out] : llvm::enumerate(getOuts())) {
+    std::optional<unsigned> w = plainIntWidth(out.getType());
+    if (!w)
+      return emitOpError() << "output " << k << " is " << out.getType()
+                           << ": an output is an integer channel with no "
+                              "extra signal";
+    if (offsets[k] < 0 || offsets[k] + int64_t(*w) > int64_t(*width))
+      return emitOpError() << "output " << k << " is bits [" << offsets[k]
+                           << ", " << offsets[k] + int64_t(*w)
+                           << ") of a token of " << *width
+                           << " bits: a window lies inside the token";
+  }
+  return success();
+}
+
+void ConcatOp::build(OpBuilder &builder, OperationState &state,
+                     ValueRange ins) {
+  unsigned width = 0;
+  for (Value in : ins)
+    width += cast<ChannelType>(in.getType()).getDataBitWidth();
+  state.addOperands(ins);
+  state.addTypes(
+      ChannelType::get(IntegerType::get(builder.getContext(), width)));
+}
+
+std::string ConcatOp::getOperandName(unsigned idx) {
+  assert(idx < getNumOperands() && "index too high");
+  return "ins" + std::to_string(idx);
+}
+
+std::string ConcatOp::getResultName(unsigned idx) {
+  assert(idx < (*this)->getNumResults() && "index too high");
+  return "outs";
+}
+
+LogicalResult ConcatOp::verify() {
+  if (getIns().empty())
+    return emitOpError("has no input: a concat has at least one");
+  std::optional<unsigned> width = plainIntWidth(getOuts().getType());
+  if (!width)
+    return emitOpError("makes an integer channel with no extra signal, not ")
+           << getOuts().getType();
+  unsigned sum = 0;
+  for (auto [k, in] : llvm::enumerate(getIns())) {
+    std::optional<unsigned> w = plainIntWidth(in.getType());
+    if (!w)
+      return emitOpError() << "input " << k << " is " << in.getType()
+                           << ": an input is an integer channel with no "
+                              "extra signal";
+    sum += *w;
+  }
+  if (sum != *width)
+    return emitOpError() << "puts " << sum << " bits side by side into a "
+                         << "token of " << *width
+                         << ": the token is as wide as its inputs together";
+  return success();
+}
+
 LogicalResult BufferOp::verify() {
   // this is additional verification
   // so both attributes have already been verified as present

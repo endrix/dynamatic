@@ -471,6 +471,10 @@ LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
              // a state store's widths are its own parameters: its fields',
              // and each `set` channel's (SET_WIDTHS)
              handshakeOp == "handshake.state_store" ||
+             // a split's and a concat's widths are their own parameters:
+             // the token's and each window's (INPUT_WIDTH, WIDTHS)
+             handshakeOp == "handshake.split" ||
+             handshakeOp == "handshake.concat" ||
              // the OR of a kill domain's commits, a lowering's own unit: its
              // SIZE is its one parameter
              handshakeOp == "kill_or") {
@@ -644,7 +648,10 @@ RTLMatch::registerExtraSignalParameters(hw::HWModuleExternOp &modOp,
       // Nor do a state store's.
       handshakeOp == "handshake.state_store" ||
       // Nor do a watched merge's.
-      handshakeOp == "handshake.watched_merge"
+      handshakeOp == "handshake.watched_merge" ||
+      // Nor do a split's or a concat's (their verifiers refuse them).
+      handshakeOp == "handshake.split" ||
+      handshakeOp == "handshake.concat"
       // clang-format on
   ) {
     // Skip
