@@ -1,23 +1,18 @@
+from generators.support.unary import generate_unary
+
+
 def generate_noti(name, params):
+    """The bitwise complement (the VHDL generator's noti.py)."""
     bitwidth = params["bitwidth"]
 
-    return f"""
-// Module of noti
-module {name}(
-  input  clk,
-  input  rst,
-  // Input channel
-  input  [{bitwidth} - 1 : 0] ins,
-  input  ins_valid,
-  output ins_ready,
-  // Output channel
-  output [{bitwidth} - 1 : 0] outs,
-  output outs_valid,
-  input  outs_ready
-);
+    body = """
   assign outs = ~ins;
-  assign outs_valid = ins_valid;
-  assign ins_ready = outs_ready;
-
-endmodule
 """
+
+    return generate_unary(
+        name=name,
+        handshake_op="noti",
+        bitwidth=bitwidth,
+        body=body,
+        extra_signals=params.get("extra_signals", None),
+    )

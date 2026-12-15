@@ -18547,7 +18547,7 @@ begin
 end architecture;
 
 --------------------------------------------------------------------------------
---                          MultTable_Freq800_uid27
+--                          MultTable_Freq800_single_uid27
 -- VHDL generated for Kintex7 @ 800MHz
 -- This operator is part of the Infinite Virtual Library FloPoCoLib
 -- All rights reserved 
@@ -18567,12 +18567,12 @@ library std;
 use std.textio.all;
 library work;
 
-entity MultTable_Freq800_uid27 is
+entity MultTable_Freq800_single_uid27 is
     port (X : in  std_logic_vector(4 downto 0);
           Y : out  std_logic_vector(4 downto 0)   );
 end entity;
 
-architecture arch of MultTable_Freq800_uid27 is
+architecture arch of MultTable_Freq800_single_uid27 is
 signal Y0 :  std_logic_vector(4 downto 0);
 attribute ram_extract: string;
 attribute ram_style: string;
@@ -18619,7 +18619,7 @@ begin
 end architecture;
 
 --------------------------------------------------------------------------------
---                          MultTable_Freq800_uid32
+--                          MultTable_Freq800_single_uid32
 -- VHDL generated for Kintex7 @ 800MHz
 -- This operator is part of the Infinite Virtual Library FloPoCoLib
 -- All rights reserved 
@@ -18639,12 +18639,12 @@ library std;
 use std.textio.all;
 library work;
 
-entity MultTable_Freq800_uid32 is
+entity MultTable_Freq800_single_uid32 is
     port (X : in  std_logic_vector(4 downto 0);
           Y : out  std_logic_vector(4 downto 0)   );
 end entity;
 
-architecture arch of MultTable_Freq800_uid32 is
+architecture arch of MultTable_Freq800_single_uid32 is
 signal Y0 :  std_logic_vector(4 downto 0);
 attribute ram_extract: string;
 attribute ram_style: string;
@@ -18979,7 +18979,7 @@ begin
 end architecture;
 
 --------------------------------------------------------------------------------
---                          MultTable_Freq800_uid63
+--                          MultTable_Freq800_single_uid63
 -- VHDL generated for Kintex7 @ 800MHz
 -- This operator is part of the Infinite Virtual Library FloPoCoLib
 -- All rights reserved 
@@ -18999,12 +18999,12 @@ library std;
 use std.textio.all;
 library work;
 
-entity MultTable_Freq800_uid63 is
+entity MultTable_Freq800_single_uid63 is
     port (X : in  std_logic_vector(4 downto 0);
           Y : out  std_logic_vector(4 downto 0)   );
 end entity;
 
-architecture arch of MultTable_Freq800_uid63 is
+architecture arch of MultTable_Freq800_single_uid63 is
 signal Y0 :  std_logic_vector(4 downto 0);
 attribute ram_extract: string;
 attribute ram_style: string;
@@ -19051,7 +19051,7 @@ begin
 end architecture;
 
 --------------------------------------------------------------------------------
---                          MultTable_Freq800_uid68
+--                          MultTable_Freq800_single_uid68
 -- VHDL generated for Kintex7 @ 800MHz
 -- This operator is part of the Infinite Virtual Library FloPoCoLib
 -- All rights reserved 
@@ -19071,12 +19071,12 @@ library std;
 use std.textio.all;
 library work;
 
-entity MultTable_Freq800_uid68 is
+entity MultTable_Freq800_single_uid68 is
     port (X : in  std_logic_vector(4 downto 0);
           Y : out  std_logic_vector(4 downto 0)   );
 end entity;
 
-architecture arch of MultTable_Freq800_uid68 is
+architecture arch of MultTable_Freq800_single_uid68 is
 signal Y0 :  std_logic_vector(4 downto 0);
 attribute ram_extract: string;
 attribute ram_style: string;
@@ -20548,7 +20548,7 @@ entity IntMultiplierLUT_3x2_Freq800_uid25 is
 end entity;
 
 architecture arch of IntMultiplierLUT_3x2_Freq800_uid25 is
-   component MultTable_Freq800_uid27 is
+   component MultTable_Freq800_single_uid27 is
       port ( X : in  std_logic_vector(4 downto 0);
              Y : out  std_logic_vector(4 downto 0)   );
    end component;
@@ -20559,7 +20559,7 @@ signal Y1_copy28_c0 :  std_logic_vector(4 downto 0);
 begin
 Xtable_c0 <= Y & X;
    R <= Y1_c0;
-   TableMult: MultTable_Freq800_uid27
+   TableMult: MultTable_Freq800_single_uid27
       port map ( X => Xtable_c0,
                  Y => Y1_copy28_c0);
    Y1_c0 <= Y1_copy28_c0; -- output copy to hold a pipeline register if needed
@@ -20594,7 +20594,7 @@ entity IntMultiplierLUT_3x2_Freq800_uid30 is
 end entity;
 
 architecture arch of IntMultiplierLUT_3x2_Freq800_uid30 is
-   component MultTable_Freq800_uid32 is
+   component MultTable_Freq800_single_uid32 is
       port ( X : in  std_logic_vector(4 downto 0);
              Y : out  std_logic_vector(4 downto 0)   );
    end component;
@@ -20605,7 +20605,7 @@ signal Y1_copy33_c0 :  std_logic_vector(4 downto 0);
 begin
 Xtable_c0 <= Y & X;
    R <= Y1_c0;
-   TableMult: MultTable_Freq800_uid32
+   TableMult: MultTable_Freq800_single_uid32
       port map ( X => Xtable_c0,
                  Y => Y1_copy33_c0);
    Y1_c0 <= Y1_copy33_c0; -- output copy to hold a pipeline register if needed
@@ -20935,7 +20935,7 @@ entity IntMultiplierLUT_3x2_Freq800_uid61 is
 end entity;
 
 architecture arch of IntMultiplierLUT_3x2_Freq800_uid61 is
-   component MultTable_Freq800_uid63 is
+   component MultTable_Freq800_single_uid63 is
       port ( X : in  std_logic_vector(4 downto 0);
              Y : out  std_logic_vector(4 downto 0)   );
    end component;
@@ -20946,7 +20946,7 @@ signal Y1_copy64_c0 :  std_logic_vector(4 downto 0);
 begin
 Xtable_c0 <= Y & X;
    R <= Y1_c0;
-   TableMult: MultTable_Freq800_uid63
+   TableMult: MultTable_Freq800_single_uid63
       port map ( X => Xtable_c0,
                  Y => Y1_copy64_c0);
    Y1_c0 <= Y1_copy64_c0; -- output copy to hold a pipeline register if needed
@@ -20981,7 +20981,7 @@ entity IntMultiplierLUT_3x2_Freq800_uid66 is
 end entity;
 
 architecture arch of IntMultiplierLUT_3x2_Freq800_uid66 is
-   component MultTable_Freq800_uid68 is
+   component MultTable_Freq800_single_uid68 is
       port ( X : in  std_logic_vector(4 downto 0);
              Y : out  std_logic_vector(4 downto 0)   );
    end component;
@@ -20992,7 +20992,7 @@ signal Y1_copy69_c0 :  std_logic_vector(4 downto 0);
 begin
 Xtable_c0 <= Y & X;
    R <= Y1_c0;
-   TableMult: MultTable_Freq800_uid68
+   TableMult: MultTable_Freq800_single_uid68
       port map ( X => Xtable_c0,
                  Y => Y1_copy69_c0);
    Y1_c0 <= Y1_copy69_c0; -- output copy to hold a pipeline register if needed
@@ -26283,7 +26283,7 @@ begin
 end architecture;
 
 --------------------------------------------------------------------------------
---                          MultTable_Freq500_uid27
+--                          MultTable_Freq500_single_uid27
 -- VHDL generated for Kintex7 @ 500MHz
 -- This operator is part of the Infinite Virtual Library FloPoCoLib
 -- All rights reserved 
@@ -26303,12 +26303,12 @@ library std;
 use std.textio.all;
 library work;
 
-entity MultTable_Freq500_uid27 is
+entity MultTable_Freq500_single_uid27 is
     port (X : in  std_logic_vector(4 downto 0);
           Y : out  std_logic_vector(4 downto 0)   );
 end entity;
 
-architecture arch of MultTable_Freq500_uid27 is
+architecture arch of MultTable_Freq500_single_uid27 is
 signal Y0 :  std_logic_vector(4 downto 0);
 attribute ram_extract: string;
 attribute ram_style: string;
@@ -26355,7 +26355,7 @@ begin
 end architecture;
 
 --------------------------------------------------------------------------------
---                          MultTable_Freq500_uid32
+--                          MultTable_Freq500_single_uid32
 -- VHDL generated for Kintex7 @ 500MHz
 -- This operator is part of the Infinite Virtual Library FloPoCoLib
 -- All rights reserved 
@@ -26375,12 +26375,12 @@ library std;
 use std.textio.all;
 library work;
 
-entity MultTable_Freq500_uid32 is
+entity MultTable_Freq500_single_uid32 is
     port (X : in  std_logic_vector(4 downto 0);
           Y : out  std_logic_vector(4 downto 0)   );
 end entity;
 
-architecture arch of MultTable_Freq500_uid32 is
+architecture arch of MultTable_Freq500_single_uid32 is
 signal Y0 :  std_logic_vector(4 downto 0);
 attribute ram_extract: string;
 attribute ram_style: string;
@@ -26715,7 +26715,7 @@ begin
 end architecture;
 
 --------------------------------------------------------------------------------
---                          MultTable_Freq500_uid63
+--                          MultTable_Freq500_single_uid63
 -- VHDL generated for Kintex7 @ 500MHz
 -- This operator is part of the Infinite Virtual Library FloPoCoLib
 -- All rights reserved 
@@ -26735,12 +26735,12 @@ library std;
 use std.textio.all;
 library work;
 
-entity MultTable_Freq500_uid63 is
+entity MultTable_Freq500_single_uid63 is
     port (X : in  std_logic_vector(4 downto 0);
           Y : out  std_logic_vector(4 downto 0)   );
 end entity;
 
-architecture arch of MultTable_Freq500_uid63 is
+architecture arch of MultTable_Freq500_single_uid63 is
 signal Y0 :  std_logic_vector(4 downto 0);
 attribute ram_extract: string;
 attribute ram_style: string;
@@ -26787,7 +26787,7 @@ begin
 end architecture;
 
 --------------------------------------------------------------------------------
---                          MultTable_Freq500_uid68
+--                          MultTable_Freq500_single_uid68
 -- VHDL generated for Kintex7 @ 500MHz
 -- This operator is part of the Infinite Virtual Library FloPoCoLib
 -- All rights reserved 
@@ -26807,12 +26807,12 @@ library std;
 use std.textio.all;
 library work;
 
-entity MultTable_Freq500_uid68 is
+entity MultTable_Freq500_single_uid68 is
     port (X : in  std_logic_vector(4 downto 0);
           Y : out  std_logic_vector(4 downto 0)   );
 end entity;
 
-architecture arch of MultTable_Freq500_uid68 is
+architecture arch of MultTable_Freq500_single_uid68 is
 signal Y0 :  std_logic_vector(4 downto 0);
 attribute ram_extract: string;
 attribute ram_style: string;
@@ -28281,7 +28281,7 @@ entity IntMultiplierLUT_3x2_Freq500_uid25 is
 end entity;
 
 architecture arch of IntMultiplierLUT_3x2_Freq500_uid25 is
-   component MultTable_Freq500_uid27 is
+   component MultTable_Freq500_single_uid27 is
       port ( X : in  std_logic_vector(4 downto 0);
              Y : out  std_logic_vector(4 downto 0)   );
    end component;
@@ -28292,7 +28292,7 @@ signal Y1_copy28_c0 :  std_logic_vector(4 downto 0);
 begin
 Xtable_c0 <= Y & X;
    R <= Y1_c0;
-   TableMult: MultTable_Freq500_uid27
+   TableMult: MultTable_Freq500_single_uid27
       port map ( X => Xtable_c0,
                  Y => Y1_copy28_c0);
    Y1_c0 <= Y1_copy28_c0; -- output copy to hold a pipeline register if needed
@@ -28327,7 +28327,7 @@ entity IntMultiplierLUT_3x2_Freq500_uid30 is
 end entity;
 
 architecture arch of IntMultiplierLUT_3x2_Freq500_uid30 is
-   component MultTable_Freq500_uid32 is
+   component MultTable_Freq500_single_uid32 is
       port ( X : in  std_logic_vector(4 downto 0);
              Y : out  std_logic_vector(4 downto 0)   );
    end component;
@@ -28338,7 +28338,7 @@ signal Y1_copy33_c0 :  std_logic_vector(4 downto 0);
 begin
 Xtable_c0 <= Y & X;
    R <= Y1_c0;
-   TableMult: MultTable_Freq500_uid32
+   TableMult: MultTable_Freq500_single_uid32
       port map ( X => Xtable_c0,
                  Y => Y1_copy33_c0);
    Y1_c0 <= Y1_copy33_c0; -- output copy to hold a pipeline register if needed
@@ -28668,7 +28668,7 @@ entity IntMultiplierLUT_3x2_Freq500_uid61 is
 end entity;
 
 architecture arch of IntMultiplierLUT_3x2_Freq500_uid61 is
-   component MultTable_Freq500_uid63 is
+   component MultTable_Freq500_single_uid63 is
       port ( X : in  std_logic_vector(4 downto 0);
              Y : out  std_logic_vector(4 downto 0)   );
    end component;
@@ -28679,7 +28679,7 @@ signal Y1_copy64_c0 :  std_logic_vector(4 downto 0);
 begin
 Xtable_c0 <= Y & X;
    R <= Y1_c0;
-   TableMult: MultTable_Freq500_uid63
+   TableMult: MultTable_Freq500_single_uid63
       port map ( X => Xtable_c0,
                  Y => Y1_copy64_c0);
    Y1_c0 <= Y1_copy64_c0; -- output copy to hold a pipeline register if needed
@@ -28714,7 +28714,7 @@ entity IntMultiplierLUT_3x2_Freq500_uid66 is
 end entity;
 
 architecture arch of IntMultiplierLUT_3x2_Freq500_uid66 is
-   component MultTable_Freq500_uid68 is
+   component MultTable_Freq500_single_uid68 is
       port ( X : in  std_logic_vector(4 downto 0);
              Y : out  std_logic_vector(4 downto 0)   );
    end component;
@@ -28725,7 +28725,7 @@ signal Y1_copy69_c0 :  std_logic_vector(4 downto 0);
 begin
 Xtable_c0 <= Y & X;
    R <= Y1_c0;
-   TableMult: MultTable_Freq500_uid68
+   TableMult: MultTable_Freq500_single_uid68
       port map ( X => Xtable_c0,
                  Y => Y1_copy69_c0);
    Y1_c0 <= Y1_copy69_c0; -- output copy to hold a pipeline register if needed

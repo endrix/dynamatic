@@ -2,6 +2,7 @@ from generators.handshake.join import generate_join
 from generators.support.utils import ExtraSignals
 from generators.support.delay_buffer import generate_delay_buffer
 from generators.handshake.buffer import generate_valid_propagation_buffer
+from generators.support.signal_manager import generate_arith_binary_signal_manager
 
 
 def generate_arith_binary(
@@ -36,7 +37,17 @@ def generate_arith_binary(
         latency,
         dependencies)
 
-
+    # extra signals: the unit without them, wrapped as the VHDL route's
+    # (support/arith_binary.py there)
+    if extra_signals:
+        return generate_arith_binary_signal_manager(
+            name=name,
+            input_bitwidth=input_bitwidth,
+            output_bitwidth=output_bitwidth,
+            extra_signals=extra_signals,
+            generate_inner=generate_inner,
+            latency=latency
+        )
     return generate_inner(name)
 
 

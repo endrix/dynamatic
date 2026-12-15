@@ -1,5 +1,14 @@
+from generators.support.signal_manager.utils import (
+    ConcatLayout, generate_entity, create_internal_channel_decl,
+    create_internal_vector_decl, generate_concat, generate_slice,
+    generate_concat_and_handshake, generate_slice_and_handshake,
+    generate_signal_wise_forwarding, instantiate, inner_code)
+from generators.support.signal_manager import (
+    Inner, generate_default_signal_manager, generate_concat_signal_manager,
+    get_concat_extra_signals_bitwidth)
 
-def generate_mux(name, params):
+
+def _generate_mux_without_extra_signals(name, params):
     # Number of data input ports
     size = params["size"]
 
@@ -117,3 +126,59 @@ endmodule
 """
 
     return _mux_dataless
+
+
+def generate_mux(name, params):
+    """With extra signals, the unit without them in the VHDL route's signal
+    manager (its own, tools/unit-generators/vhdl/generators/handshake/mux.py);
+    else the unit itself."""
+    extra_signals = params.get("extra_signals", None)
+    if extra_signals:
+        return _generate_mux_signal_manager(name, params, extra_signals)
+    return _generate_mux_without_extra_signals(name, params)
+
+
+def _generate_mux_signal_manager(name, params, extra_signals):
+    """The data and the extra signals concatenated through the mux (its
+    output slot kept: tehb 1); the output's extra signals the forwarding of
+    the index's and the chosen input's."""
+    size = params["size"]
+    data_bitwidth = params["data_bitwidth"]
+    index_bitwidth = params["index_bitwidth"]
+    if not params.get("tehb", 1):
+        raise ValueError(
+            "mux: tehb=0 is not written for a channel with extra signals")
+    entity = generate_entity(
+        name,
+        [{"name": "ins", "bitwidth": data_bitwidth, "size": size,
+          "extra_signals": extra_signals},
+         {"name": "index", "bitwidth": index_bitwidth,
+          "extra_signals": extra_signals}],
+        [{"name": "outs", "bitwidth": data_bitwidth,
+          "extra_signals": extra_signals}])
+    layout = ConcatLayout(extra_signals)
+    width = data_bitwidth + layout.total_bitwidth
+    decls = create_internal_channel_decl(
+        {"name": "ins_inner", "bitwidth": width, "size": size})
+    decls += create_internal_channel_decl(
+        {"name": "outs_inner_concat", "bitwidth": width})
+    decls += create_internal_channel_decl(
+        {"name": "outs_inner", "bitwidth": data_bitwidth,
+         "extra_signals": layout.extra_signals})
+    assigns = generate_concat_and_handshake("ins", data_bitwidth, "ins_inner", layout, size)
+    assigns += generate_slice_and_handshake("outs_inner_concat", "outs_inner",
+                                            data_bitwidth, layout)
+    for s in extra_signals:
+        assigns += generate_signal_wise_forwarding(["index", "outs_inner"], ["outs"], s)
+    if data_bitwidth:
+        assigns.append("assign outs = outs_inner;")
+    assigns += ["assign outs_valid = outs_inner_valid;",
+                "assign outs_inner_ready = outs_ready;"]
+    inner = Inner("handshake_mux", {"SIZE": size, "DATA_TYPE": width,
+                                    "SELECT_TYPE": index_bitwidth, "TEHB": 1})
+    inst = instantiate(inner, None, "inner", [
+        ".ins(ins_inner)", ".ins_valid(ins_inner_valid)", ".ins_ready(ins_inner_ready)",
+        ".index(index)", ".index_valid(index_valid)", ".index_ready(index_ready)",
+        ".outs(outs_inner_concat)", ".outs_valid(outs_inner_concat_valid)",
+        ".outs_ready(outs_inner_concat_ready)"])
+    return "\n".join([entity, "  " + "\n  ".join(decls + assigns), inst, "endmodule\n"])

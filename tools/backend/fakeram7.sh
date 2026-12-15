@@ -58,8 +58,11 @@ OUT_DIR="$(mkdir -p "${2:-$HDL_DIR/sram/macros}" && cd "${2:-$HDL_DIR/sram/macro
 PYTHON="${PYTHON:-python3}"
 
 # The macros the views declare, "<name> <words> <bits> <SP|DP>" each, once.
-mapfile -t MACROS < <(grep -hoE "component fakeram7_(dp_)?[0-9]+x[0-9]+" "$HDL_DIR"/sram/*.vhd 2>/dev/null \
-  | awk '{print $2}' | sort -u \
+# A VHDL view declares the macro as a component, a Verilog one instantiates
+# the module (`fakeram7_... macro (`).
+mapfile -t MACROS < <( { grep -hoE "component fakeram7_(dp_)?[0-9]+x[0-9]+" "$HDL_DIR"/sram/*.vhd 2>/dev/null \
+  | awk '{print $2}'; grep -hoE "^\s*fakeram7_(dp_)?[0-9]+x[0-9]+ macro\b" "$HDL_DIR"/sram/*.v 2>/dev/null \
+  | awk '{print $1}'; } | sort -u \
   | sed -E 's/^(fakeram7_dp_([0-9]+)x([0-9]+))$/\1 \2 \3 DP/; s/^(fakeram7_([0-9]+)x([0-9]+))$/\1 \2 \3 SP/')
 if [[ ${#MACROS[@]} -eq 0 ]]; then
   echo "MACRO_LIBS=''"

@@ -1,7 +1,10 @@
+from generators.support.signal_manager import (
+    Inner, generate_default_signal_manager, generate_concat_signal_manager,
+    get_concat_extra_signals_bitwidth)
 from generators.handshake.join import generate_join
 
 
-def generate_cond_br(name, params):
+def _generate_cond_br_without_extra_signals(name, params):
     bitwidth = params["bitwidth"]
     extra_signals = params.get("extra_signals", None)
 
@@ -119,3 +122,26 @@ endmodule
 """
 
     return join_instance + body_cond_br_dataless
+
+
+def generate_cond_br(name, params):
+    """With extra signals, the unit without them in the VHDL route's signal
+    manager (default, tools/unit-generators/vhdl/generators/handshake/cond_br.py);
+    else the unit itself."""
+    extra_signals = params.get("extra_signals", None)
+    if extra_signals:
+        return _generate_cond_br_signal_manager(name, params, extra_signals)
+    return _generate_cond_br_without_extra_signals(name, params)
+
+
+def _generate_cond_br_signal_manager(name, params, extra_signals):
+    bitwidth = params["bitwidth"]
+    inner = (Inner("cond_br", {"DATA_TYPE": bitwidth}) if bitwidth
+             else Inner("cond_br_dataless"))
+    return generate_default_signal_manager(
+        name,
+        [{"name": "data", "bitwidth": bitwidth, "extra_signals": extra_signals},
+         {"name": "condition", "bitwidth": 1, "extra_signals": extra_signals}],
+        [{"name": "trueOut", "bitwidth": bitwidth, "extra_signals": extra_signals},
+         {"name": "falseOut", "bitwidth": bitwidth, "extra_signals": extra_signals}],
+        extra_signals, lambda _: inner)

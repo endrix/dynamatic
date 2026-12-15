@@ -90,7 +90,7 @@ Internally, Dynamatic uses two sets of files to track how they are generated and
 
 For more information related to timing information, please refer to [this markdown](https://github.com/EPFL-LAP/dynamatic/blob/main/docs/Specs/TimingInformation.md).
 
-**IMPORTANT**: Flopoco does not currently generate Verilog code. When the Flopoco FPU units are specified, the Verilog backend uses VHDL file which have been modified to adapt to Verilog. Hence, there is a mixed-language (VHDL and Verilog) generation.
+**IMPORTANT**: FloPoCo writes VHDL only. The Verilog backend (`rtl-config-verilog.json`) has its own copy of every FloPoCo core the VHDL generators can select (every internal delay of `components.json`, at 32 and 64 bits): `data/verilog/support/flopoco/*.v`, each translated from `data/vhdl/support/flopoco_ip_cores.vhd` entity for entity and signal for signal, with the VHDL core's pipeline registers stage by stage. The significand product, a bit heap of DSP blocks and table multipliers in the VHDL, is written with multiplies over the same stages: in one multiply where the VHDL's takes one stage, and otherwise split over its first two stages (the first operand times each 17-bit slice of the second, registered, then summed), and the dividers share one quotient digit selection table, `selFunction.v`. The handshake wrappers come from the Verilog unit generators (`experimental/tools/unit-generators/verilog`). A Verilog export with FloPoCo units is Verilog only.
 
 **IMPORTANT**: The files used for simulation of the Vivado IPs are specified in VHDL for Modelsim. Hence, when simulating the Verilog modules, the core IP function is specified in VHDL. Hence, there is a mixed-language (VHDL and Verilog) simulation.
 

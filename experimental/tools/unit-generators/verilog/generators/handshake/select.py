@@ -1,6 +1,15 @@
+from generators.support.signal_manager.utils import (
+    ConcatLayout, generate_entity, create_internal_channel_decl,
+    create_internal_vector_decl, generate_concat, generate_slice,
+    generate_concat_and_handshake, generate_slice_and_handshake,
+    generate_signal_wise_forwarding, instantiate, inner_code)
+from generators.support.signal_manager import (
+    Inner, generate_default_signal_manager, generate_concat_signal_manager,
+    get_concat_extra_signals_bitwidth)
 
-def generate_select(name, parameters):
-    bitwidth = parameters["bitwidth"]
+
+def _generate_select_without_extra_signals(name, params):
+    bitwidth = params["bitwidth"]
     return _generate_select(name, bitwidth)
 
 
@@ -103,3 +112,54 @@ module {name}(
 endmodule
 """
     return antitokens + selector
+
+
+def generate_select(name, params):
+    """With extra signals, the unit without them in the VHDL route's signal
+    manager (its own, tools/unit-generators/vhdl/generators/handshake/select.py);
+    else the unit itself."""
+    extra_signals = params.get("extra_signals", None)
+    if extra_signals:
+        return _generate_select_signal_manager(name, params, extra_signals)
+    return _generate_select_without_extra_signals(name, params)
+
+
+def _generate_select_signal_manager(name, params, extra_signals):
+    """The values and their extra signals concatenated through the select
+    (the antitoken one, `selector`); the result's extra signals the
+    forwarding of the condition's and the chosen value's."""
+    bitwidth = params["bitwidth"]
+    layout = ConcatLayout(extra_signals)
+    width = bitwidth + layout.total_bitwidth
+    entity = generate_entity(
+        name,
+        [{"name": "condition", "bitwidth": 1, "extra_signals": extra_signals},
+         {"name": "trueValue", "bitwidth": bitwidth, "extra_signals": extra_signals},
+         {"name": "falseValue", "bitwidth": bitwidth, "extra_signals": extra_signals}],
+        [{"name": "result", "bitwidth": bitwidth, "extra_signals": extra_signals}])
+    decls = create_internal_channel_decl({"name": "trueValue_inner", "bitwidth": width})
+    decls += create_internal_channel_decl({"name": "falseValue_inner", "bitwidth": width})
+    decls += create_internal_channel_decl({"name": "result_inner_concat", "bitwidth": width})
+    decls += create_internal_channel_decl(
+        {"name": "result_inner", "bitwidth": bitwidth,
+         "extra_signals": layout.extra_signals})
+    assigns = generate_concat_and_handshake("trueValue", bitwidth, "trueValue_inner", layout)
+    assigns += generate_concat_and_handshake("falseValue", bitwidth, "falseValue_inner", layout)
+    assigns += generate_slice_and_handshake("result_inner_concat", "result_inner",
+                                            bitwidth, layout)
+    for s in extra_signals:
+        assigns += generate_signal_wise_forwarding(["condition", "result_inner"], ["result"], s)
+    assigns += ["assign result = result_inner;",
+                "assign result_valid = result_inner_valid;",
+                "assign result_inner_ready = result_ready;"]
+    inner = Inner("selector", {"DATA_TYPE": width})
+    inst = instantiate(inner, None, "inner", [
+        ".condition(condition)", ".condition_valid(condition_valid)",
+        ".condition_ready(condition_ready)",
+        ".trueValue(trueValue_inner)", ".trueValue_valid(trueValue_inner_valid)",
+        ".trueValue_ready(trueValue_inner_ready)",
+        ".falseValue(falseValue_inner)", ".falseValue_valid(falseValue_inner_valid)",
+        ".falseValue_ready(falseValue_inner_ready)",
+        ".result(result_inner_concat)", ".result_valid(result_inner_concat_valid)",
+        ".result_ready(result_inner_concat_ready)"])
+    return "\n".join([entity, "  " + "\n  ".join(decls + assigns), inst, "endmodule\n"])

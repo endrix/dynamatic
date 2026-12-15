@@ -1,9 +1,13 @@
+from generators.support.signal_manager import (
+    Inner, generate_default_signal_manager, generate_concat_signal_manager,
+    get_concat_extra_signals_bitwidth)
 
-def generate_merge(name, params):
+
+def _generate_merge_without_extra_signals(name, params):
     # Number of intput ports
     size = params["size"]
     bitwidth = params["bitwidth"]
-    
+
     if bitwidth == 0:
         return _generate_merge_dataless(name, size)
     else:
@@ -97,3 +101,28 @@ module {name}(
 
 endmodule
 """
+
+
+def generate_merge(name, params):
+    """With extra signals, the unit without them in the VHDL route's signal
+    manager (concat, tools/unit-generators/vhdl/generators/handshake/merge.py);
+    else the unit itself."""
+    extra_signals = params.get("extra_signals", None)
+    if extra_signals:
+        return _generate_merge_signal_manager(name, params, extra_signals)
+    return _generate_merge_without_extra_signals(name, params)
+
+
+def _generate_merge_signal_manager(name, params, extra_signals):
+    size = params["size"]
+    bitwidth = params["bitwidth"]
+    tehb = params.get("tehb", 1)
+    width = bitwidth + get_concat_extra_signals_bitwidth(extra_signals)
+    return generate_concat_signal_manager(
+        name,
+        [{"name": "ins", "bitwidth": bitwidth, "extra_signals": extra_signals,
+          "size": size}],
+        [{"name": "outs", "bitwidth": bitwidth, "extra_signals": extra_signals}],
+        extra_signals,
+        lambda _: Inner("handshake_merge", {"SIZE": size, "DATA_TYPE": width,
+                                            "TEHB": 1 if tehb else 0}))
