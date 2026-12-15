@@ -1,7 +1,7 @@
 """IEEE-754 conversions as Verilog functions, each the value the VHDL
 generators' IEEE float_pkg call gives (GHDL's float_generic_pkg-body.vhdl,
 read for the cases that matter), for the units whose VHDL is that call:
-extf (resize to float64), fptosi (to_signed, round_zero), sitofp and uitofp
+extf (resize to float64), truncf (resize to float32), fptosi (to_signed, round_zero), sitofp and uitofp
 (to_float of a signed or unsigned, round_nearest: to nearest, ties to even).
 Where float_pkg returns 'X' (a NaN converted to an integer) these return
 zero. And generate_delay_stages: the VHDL unary support's data delay."""
@@ -34,6 +34,93 @@ def f32_to_f64():
         nm = m << (23 - p);
         pe = p + 874;
         f32_to_f64 = {x[31], pe, nm, 29'd0};
+      end
+    end
+  endfunction
+"""
+
+
+def f64_to_f32():
+    """float_pkg resize(float64 -> float32), as the VHDL generator's truncf
+    calls it (to_float32, to nearest, ties to even) and as the VHDL route
+    builds it (GHDL's synthesis, which reads it into the netlist the route
+    simulates), case for case: a NaN is 0x7f800001 (qnanfp: positive,
+    fraction 1); an infinity keeps its sign; a zero is +0. Any other double
+    goes through float_pkg's normalize: the input's exponent less one
+    (11 bits; -1023 for a denormal double) is cut to a 10-bit exp, from
+    which the leading one's distance below bit 52 of the significand is
+    taken. GHDL's synthesis cuts it to its low ten bits (numeric_std's
+    resize of a signed keeps the sign bit instead; the route's netlist is
+    the reference here). exp past 126 is an infinity; -127..126 a normal
+    single, the significand shifted up to its leading one, its fraction
+    rounded on the 29 bits below it; -151..-128 a single denormal, the
+    significand shifted right by -(exponent + 127) first (taken from the
+    11-bit exponent: where the 10-bit exp wrapped, a left shift past the
+    significand, so a signed zero); below, a signed zero. A rounding carry
+    out of the fraction moves the exponent (to infinity past the largest
+    single). So a double whose exponent is out of the 10-bit range, or a
+    denormal double, maps where the cut exp says, as the VHDL route does
+    (2^516 to +0, 2^-600 to +infinity, the least denormal double to
+    2^-50). The right shift of a single denormal reads five bits of its
+    amount: the 10-bit exp is in -151..-128 only where the 11-bit exponent
+    equals it (the other exponent of those low ten bits is past 1023), so
+    the amount is 1..24 (on ASAP7, 1,503 cells against 1,797 with the
+    11-bit shifters, and 1,578 for the VHDL route's)."""
+    return """
+  function [31:0] f64_to_f32(input [63:0] x);
+    reg [10:0] expon, bsum;
+    reg signed [9:0] ex, rexp;
+    reg [52:0] fract, sfract, below;
+    reg [5:0] lz;
+    reg [10:0] sh;
+    reg rnd;
+    reg [22:0] rfract;
+    integer k;
+    begin
+      if (x[62:52] == 11'h7ff)
+        f64_to_f32 = (x[51:0] != 52'd0) ? 32'h7f800001 : {x[63], 8'hff, 23'd0};
+      else if (x[62:0] == 63'd0)
+        f64_to_f32 = 32'd0;
+      else begin
+        // the exponent less one, and the significand
+        expon = (x[62:52] != 11'd0) ? (x[62:52] ^ 11'h400) : 11'h401;
+        fract = {x[62:52] != 11'd0, x[51:0]};
+        lz = 6'd0;
+        for (k = 0; k < 53; k = k + 1)
+          if (fract[k]) lz = 6'd52 - k[5:0];
+        ex = expon[9:0] - {4'd0, lz};      // cut to its low ten bits
+        if (ex > 10'sd126)
+          f64_to_f32 = {x[63], 8'hff, 23'd0};
+        else if (ex < -10'sd151)
+          f64_to_f32 = {x[63], 31'd0};
+        else begin
+          if (ex < -10'sd127) begin        // a single denormal
+            rexp = -10'sd128;
+            bsum = expon + 11'd127;
+            if (bsum[10]) begin
+              sh = -bsum;
+              sfract = fract >> sh[4:0];
+              below = fract & ~({53{1'b1}} << sh[4:0]);
+            end else begin
+              sfract = 53'd0;
+              below = 53'd0;
+            end
+          end else begin
+            rexp = ex;
+            sfract = fract << lz;
+            below = 53'd0;
+          end
+          rnd = sfract[28] & ((|sfract[27:0]) | (|below) | sfract[29]);
+          rfract = sfract[51:29];
+          if (rnd) begin
+            if (&rfract) begin
+              rfract = 23'd0;
+              rexp = rexp + 10'sd1;
+            end else
+              rfract = rfract + 23'd1;
+          end
+          f64_to_f32 = {x[63], rexp[7:0] ^ 8'h80, rfract};
+        end
       end
     end
   endfunction

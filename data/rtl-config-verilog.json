@@ -1465,6 +1465,12 @@
   },
   {
     "name": "handshake.truncf",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t truncf",
+    "no-extra-signals": true,
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.truncf",
     "parameters": [
       {
         "name": "INPUT_TYPE",
@@ -3988,13 +3994,124 @@
     "hdl": "verilog"
   },
   {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointAdder_32_2_798000.v",
+    "module-name": "FloatingPointAdder_32_2_798000",
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointAdder_32_2_922000.v",
+    "module-name": "FloatingPointAdder_32_2_922000",
+    "hdl": "verilog"
+  },
+  {
     "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointAdder_32_3_649333.v",
     "module-name": "FloatingPointAdder_32_3_649333",
     "hdl": "verilog"
   },
   {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointAdder_64_2_705000.v",
+    "module-name": "FloatingPointAdder_64_2_705000",
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointAdder_64_5_091333.v",
+    "module-name": "FloatingPointAdder_64_5_091333",
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointAdder_64_9_068000.v",
+    "module-name": "FloatingPointAdder_64_9_068000",
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_32_3_812000.v",
+    "module-name": "FloatingPointDivider_32_3_812000",
+    "dependencies": [
+      "selFunction"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_32_6_629333.v",
+    "module-name": "FloatingPointDivider_32_6_629333",
+    "dependencies": [
+      "selFunction"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_32_14_152000.v",
+    "module-name": "FloatingPointDivider_32_14_152000",
+    "dependencies": [
+      "selFunction"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_64_4_345000.v",
+    "module-name": "FloatingPointDivider_64_4_345000",
+    "dependencies": [
+      "selFunction"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_64_4_398000.v",
+    "module-name": "FloatingPointDivider_64_4_398000",
+    "dependencies": [
+      "selFunction"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_64_6_859333.v",
+    "module-name": "FloatingPointDivider_64_6_859333",
+    "dependencies": [
+      "selFunction"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_64_16_008000.v",
+    "module-name": "FloatingPointDivider_64_16_008000",
+    "dependencies": [
+      "selFunction"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointMultiplier_32_2_034000.v",
+    "module-name": "FloatingPointMultiplier_32_2_034000",
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointMultiplier_32_2_783000.v",
+    "module-name": "FloatingPointMultiplier_32_2_783000",
+    "hdl": "verilog"
+  },
+  {
     "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointMultiplier_32_2_875333.v",
     "module-name": "FloatingPointMultiplier_32_2_875333",
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointMultiplier_64_2_046000.v",
+    "module-name": "FloatingPointMultiplier_64_2_046000",
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointMultiplier_64_2_758000.v",
+    "module-name": "FloatingPointMultiplier_64_2_758000",
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointMultiplier_64_4_242333.v",
+    "module-name": "FloatingPointMultiplier_64_4_242333",
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/flopoco/selFunction.v",
+    "module-name": "selFunction",
     "hdl": "verilog"
   },
   {
