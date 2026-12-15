@@ -17,6 +17,9 @@ module trunci #(
 
   assign outs = ins[OUTPUT_TYPE - 1 : 0];
   assign outs_valid = ins_valid;
-  assign ins_ready = ~ins_valid | (ins_valid & outs_ready);
+  // the handshake forwarded, as the VHDL unit's
+  // (data/vhdl/handshake/generic/handshake_trunci.vhd): ready is the
+  // output's ready, not also "ready while nothing is offered"
+  assign ins_ready = outs_ready;
 
 endmodule

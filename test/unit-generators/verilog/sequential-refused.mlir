@@ -1,15 +1,17 @@
-// RUN: %export-verilog > %t.log 2>&1 || true
-// RUN: FileCheck %s < %t.log
+// RUN: %export-verilog
+// RUN: FileCheck %s -input-file %t/test.v --check-prefix=VERILOG
 // RUN: %export-smv > %t.smv.log 2>&1 || true
 // RUN: FileCheck %s < %t.smv.log
 
-// THE OTHER BACKENDS REFUSE A UNIT THEY DO NOT HAVE. `esa-unit-impl` names
-// the sequential divider on a cell-library target, and only the VHDL
-// configuration can build one. The Verilog configuration's entries are
-// constrained to the pipelined implementation, so an operation that asks for
-// the sequential one finds no component instead of quietly getting the Vitis
-// unit back at another latency.
+// THE SMV BACKEND REFUSES A UNIT IT DOES NOT HAVE. `esa-unit-impl` names
+// the sequential divider on a cell-library target. The VHDL and the Verilog
+// configurations build one (the Verilog one data/verilog/arith/
+// divider_sequential.v's divsi_sequential, the VHDL unit's twin); the SMV
+// configuration's entries are constrained to the pipelined implementation,
+// so an operation that asks for the sequential one finds no component
+// instead of quietly getting the pipelined model back at another latency.
 
+// VERILOG: divsi_sequential #(.DATA_TYPE(32)) d(
 // CHECK: Failed to find matching RTL component
 module {
   hw.module @test(in %a : !handshake.channel<i32>, in %b : !handshake.channel<i32>, in %clk : i1, in %rst : i1, out out0 : !handshake.channel<i32>) {

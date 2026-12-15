@@ -278,7 +278,8 @@ multiplier refuses.
   dispatches on `impl` and writes the entity.
 - `rtl-config-verilog.json` has no generator tree: its units are
   parameterized files. So it has two entries per op. The first names
-  `data/verilog/arith/muli_sequential.v` or `divui_sequential.v` and matches
+  `data/verilog/arith/muli_sequential.v` or `divider_sequential.v` (whose
+  `divui_sequential` module the entry's `arch-name` names) and matches
   only when `IMPL` is `sequential`, with `DATA_TYPE` and `STEP` as module
   parameters; the second is the pipelined entry, which carries no `IMPL`
   constraint and stays the fallback. A match is the first component whose

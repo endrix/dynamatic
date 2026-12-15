@@ -60,11 +60,14 @@ module read_data_signals #(
   output reg [             ARBITER_SIZE - 1 : 0] valid,
   input      [             ARBITER_SIZE - 1 : 0] nReady
 );
-  reg     [              ARBITER_SIZE - 1 : 0] sel_prev = 0;
-  reg     [ARBITER_SIZE * DATA_TYPE  - 1 : 0] out_reg = 0;
+  // no initial values, as the VHDL units': these are reset or written
+  // before they are read
+  reg     [              ARBITER_SIZE - 1 : 0] sel_prev;
+  reg     [ARBITER_SIZE * DATA_TYPE  - 1 : 0] out_reg;
 
-  integer                                      i;
-  initial valid = 0;
+  // one loop variable an always block: a variable shared by a clocked and a
+  // combinational block has two drivers (yosys' check refuses the design)
+  integer                                      i, j, k;
 
   always @(posedge clk) begin
     if (rst) begin
@@ -79,17 +82,17 @@ module read_data_signals #(
   end
 
   always @(posedge clk) begin
-    for (i = 0; i <= ARBITER_SIZE - 1; i = i + 1)
+    for (j = 0; j <= ARBITER_SIZE - 1; j = j + 1)
       if (rst)
-        out_reg[i*DATA_TYPE+:DATA_TYPE] <= 0;
-      else if (sel_prev[i])
-        out_reg[i*DATA_TYPE+:DATA_TYPE] <= read_data;
+        out_reg[j*DATA_TYPE+:DATA_TYPE] <= 0;
+      else if (sel_prev[j])
+        out_reg[j*DATA_TYPE+:DATA_TYPE] <= read_data;
     end
 
   always @(*) begin
-    for (i = 0; i <= ARBITER_SIZE - 1; i = i + 1) begin
-      if (sel_prev[i]) out_data[i*DATA_TYPE+:DATA_TYPE] = read_data;
-      else out_data[i*DATA_TYPE+:DATA_TYPE] = out_reg[i*DATA_TYPE+:DATA_TYPE];
+    for (k = 0; k <= ARBITER_SIZE - 1; k = k + 1) begin
+      if (sel_prev[k]) out_data[k*DATA_TYPE+:DATA_TYPE] = read_data;
+      else out_data[k*DATA_TYPE+:DATA_TYPE] = out_reg[k*DATA_TYPE+:DATA_TYPE];
     end
   end
 
@@ -106,7 +109,7 @@ module read_priority #(
   input      [ARBITER_SIZE - 1 : 0] data_ready,
   output reg [ARBITER_SIZE - 1 : 0] priority_out
 );
-  reg     prio_req = 0;
+  reg     prio_req;
   integer i;
 
   always @(req, data_ready) begin
@@ -251,8 +254,8 @@ module write_data_signals #(
   output     [              ARBITER_SIZE - 1 : 0] valid
 );
   integer                      i;
-  reg     [DATA_TYPE - 1 : 0] data_out_var = 0;
-  reg     [ARBITER_SIZE - 1: 0] valid_out_var = 0;
+  reg     [DATA_TYPE - 1 : 0] data_out_var;
+  reg     [ARBITER_SIZE - 1: 0] valid_out_var;
 
   always @(*) begin
     data_out_var = {DATA_TYPE{1'b0}};
@@ -288,7 +291,7 @@ module write_priority #(
   input      [ARBITER_SIZE - 1 : 0] data_ready,
   output reg [ARBITER_SIZE - 1 : 0] priority_out
 );
-  reg     prio_req = 0;
+  reg     prio_req;
   integer i;
 
   always @(req, data_ready) begin

@@ -5,13 +5,13 @@ module join_type #(
 	input [SIZE - 1 : 0] ins_valid,
 	input outs_ready,
 
-	output reg  [SIZE - 1 : 0] ins_ready = 0,
+	output reg  [SIZE - 1 : 0] ins_ready,
 	output outs_valid
 );
 	
 	assign outs_valid = &ins_valid; // AND of all the bits in ins_valid vector
 	
-	reg [SIZE - 1 : 0] singleValid = 0;
+	reg [SIZE - 1 : 0] singleValid;
 	integer i, j;
 	
 	always @(*)begin

@@ -49,12 +49,14 @@ module muli_sequential #(
   wire idle;
   wire accept;
 
-  reg busy = 1'b0;
-  reg done = 1'b0;
-  reg [COUNT_WIDTH - 1 : 0] count = 0;
-  reg [DATA_TYPE - 1 : 0] a_reg = 0;
-  reg [PADDED - 1 : 0] b_reg = 0;
-  reg [DATA_TYPE - 1 : 0] acc = 0;
+  reg busy;
+  reg done;
+  reg [COUNT_WIDTH - 1 : 0] count;
+  // no initial values, as the VHDL unit's: busy, done and count are reset,
+  // the operands and the sum are written before they are read
+  reg [DATA_TYPE - 1 : 0] a_reg;
+  reg [PADDED - 1 : 0] b_reg;
+  reg [DATA_TYPE - 1 : 0] acc;
 
   wire [DATA_TYPE + STEP - 1 : 0] partial;
 
