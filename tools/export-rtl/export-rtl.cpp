@@ -1082,7 +1082,7 @@ LogicalResult VerilogWriter::write(hw::HWModuleOp modOp,
 }
 
 void VerilogWriter::writeModuleInstantiations(WriteModData &data) const {
-  using KeyValuePair = std::pair<StringRef, StringRef>;
+  using KeyValuePair = std::pair<StringRef, std::string>;
 
   for (hw::InstanceOp instOp : data.modOp.getOps<hw::InstanceOp>()) {
     HDL hdl(dynamatic::HDL::VERILOG);
@@ -1097,7 +1097,20 @@ void VerilogWriter::writeModuleInstantiations(WriteModData &data) const {
           const RTLMatch &match = *exportInfo.externals.at(extModOp);
           hdl = match.component->getHDL();
           moduleName = match.getConcreteModuleName();
-          genericParams = match.getGenericParameterValues().takeVector();
+          auto values = match.getGenericParameterValues();
+          for (const RTLParameter *param :
+               match.component->getGenericParameters()) {
+            StringRef val = values.lookup(param->getName());
+            // A string is a Verilog string literal, as the VHDL writer
+            // quotes it: a constant's bit string (handshake_constant reads
+            // its characters), which unquoted would read as a decimal
+            // number.
+            if (param->getType().getID() == RTLStringType::ID)
+              genericParams.emplace_back(param->getName(),
+                                         "\"" + val.str() + "\"");
+            else
+              genericParams.emplace_back(param->getName(), val.str());
+          }
           archName = match.getConcreteArchName();
         })
         .Default([&](auto) { llvm_unreachable("unknown module type"); });

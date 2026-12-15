@@ -18,7 +18,12 @@ hdl_read_design() {
   verilog=$(ls "$dir"/*.v 2>/dev/null | tr '\n' ' ')
   vhdl=$(ls "$dir"/*.vhd 2>/dev/null | tr '\n' ' ')
   if [[ -n "$verilog" ]]; then
-    READ="read_verilog -sv -noassert $verilog; hierarchy -top $top"
+    # -defer: the files are parsed and only the modules under the top
+    # elaborated (by hierarchy), the way GHDL elaborates the top's entities
+    # alone; one actor of an export of hundreds of files is then read in a
+    # third of the time (the Gemmini variant's: 21 s rather than 56 s), the
+    # same netlist.
+    READ="read_verilog -defer -sv -noassert $verilog; hierarchy -top $top"
     YOSYS=(yosys)
   elif [[ -n "$vhdl" ]]; then
     if ! yosys -q -m ghdl -p "" >/dev/null 2>&1; then

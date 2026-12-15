@@ -14,7 +14,7 @@ module oehb #(
   input  outs_ready
 );
   wire regEn, inputReady;
-  reg [DATA_TYPE - 1 : 0] dataReg = 0;
+  reg [DATA_TYPE - 1 : 0] dataReg; // no initial value: a register the reset leaves, as the VHDL unit's
   
   // Instance of oehb_dataless to manage handshaking
   oehb_dataless control (

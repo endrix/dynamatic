@@ -90,7 +90,7 @@ module mem_controller_loadless #(
   assign ctrl_ready   = {NUM_CONTROLS{1'b1}};
 
   integer          i;
-  reg     [WIDTH_COUNTER_PENDING_STORES-1 : 0] counter = {WIDTH_COUNTER_PENDING_STORES{1'b0}};
+  reg     [WIDTH_COUNTER_PENDING_STORES-1 : 0] counter; // reset, no initial value
 
   // Counting Stores
   always @(posedge clk) begin

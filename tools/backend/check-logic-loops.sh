@@ -35,7 +35,10 @@ VHDL=$(ls "$HDL_DIR"/*.vhd 2>/dev/null | tr '\n' ' ')
 if [[ -n "$VERILOG" ]]; then
   # The netlist itself: the flattened check does not care about a wrapper's
   # ports, and the top module is the wrapper or the kernel, whichever exists.
-  SCRIPT="read_verilog -sv -noassert $VERILOG; hierarchy -top $TOP; flatten; check"
+  # `proc` first: an always block is a process until then, and `check` walks
+  # cells, so a loop through a combinational always block (a unit's) would
+  # go unseen; GHDL hands the VHDL route's design over as cells already.
+  SCRIPT="read_verilog -sv -noassert $VERILOG; hierarchy -top $TOP; proc; flatten; check"
   YOSYS=(yosys -q -p "$SCRIPT")
 elif [[ -n "$VHDL" ]]; then
   if ! yosys -q -m ghdl -p "" >/dev/null 2>&1; then

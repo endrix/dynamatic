@@ -10,7 +10,7 @@ module eager_fork_register_block (
 	output outs_valid,
 	output blockStop
 );
-	reg transmitValue = 1;
+	reg transmitValue; // no initial value: the reset sets it, as the VHDL unit's
 	wire keepValue;
 
 	assign keepValue = ~outs_ready & transmitValue;

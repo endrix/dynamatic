@@ -150,7 +150,7 @@ endmodule
 
   {body}
 
-end architecture;
+endmodule
 """
 
     return dependencies + entity + architecture

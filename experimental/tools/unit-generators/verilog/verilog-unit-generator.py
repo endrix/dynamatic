@@ -59,6 +59,23 @@ generators.add("handshake", "mem_controller")
 generators.add("handshake", "buffer")
 generators.add("handshake", "ready_remover")
 generators.add("handshake", "valid_merger")
+generators.add("handshake", "split")
+generators.add("handshake", "concat")
+generators.add("handshake", "init")
+generators.add("handshake", "queue")
+generators.add("handshake", "view_queue")
+generators.add("handshake", "state_store")
+generators.add("handshake", "ram")
+generators.add("handshake", "fptosi")
+generators.add("handshake", "sitofp")
+generators.add("handshake", "uitofp")
+generators.add("handshake", "extf")
+generators.add("handshake", "negf")
+generators.add("handshake", "addf")
+generators.add("handshake", "subf")
+generators.add("handshake", "mulf")
+generators.add("handshake", "divf")
+generators.add("handshake", "cmpf")
 generators.add("support", "mem_to_bram")
 generators.add("support", "kill_or")
 
@@ -68,12 +85,30 @@ def parse_parameters(param_list):
         param_dict = {}
         if param_list is not None:
             for pair in param_list:
-                key, value = pair.split("=")
+                # On the first "=": a value may hold one.
+                key, value = pair.split("=", 1)
                 param_dict[key.strip()] = ast.literal_eval(value.strip())
         return param_dict
     except ValueError:
         raise ValueError(
             "Invalid parameter format. Use key=value key=value,...\n")
+
+
+def values_from_json(parameters):
+    """`values_json=<file>` in place of `values=(...)`: a memory's initial
+    values from the parameters file export-rtl writes for the unit before it
+    runs the generator (the RTL config's `use-json-config`), INITIAL_VALUES as
+    HandshakeToHW gives it ("a,b,c,"); a command line cannot carry a large
+    memory's content. As the VHDL generator reads it."""
+    if "values_json" not in parameters:
+        return parameters
+    import json
+    with open(parameters["values_json"]) as f:
+        unit = json.load(f)
+    text = unit["INITIAL_VALUES"]
+    return {("values" if key == "values_json" else key):
+            (ast.literal_eval(f"({text})") if key == "values_json" else value)
+            for key, value in parameters.items()}
 
 
 def main():
@@ -97,7 +132,7 @@ def main():
     args = parser.parse_args()
 
     try:
-        parameters = parse_parameters(args.parameters)
+        parameters = values_from_json(parse_parameters(args.parameters))
     except ValueError as e:
         sys.stderr.write(f"Error parsing parameters: {e}")
         sys.exit(1)

@@ -1,4 +1,8 @@
 `timescale 1ns/1ps
+// shli: the left shift of lhs by the low DATA_TYPE - 1 bits of rhs, as the VHDL
+// unit (data/vhdl/handshake/generic/handshake_shli.vhd) reads the amount:
+// shift_left(unsigned(lhs), ...) by to_integer('0' & rhs(DATA_TYPE - 2 downto 0)), an integer, so
+// of 31 bits at most (a VHDL natural; GHDL keeps its low 31 bits).
 module shli #(
   parameter DATA_TYPE = 32
 )(
@@ -16,17 +20,25 @@ module shli #(
   output lhs_ready,
   output rhs_ready
 );
-  
-    // Instantiate the join node
-    join_type #(
-      .SIZE(2)
-    ) join_inputs (
-      .ins_valid  ({rhs_valid, lhs_valid}),
-      .outs_ready (result_ready             ),
-      .ins_ready  ({rhs_ready, lhs_ready}  ),
-      .outs_valid (result_valid             )
-    );
-  
-    assign result = lhs << rhs;
+  // the bits of rhs that make the amount
+  localparam AMOUNT_BITS = (DATA_TYPE - 1 > 31) ? 31 : DATA_TYPE - 1;
+
+  join_type #(
+    .SIZE(2)
+  ) join_inputs (
+    .ins_valid  ({rhs_valid, lhs_valid}),
+    .outs_ready (result_ready),
+    .ins_ready  ({rhs_ready, lhs_ready}),
+    .outs_valid (result_valid)
+  );
+
+  generate
+    if (AMOUNT_BITS == 0) begin : g_none
+      assign result = lhs;
+    end else begin : g_shift
+      wire [AMOUNT_BITS - 1 : 0] amount = rhs[AMOUNT_BITS - 1 : 0];
+      assign result = lhs << amount;
+    end
+  endgenerate
 
 endmodule
