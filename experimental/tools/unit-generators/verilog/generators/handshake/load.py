@@ -1,9 +1,17 @@
+from generators.support.signal_manager.utils import (
+    ConcatLayout, generate_entity, create_internal_channel_decl,
+    create_internal_vector_decl, generate_concat, generate_slice,
+    generate_concat_and_handshake, generate_slice_and_handshake,
+    generate_signal_wise_forwarding, instantiate, inner_code)
+from generators.support.signal_manager import (
+    Inner, generate_default_signal_manager, generate_concat_signal_manager,
+    get_concat_extra_signals_bitwidth)
 
 from generators.handshake.buffers.one_slot_break_r import generate_one_slot_break_r
 from generators.handshake.buffers.fifo_break_dv import generate_fifo_break_dv
 
 
-def generate_load(name, params):
+def _generate_load_without_extra_signals(name, params):
     addr_bitwidth = params["addr_bitwidth"]
     data_bitwidth = params["data_bitwidth"]
 
@@ -181,3 +189,62 @@ endmodule
 """
 
     return one_slot_break_r_address + one_slot_break_r_data + load_body
+
+
+def generate_load(name, params):
+    """With extra signals, the unit without them in the VHDL route's signal
+    manager (its own, tools/unit-generators/vhdl/generators/handshake/load.py);
+    else the unit itself."""
+    extra_signals = params.get("extra_signals", None)
+    if extra_signals:
+        return _generate_load_signal_manager(name, params, extra_signals)
+    return _generate_load_without_extra_signals(name, params)
+
+
+def _generate_load_signal_manager(name, params, extra_signals):
+    """The load without extra signals; the address's extra signals kept in
+    a one-slot FIFO (fifo_break_dv of 1 slot: the memory controller's
+    latency) from the address's transfer to the data's."""
+    from generators.handshake.buffers.fifo_break_dv import generate_fifo_break_dv
+    if params.get("kill_drop", 0):
+        raise ValueError(
+            "a load that drops on a kill carries no extra signals: its "
+            "words are counted, not tagged")
+    addr_bitwidth = params["addr_bitwidth"]
+    data_bitwidth = params["data_bitwidth"]
+    layout = ConcatLayout(extra_signals)
+    fifo_name = f"{name}_fifo_break_dv"
+    fifo = generate_fifo_break_dv(fifo_name, {"bitwidth": layout.total_bitwidth,
+                                              "num_slots": 1})
+    entity = generate_entity(
+        name,
+        [{"name": "addrIn", "bitwidth": addr_bitwidth, "extra_signals": extra_signals},
+         {"name": "dataFromMem", "bitwidth": data_bitwidth, "extra_signals": {}}],
+        [{"name": "addrOut", "bitwidth": addr_bitwidth, "extra_signals": {}},
+         {"name": "dataOut", "bitwidth": data_bitwidth, "extra_signals": extra_signals}])
+    decls = [create_internal_vector_decl("signals_pre_buffer", layout.total_bitwidth),
+             create_internal_vector_decl("signals_post_buffer", layout.total_bitwidth),
+             "wire transfer_in, transfer_out;"]
+    assigns = ["assign transfer_in = addrIn_valid & addrIn_ready;",
+               "assign transfer_out = dataOut_valid & dataOut_ready;"]
+    assigns += generate_concat("addrIn", 0, "signals_pre_buffer", layout)
+    assigns += generate_slice("signals_post_buffer", "dataOut", 0, layout)
+    buff = f"""  {fifo_name} fifo_break_dv (
+    .clk(clk),
+    .rst(rst),
+    .ins(signals_pre_buffer),
+    .ins_valid(transfer_in),
+    .ins_ready(),
+    .outs(signals_post_buffer),
+    .outs_valid(),
+    .outs_ready(transfer_out)
+  );"""
+    inner = Inner("load", {"DATA_TYPE": data_bitwidth, "ADDR_TYPE": addr_bitwidth})
+    inst = instantiate(inner, None, "inner", [
+        ".addrIn(addrIn)", ".addrIn_valid(addrIn_valid)", ".addrIn_ready(addrIn_ready)",
+        ".addrOut(addrOut)", ".addrOut_valid(addrOut_valid)", ".addrOut_ready(addrOut_ready)",
+        ".dataFromMem(dataFromMem)", ".dataFromMem_valid(dataFromMem_valid)",
+        ".dataFromMem_ready(dataFromMem_ready)",
+        ".dataOut(dataOut)", ".dataOut_valid(dataOut_valid)", ".dataOut_ready(dataOut_ready)"])
+    return fifo + "\n".join([entity, "  " + "\n  ".join(decls + assigns), buff, inst,
+                             "endmodule\n"])

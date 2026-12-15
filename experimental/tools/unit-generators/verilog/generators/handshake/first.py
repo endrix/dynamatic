@@ -1,5 +1,9 @@
+from generators.support.signal_manager import (
+    Inner, generate_default_signal_manager, generate_concat_signal_manager,
+    get_concat_extra_signals_bitwidth)
 
-def generate_first(name, params):
+
+def _generate_first_without_extra_signals(name, params):
     """A first-wins merge with full consumption.
 
     `merge` forwards one input and consumes ONE token per firing. `first`
@@ -163,3 +167,26 @@ def first_body(n, w):
   assign outs       = emitted ? cand_early : (has_win ? winner : cand);
   assign outs_valid = valid_i | early;
 """
+
+
+def generate_first(name, params):
+    """With extra signals, the unit without them in the VHDL route's signal
+    manager (concat, tools/unit-generators/vhdl/generators/handshake/first.py);
+    else the unit itself."""
+    extra_signals = params.get("extra_signals", None)
+    if extra_signals:
+        return _generate_first_signal_manager(name, params, extra_signals)
+    return _generate_first_without_extra_signals(name, params)
+
+
+def _generate_first_signal_manager(name, params, extra_signals):
+    size = params["size"]
+    bitwidth = params["bitwidth"]
+    width = bitwidth + get_concat_extra_signals_bitwidth(extra_signals)
+    return generate_concat_signal_manager(
+        name,
+        [{"name": "ins", "bitwidth": bitwidth, "extra_signals": extra_signals,
+          "size": size}],
+        [{"name": "outs", "bitwidth": bitwidth, "extra_signals": extra_signals}],
+        extra_signals,
+        lambda _: Inner("first", {"SIZE": size, "DATA_TYPE": width}))

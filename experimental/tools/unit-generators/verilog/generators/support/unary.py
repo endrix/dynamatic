@@ -1,6 +1,7 @@
 from generators.support.utils import ExtraSignals
 from generators.support.utils import ExtraSignals
 from generators.handshake.buffer import generate_valid_propagation_buffer
+from generators.support.signal_manager import generate_unary_signal_manager
 
 
 def generate_unary(
@@ -73,6 +74,17 @@ def generate_unary(
     # the unit uses the top level name
     def generate(): return generate_inner(name)
 
+    # extra signals: the unit without them, wrapped as the VHDL route's
+    # (support/unary.py there)
+    if extra_signals:
+        return generate_unary_signal_manager(
+            name=name,
+            input_bitwidth=input_bitwidth,
+            output_bitwidth=output_bitwidth,
+            extra_signals=extra_signals,
+            generate_inner=generate_inner,
+            latency=latency
+        )
     return generate()
 
 

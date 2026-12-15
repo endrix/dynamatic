@@ -45,6 +45,7 @@ module {name}(
   reg Full = 0, Empty = 1;
   reg [{bitwidth} - 1 : 0] Memory[0 : {num_slots} - 1];
   integer i;
+  genvar k;
   
   // Ready if there is space in the FIFO
   assign ins_ready = ~Full | outs_ready;
@@ -62,16 +63,21 @@ module {name}(
      end
   end
 
-  always @(posedge clk) begin
-    if (rst) begin
-      // Clear memory on reset to mirror VHDL semantics
-      for (i = 0; i < {num_slots}; i = i + 1) begin
-        Memory[i] <= {bitwidth}'d0;
+  // Clear memory on reset to mirror VHDL semantics. One register a word,
+  // written when the tail names it: a reset loop over the array makes Yosys
+  // map it to a power-of-two number of words (8 for 5 slots), which the VHDL
+  // unit does not have.
+  generate
+    for (k = 0; k < {num_slots}; k = k + 1) begin : g_word
+      always @(posedge clk) begin
+        if (rst) begin
+          Memory[k] <= {bitwidth}'d0;
+        end else if (WriteEn && Tail == k) begin
+          Memory[k] <= ins;
+        end
       end
-    end else if (WriteEn) begin
-      Memory[Tail] <= ins;
     end
-  end
+  endgenerate
 
   // Update Tail
   always @(posedge clk) begin

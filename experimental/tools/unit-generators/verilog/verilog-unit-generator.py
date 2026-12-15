@@ -1,5 +1,6 @@
 import argparse
 import ast
+import os
 import sys
 
 import importlib
@@ -78,6 +79,29 @@ generators.add("handshake", "divf")
 generators.add("handshake", "cmpf")
 generators.add("support", "mem_to_bram")
 generators.add("support", "kill_or")
+# Non-float units the VHDL route has (tools/unit-generators/vhdl), each the
+# VHDL generator's unit in Verilog.
+generators.add("handshake", "bundle")
+generators.add("handshake", "unbundle")
+generators.add("handshake", "absi")
+generators.add("handshake", "maxsi")
+generators.add("handshake", "maxui")
+generators.add("handshake", "minsi")
+generators.add("handshake", "minui")
+generators.add("handshake", "blocker")
+generators.add("handshake", "top_join")
+generators.add("handshake", "divsi")
+generators.add("handshake", "divui")
+generators.add("handshake", "remsi")
+generators.add("handshake", "remui")
+generators.add("handshake", "watched_merge")
+generators.add("handshake", "sharing_wrapper")
+generators.add("handshake", "ii_monitor")
+generators.add("handshake.speculation", "speculator")
+generators.add("handshake.speculation", "spec_commit")
+generators.add("handshake.speculation", "spec_save_commit")
+generators.add("handshake.speculation", "speculating_branch")
+generators.add("handshake.speculation", "non_spec")
 
 
 def parse_parameters(param_list):
@@ -106,9 +130,14 @@ def values_from_json(parameters):
     with open(parameters["values_json"]) as f:
         unit = json.load(f)
     text = unit["INITIAL_VALUES"]
-    return {("values" if key == "values_json" else key):
-            (ast.literal_eval(f"({text})") if key == "values_json" else value)
-            for key, value in parameters.items()}
+    parameters = {("values" if key == "values_json" else key):
+                  (ast.literal_eval(f"({text})") if key == "values_json" else value)
+                  for key, value in parameters.items()}
+    # The RAM's STORED_BEFORE_LOAD, from the same file, as the VHDL
+    # generator reads it (vhdl-unit-generator.py's values_from_json).
+    if "STORED_BEFORE_LOAD" in unit:
+        parameters["stored_before_load"] = unit["STORED_BEFORE_LOAD"]
+    return parameters
 
 
 def main():
@@ -145,8 +174,24 @@ def main():
 
     generate_code = generators[args.type]
 
+    # A generator returns the unit's code, or the code and companion files:
+    # {path relative to the unit's directory: code}, a view of the same
+    # module for another tool (the RAM's SRAM synthesis view under sram/),
+    # as in the VHDL generator.
+    code = generate_code(args.name, parameters)
+    companions = {}
+    if isinstance(code, tuple):
+        code, companions = code
+
     with open(args.output, "w") as file:
-        print(header + generate_code(args.name, parameters), file=file)
+        print(header + code, file=file)
+
+    out_dir = os.path.dirname(os.path.abspath(args.output))
+    for relative, text in companions.items():
+        path = os.path.join(out_dir, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as file:
+            print(header + text, file=file)
 
 
 if __name__ == "__main__":

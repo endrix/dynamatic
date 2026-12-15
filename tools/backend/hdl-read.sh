@@ -18,6 +18,19 @@ hdl_read_design() {
   verilog=$(ls "$dir"/*.v 2>/dev/null | tr '\n' ' ')
   vhdl=$(ls "$dir"/*.vhd 2>/dev/null | tr '\n' ' ')
   if [[ -n "$verilog" ]]; then
+    # SRAM macros: as for VHDL (below), with HDL_SRAM=1 a unit that has a
+    # synthesis view under sram/ is read from there instead of the flop
+    # model next to it.
+    if [[ "${HDL_SRAM:-0}" == "1" ]]; then
+      files=""
+      for f in $verilog; do
+        if [[ -f "$dir/sram/$(basename "$f")" ]]; then
+          f="$dir/sram/$(basename "$f")"
+        fi
+        files="$files $f"
+      done
+      verilog="$files"
+    fi
     # -defer: the files are parsed and only the modules under the top
     # elaborated (by hierarchy), the way GHDL elaborates the top's entities
     # alone; one actor of an export of hundreds of files is then read in a
@@ -53,7 +66,8 @@ hdl_read_design() {
   fi
   # MACRO_LIBS: liberty files of the SRAM macros the sram/ views instantiate,
   # read as blackbox cells BEFORE the design so that the ghdl plugin binds the
-  # unbound components to them; synth keeps a blackbox through -flatten and
+  # unbound components to them (and hierarchy finds the Verilog views'
+  # instances defined); synth keeps a blackbox through -flatten and
   # stat counts it as one cell with the liberty's area.
   if [[ -n "${MACRO_LIBS:-}" ]]; then
     local lib macros=""

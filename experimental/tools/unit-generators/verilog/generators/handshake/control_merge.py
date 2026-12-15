@@ -1,8 +1,17 @@
+from generators.support.signal_manager.utils import (
+    ConcatLayout, generate_entity, create_internal_channel_decl,
+    create_internal_vector_decl, generate_concat, generate_slice,
+    generate_concat_and_handshake, generate_slice_and_handshake,
+    generate_signal_wise_forwarding, instantiate, inner_code)
+from generators.support.signal_manager import (
+    Inner, generate_default_signal_manager, generate_concat_signal_manager,
+    get_concat_extra_signals_bitwidth)
 from generators.handshake.fork import generate_fork
 from generators.handshake.buffers.one_slot_break_r import generate_one_slot_break_r
 from generators.handshake.merge import generate_merge
 
-def generate_control_merge(name, params):
+
+def _generate_control_merge_without_extra_signals(name, params):
     # Number of data input ports
     size = params["size"]
 
@@ -151,3 +160,44 @@ endmodule
 """
 
     return merge_dataless + one_slot_break_r + fork_dataless + controll_merge_dataless_body
+
+
+def generate_control_merge(name, params):
+    """With extra signals, the unit without them in the VHDL route's signal
+    manager (its own, tools/unit-generators/vhdl/generators/handshake/control_merge.py);
+    else the unit itself."""
+    extra_signals = params.get("extra_signals", None)
+    if extra_signals:
+        return _generate_control_merge_signal_manager(name, params, extra_signals)
+    return _generate_control_merge_without_extra_signals(name, params)
+
+
+def _generate_control_merge_signal_manager(name, params, extra_signals):
+    """The data and the extra signals concatenated through the control
+    merge; the index's extra signals 0, as the VHDL manager drives them."""
+    size = params["size"]
+    data_bitwidth = params["data_bitwidth"]
+    index_bitwidth = params["index_bitwidth"]
+    entity = generate_entity(
+        name,
+        [{"name": "ins", "bitwidth": data_bitwidth, "size": size,
+          "extra_signals": extra_signals}],
+        [{"name": "index", "bitwidth": index_bitwidth,
+          "extra_signals": extra_signals},
+         {"name": "outs", "bitwidth": data_bitwidth,
+          "extra_signals": extra_signals}])
+    layout = ConcatLayout(extra_signals)
+    width = data_bitwidth + layout.total_bitwidth
+    decls = create_internal_channel_decl(
+        {"name": "ins_inner", "bitwidth": width, "size": size})
+    decls += create_internal_channel_decl({"name": "outs_inner", "bitwidth": width})
+    assigns = generate_concat_and_handshake("ins", data_bitwidth, "ins_inner", layout, size)
+    assigns += generate_slice_and_handshake("outs_inner", "outs", data_bitwidth, layout)
+    assigns += [f"assign index_{s} = 1'b0;" for s in extra_signals]
+    inner = Inner("control_merge", {"SIZE": size, "DATA_TYPE": width,
+                                    "INDEX_TYPE": index_bitwidth})
+    inst = instantiate(inner, None, "inner", [
+        ".ins(ins_inner)", ".ins_valid(ins_inner_valid)", ".ins_ready(ins_inner_ready)",
+        ".outs(outs_inner)", ".outs_valid(outs_inner_valid)", ".outs_ready(outs_inner_ready)",
+        ".index(index)", ".index_valid(index_valid)", ".index_ready(index_ready)"])
+    return "\n".join([entity, "  " + "\n  ".join(decls + assigns), inst, "endmodule\n"])

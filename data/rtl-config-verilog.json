@@ -145,6 +145,12 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.addi",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t addi -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.andi",
     "parameters": [
       {
@@ -158,6 +164,12 @@
     "dependencies": [
       "join_type"
     ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.andi",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t andi -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -309,6 +321,17 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.cmpi",
+    "parameters": [
+      {
+        "name": "PREDICATE",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t cmpi -p predicate=\"'$PREDICATE'\" bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.remsi",
     "parameters": [
       {
@@ -357,6 +380,24 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.remsi",
+    "parameters": [
+      {
+        "name": "LATENCY",
+        "type": "unsigned"
+      },
+      {
+        "name": "IMPL",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t remsi -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "remsi"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.remui",
     "parameters": [
       {
@@ -401,6 +442,24 @@
       "join_type",
       "delay_buffer",
       "oehb_dataless"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.remui",
+    "parameters": [
+      {
+        "name": "LATENCY",
+        "type": "unsigned"
+      },
+      {
+        "name": "IMPL",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t remui -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "remui"
     ],
     "hdl": "verilog"
   },
@@ -582,6 +641,24 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.divsi",
+    "parameters": [
+      {
+        "name": "LATENCY",
+        "type": "unsigned"
+      },
+      {
+        "name": "IMPL",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t divsi -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "divsi"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.divui",
     "parameters": [
       {
@@ -624,6 +701,24 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.divui",
+    "parameters": [
+      {
+        "name": "LATENCY",
+        "type": "unsigned"
+      },
+      {
+        "name": "IMPL",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t divui -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "divui"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.extsi",
     "parameters": [
       {
@@ -643,6 +738,12 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.extsi",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t extsi -p input_bitwidth=$INPUT_BITWIDTH output_bitwidth=$OUTPUT_BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.extui",
     "parameters": [
       {
@@ -659,6 +760,12 @@
       }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/extui.v",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.extui",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t extui -p input_bitwidth=$INPUT_BITWIDTH output_bitwidth=$OUTPUT_BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -712,6 +819,12 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.maxsi",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t maxsi -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.maxui",
     "parameters": [
       {
@@ -725,6 +838,12 @@
     "dependencies": [
       "join_type"
     ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.maxui",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t maxui -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -744,6 +863,12 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.minsi",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t minsi -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.minui",
     "parameters": [
       {
@@ -757,6 +882,12 @@
     "dependencies": [
       "join_type"
     ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.minui",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t minui -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -977,6 +1108,12 @@
         "type": "dataflow",
         "data-lb": 1,
         "extra-eq": 0
+      },
+      {
+        "name": "LATENCY",
+        "type": "unsigned",
+        "eq": 4,
+        "generic": false
       }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/muli.v",
@@ -985,6 +1122,25 @@
       "delay_buffer",
       "oehb_dataless"
     ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.muli",
+    "parameters": [
+      {
+        "name": "LATENCY",
+        "type": "unsigned"
+      },
+      {
+        "name": "IMPL",
+        "type": "string"
+      },
+      {
+        "name": "STEP",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t muli -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' step=$STEP extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -1023,6 +1179,12 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.ori",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t ori -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.select",
     "parameters": [
       {
@@ -1057,6 +1219,15 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.select",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t select -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "selector"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.shli",
     "parameters": [
       {
@@ -1070,6 +1241,12 @@
     "dependencies": [
       "join_type"
     ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.shli",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t shli -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -1089,6 +1266,12 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.shrsi",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t shrsi -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.shrui",
     "parameters": [
       {
@@ -1102,6 +1285,12 @@
     "dependencies": [
       "join_type"
     ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.shrui",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t shrui -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -1244,6 +1433,12 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.subi",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t subi -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.trunci",
     "parameters": [
       {
@@ -1260,6 +1455,12 @@
       }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/trunci.v",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.trunci",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t trunci -p input_bitwidth=$INPUT_BITWIDTH output_bitwidth=$OUTPUT_BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -1295,6 +1496,12 @@
     "dependencies": [
       "join_type"
     ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.xori",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t xori -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -1411,6 +1618,12 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.absi",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t absi -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.extf",
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t extf",
     "no-extra-signals": true,
@@ -1433,6 +1646,37 @@
       }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/extf.v",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.buffer",
+    "parameters": [
+      {
+        "name": "STATE_LOOP",
+        "type": "unsigned",
+        "eq": 1,
+        "generic": false
+      },
+      {
+        "name": "BUFFER_TYPE",
+        "type": "string",
+        "eq": "ONE_SLOT_BREAK_DV",
+        "generic": false
+      },
+      {
+        "name": "NUM_SLOTS",
+        "type": "unsigned",
+        "eq": 1,
+        "generic": false
+      },
+      {
+        "name": "DATA_TYPE",
+        "type": "dataflow",
+        "data-lb": 1,
+        "extra-eq": 0
+      }
+    ],
+    "generic": "$DYNAMATIC/data/verilog/handshake/generic/handshake_buffer_state.v",
     "hdl": "verilog"
   },
   {
@@ -1825,6 +2069,33 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.buffer",
+    "parameters": [
+      {
+        "name": "BUFFER_TYPE",
+        "type": "string"
+      },
+      {
+        "name": "NUM_SLOTS",
+        "type": "unsigned"
+      },
+      {
+        "name": "DV_LATENCY",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t buffer -p num_slots=$NUM_SLOTS dv_latency=$DV_LATENCY bitwidth=$BITWIDTH buffer_type='\"$BUFFER_TYPE\"' extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "oehb",
+      "tehb",
+      "tfifo",
+      "elastic_fifo_inner",
+      "one_slot_break_dvr",
+      "shift_reg_break_dv"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.ndwire",
     "parameters": [
       {
@@ -1850,6 +2121,16 @@
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/ndwire.v",
     "dependencies": [
+      "ndwire_dataless"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.ndwire",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t ndwire -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "ndwire",
       "ndwire_dataless"
     ],
     "hdl": "verilog"
@@ -1909,6 +2190,24 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.fork",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      },
+      {
+        "name": "PHASE_FORM",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t fork -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS phase_form=$PHASE_FORM",
+    "dependencies": [
+      "fork_type"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.lazy_fork",
     "parameters": [
       {
@@ -1953,6 +2252,20 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.lazy_fork",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t lazy_fork -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "lazy_fork"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.sink",
     "parameters": [
       {
@@ -1978,6 +2291,16 @@
       }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/sink.v",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.sink",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t sink -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "sink",
+      "sink_dataless"
+    ],
     "hdl": "verilog"
   },
   {
@@ -2096,6 +2419,24 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.mux",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      },
+      {
+        "name": "TEHB",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t mux -p size=$SIZE data_bitwidth=$DATA_BITWIDTH index_bitwidth=$INDEX_BITWIDTH extra_signals=$EXTRA_SIGNALS tehb=$TEHB",
+    "dependencies": [
+      "handshake_mux"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.control_merge",
     "parameters": [
       {
@@ -2120,7 +2461,7 @@
     "generic": "$DYNAMATIC/data/verilog/handshake/dataless/control_merge.v",
     "module-name": "control_merge_dataless",
     "dependencies": [
-      "merge_dataless",
+      "handshake_merge_dataless",
       "tehb",
       "fork_dataless"
     ],
@@ -2149,7 +2490,23 @@
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/control_merge.v",
     "dependencies": [
-      "control_merge_dataless"
+      "handshake_merge",
+      "tehb",
+      "fork_dataless"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.control_merge",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t control_merge -p size=$SIZE data_bitwidth=$DATA_BITWIDTH index_bitwidth=$INDEX_BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "control_merge"
     ],
     "hdl": "verilog"
   },
@@ -2245,6 +2602,24 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.merge",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      },
+      {
+        "name": "TEHB",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t merge -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS tehb=$TEHB",
+    "dependencies": [
+      "handshake_merge"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.first",
     "parameters": [
       {
@@ -2260,6 +2635,20 @@
       }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/first.v",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.first",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t first -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "first"
+    ],
     "hdl": "verilog"
   },
   {
@@ -2421,6 +2810,16 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.br",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t br -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "br",
+      "br_dataless"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.cond_br",
     "parameters": [
       {
@@ -2455,9 +2854,29 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.cond_br",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t cond_br -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "cond_br",
+      "cond_br_dataless"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.source",
     "parameters": [],
     "generic": "$DYNAMATIC/data/verilog/handshake/source.v",
+    "hdl": "verilog",
+    "no-extra-signals": true
+  },
+  {
+    "name": "handshake.source",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t source -p extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "source"
+    ],
     "hdl": "verilog"
   },
   {
@@ -2490,6 +2909,21 @@
       }
     ],
     "generator": "\"$DYNAMATIC/bin/generators/rtl-constant-generator-verilog\" \"$DYNAMATIC/data/verilog/handshake/constant.v\" \"$OUTPUT_DIR/$MODULE_NAME.v\" $MODULE_NAME $VALUE",
+    "hdl": "verilog",
+    "no-extra-signals": true
+  },
+  {
+    "name": "handshake.constant",
+    "parameters": [
+      {
+        "name": "VALUE",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t constant -p value=\"'$VALUE'\" bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "handshake_constant"
+    ],
     "hdl": "verilog"
   },
   {
@@ -2543,6 +2977,15 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.load",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t load -p addr_bitwidth=$ADDR_BITWIDTH data_bitwidth=$DATA_BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "load"
+    ],
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.store",
     "parameters": [
       {
@@ -2561,6 +3004,15 @@
     "generic": "$DYNAMATIC/data/verilog/handshake/store.v",
     "dependencies": [
       "join_type"
+    ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.store",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t store -p addr_bitwidth=$ADDR_BITWIDTH data_bitwidth=$DATA_BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "store"
     ],
     "hdl": "verilog"
   },
@@ -2711,7 +3163,7 @@
         "type": "string"
       }
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t ram -p data_width=$DATA_WIDTH addr_width=$ADDR_WIDTH size=$SIZE values_json=\"'$OUTPUT_DIR/$MODULE_NAME.json'\" reset_content=${RAM_RESET_CONTENT:-0}",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t ram -p data_width=$DATA_WIDTH addr_width=$ADDR_WIDTH size=$SIZE values_json=\"'$OUTPUT_DIR/$MODULE_NAME.json'\" sram_threshold=64 sram_name=\"'${SRAM_NAME:-}'\" sram_interface=\"'${SRAM_INTERFACE:-fakeram}'\" sram_ports=$PORTS sram_macros=\"${SRAM_MACROS:-[]}\" reset_content=${RAM_RESET_CONTENT:-0}",
     "use-json-config": "$OUTPUT_DIR/$MODULE_NAME.json",
     "hdl": "verilog"
   },
@@ -2793,6 +3245,18 @@
     "dependencies": [
       "logic"
     ],
+    "hdl": "verilog",
+    "no-extra-signals": true
+  },
+  {
+    "name": "handshake.join",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t top_join -p size=$SIZE extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -2811,11 +3275,13 @@
   },
   {
     "name": "handshake.valid_merger",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t valid_merger -p left_bitwidth=$LEFT_BITWIDTH right_bitwidth=$RIGHT_BITWIDTH"
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t valid_merger -p left_bitwidth=$LEFT_BITWIDTH right_bitwidth=$RIGHT_BITWIDTH",
+    "hdl": "verilog"
   },
   {
     "name": "handshake.ready_remover",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t ready_remover -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS"
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t ready_remover -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
   },
   {
     "generic": "$DYNAMATIC/data/verilog/support/delay_buffer.v",
@@ -2852,6 +3318,10 @@
   },
   {
     "generic": "$DYNAMATIC/data/verilog/support/mc_support.v",
+    "hdl": "verilog"
+  },
+  {
+    "generic": "$DYNAMATIC/data/verilog/support/sharing_support.v",
     "hdl": "verilog"
   },
   {
@@ -2928,6 +3398,29 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.unbundle",
+    "parameters": [
+      {
+        "name": "FORM",
+        "type": "string"
+      },
+      {
+        "name": "DATA_WIDTH",
+        "type": "unsigned"
+      },
+      {
+        "name": "EXTRA_DOWN",
+        "type": "string"
+      },
+      {
+        "name": "EXTRA_UP",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t unbundle -p form='\"$FORM\"' data_width=$DATA_WIDTH extra_down='$EXTRA_DOWN' extra_up='$EXTRA_UP'",
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.bundle",
     "parameters": [
       {
@@ -2981,6 +3474,29 @@
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/bundle_control.v",
     "module-name": "bundle_control",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.bundle",
+    "parameters": [
+      {
+        "name": "FORM",
+        "type": "string"
+      },
+      {
+        "name": "DATA_WIDTH",
+        "type": "unsigned"
+      },
+      {
+        "name": "EXTRA_DOWN",
+        "type": "string"
+      },
+      {
+        "name": "EXTRA_UP",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t bundle -p form='\"$FORM\"' data_width=$DATA_WIDTH extra_down='$EXTRA_DOWN' extra_up='$EXTRA_UP'",
     "hdl": "verilog"
   },
   {
@@ -3359,7 +3875,6 @@
       }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t queue -p num_slots=$NUM_SLOTS bitwidth=$BITWIDTH size_width=$SIZE_WIDTH space_width=$SPACE_WIDTH initial_tokens=\"'$INITIAL_TOKENS'\"",
-    "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
@@ -3381,6 +3896,17 @@
     "dependencies": [
       "join_type"
     ],
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.blocker",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t blocker -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -3422,6 +3948,17 @@
     "hdl": "verilog"
   },
   {
+    "name": "handshake.init",
+    "parameters": [
+      {
+        "name": "INITIAL_VALUE",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t init -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS initial_value=$INITIAL_VALUE",
+    "hdl": "verilog"
+  },
+  {
     "name": "handshake.noti",
     "parameters": [
       {
@@ -3432,6 +3969,12 @@
       }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t noti -p bitwidth=$BITWIDTH",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.noti",
+    "parameters": [],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t noti -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
   },
   {
@@ -3472,6 +4015,104 @@
   {
     "generic": "$DYNAMATIC/data/verilog/support/flopoco/OutputIEEE_64bit.v",
     "module-name": "OutputIEEE_64bit",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.speculator",
+    "parameters": [
+      {
+        "name": "FIFO_DEPTH",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t speculator -p fifo_depth=$FIFO_DEPTH bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.spec_commit",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t spec_commit -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.spec_save_commit",
+    "parameters": [
+      {
+        "name": "FIFO_DEPTH",
+        "type": "unsigned"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t spec_save_commit -p fifo_depth=$FIFO_DEPTH bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.speculating_branch",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t speculating_branch -p spec_tag_bitwidth=$SPEC_TAG_BITWIDTH data_bitwidth=$DATA_BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.non_spec",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t non_spec -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.sharing_wrapper",
+    "parameters": [
+      {
+        "name": "NUM_SHARED_OPERANDS",
+        "type": "unsigned"
+      },
+      {
+        "name": "LATENCY",
+        "type": "unsigned"
+      },
+      {
+        "name": "CREDITS",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t sharing_wrapper -p bitwidth=$BITWIDTH num_shared_operands=$NUM_SHARED_OPERANDS latency=$LATENCY credits='\"$CREDITS\"'",
+    "hdl": "verilog",
+    "dependencies": [
+      "sharing_support"
+    ]
+  },
+  {
+    "name": "ii_monitor",
+    "parameters": [
+      {
+        "name": "LOOP_DEPTH",
+        "type": "unsigned",
+        "lb": 1
+      },
+      {
+        "name": "LOOP_MAX_DEPTH",
+        "type": "unsigned",
+        "lb": 1
+      },
+      {
+        "name": "INIT_SELECTS",
+        "type": "string"
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t ii_monitor -p loop_depth=$LOOP_DEPTH loop_max_depth=$LOOP_MAX_DEPTH init_selects='$INIT_SELECTS' sel_bitwidths=$SEL_BITWIDTHS sel_extra_signals=$SEL_EXTRA_SIGNALS",
+    "hdl": "verilog"
+  },
+  {
+    "name": "handshake.watched_merge",
+    "parameters": [
+      {
+        "name": "SIZE",
+        "type": "unsigned",
+        "lb": 1
+      },
+      {
+        "name": "LEFT_SLOTS",
+        "type": "unsigned",
+        "ub": 1
+      }
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t watched_merge -p size=$SIZE bitwidth=$BITWIDTH left_slots=$LEFT_SLOTS",
+    "no-extra-signals": true,
     "hdl": "verilog"
   }
 ]

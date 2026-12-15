@@ -1,3 +1,7 @@
+from generators.support.signal_manager import (
+    generate_concat_signal_manager, get_concat_extra_signals_bitwidth)
+
+
 def generate_init(name, params):
     """handshake.init: a one-slot buffer that holds a token at reset, whose
     value is initial_value (a decimal string, the value's bits read as an
@@ -8,6 +12,9 @@ def generate_init(name, params):
     (handshake_init_state.vhd): a flag for the first cycle after reset and
     the reset value put out in it."""
     bitwidth = params.get("bitwidth", 0)
+    extra_signals = params.get("extra_signals", None)
+    if extra_signals:
+        return _generate_init_signal_manager(name, params, extra_signals)
     text = str(params.get("initial_value", "0")).strip()
     state_loop = params.get("state_loop", 0)
     if not text.isdigit():
@@ -92,3 +99,30 @@ module {name}(
   assign outs = fullReg ? dataReg : ins;
 endmodule
 """
+
+
+def _generate_init_signal_manager(name, params, extra_signals):
+    """With extra signals (the VHDL generator's _generate_init_signal_manager):
+    the data and the extra signals concatenated through an init of their
+    width, its reset value the initial value at the data's width (a negative
+    one in two's complement) and zeros above it, in the extra signals' bits;
+    a dataless channel's register holds its extra signals alone, reset to
+    zero. The state loop's init carries no extra signals (its entry refuses
+    them): this is the plain init."""
+    bitwidth = params.get("bitwidth", 0)
+    width = bitwidth + get_concat_extra_signals_bitwidth(extra_signals)
+    value = int(str(params.get("initial_value", "0")).strip())
+    if bitwidth == 0:
+        bits = 0
+    else:
+        if not -(1 << (bitwidth - 1)) <= value < (1 << bitwidth):
+            raise ValueError(
+                f"init {name}: initial value {value} does not fit {bitwidth} bits")
+        bits = value & ((1 << bitwidth) - 1)
+    return generate_concat_signal_manager(
+        name,
+        [{"name": "ins", "bitwidth": bitwidth, "extra_signals": extra_signals}],
+        [{"name": "outs", "bitwidth": bitwidth, "extra_signals": extra_signals}],
+        extra_signals,
+        lambda inner_name: generate_init(
+            inner_name, {"bitwidth": width, "initial_value": str(bits)}))
