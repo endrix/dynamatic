@@ -30,7 +30,9 @@
 # the generic netlist (pdk-lib.sh, pdk_synth_commands, says how and why).
 # The design needs a `clk` and the recipe's RESET_PORT. The flip-flops it
 # gives to ABC come back under ABC's names, so a report (and FF_PROVENANCE's
-# dump) names those by them. The generic netlist after the sweep, ports
+# dump) names those by them: `$abc$<n>$` and the name of the net its output
+# drove before, an index after it for a bit of a wider wire (yosys' abc
+# pass, remap_name). The generic netlist after the sweep, ports
 # intact, is written to <top>.swept.v beside the mapped one, for a
 # simulation to check the sweep on.
 #
@@ -116,15 +118,23 @@ STA_LOG="$LOG_DIR/$TOP.timing.rpt"
 YS_SCRIPT="$LOG_DIR/$TOP.synth.ys"
 {
   printf '%s\n' "$READ" | sed 's/; */\n/g'
-  pdk_synth_commands "$TOP" $([[ "${SEQ_SWEEP:-0}" == 1 ]] && echo sweep)
+  # FF_PROVENANCE=1 also dumps the flip-flops before and after the purge
+  # that follows the flattening (pdk-lib.sh's PDK_FF_DUMP): the purge keeps
+  # one name a net, often not the register's, and those two dumps say which
+  # register each kept name is (<top>.ffs-flat.il, <top>.ffs-purged.il).
+  # Read only: the netlist is the same with them.
+  PDK_FF_DUMP=$([[ "${FF_PROVENANCE:-0}" == 1 ]] && echo "$LOG_DIR/$TOP") \
+    pdk_synth_commands "$TOP" $([[ "${SEQ_SWEEP:-0}" == 1 ]] && echo sweep)
   [[ "${SEQ_SWEEP:-0}" == 1 ]] && echo "write_verilog -noattr $LOG_DIR/$TOP.swept.v"
   # FF_PROVENANCE=1: every flip-flop as generic synthesis leaves it, with
   # the attributes the library mapping drops -- its hdlname, the instance
-  # path the flattening kept, says which unit's register it is, and its D
-  # and Q nets which register -- in <top>.ffs.il next to the netlist. The
+  # path the flattening kept, says which unit's register it is (a VHDL
+  # export's; a Verilog export's registers have none), and its D and Q
+  # nets which register -- in <top>.ffs.il next to the netlist. The
   # mapping keeps the cell names, so a report's start and end points are
   # the dump's cells: what a timing loop names a failing path's ends by
-  # (streamblocks' calpy_tools.timing_loop).
+  # (streamblocks' calpy_tools.timing_loop), with the two dumps above for
+  # the names the purge changed.
   [[ "${FF_PROVENANCE:-0}" == 1 ]] && echo "tee -q -o $LOG_DIR/$TOP.ffs.il dump t:\$_*DFF*"
   echo "dfflibmap -liberty $SEQ_LIBERTY$DFF_ARGS"
   echo "abc $LIB_ARGS -constr $CONSTR -D $PERIOD -script $ABC_SCRIPT"
