@@ -53,6 +53,12 @@ if shutil.which("NuSMV"):
 # Icarus Verilog, for the tests that simulate what the Verilog generators write.
 if shutil.which("iverilog") and shutil.which("vvp"):
     config.available_features.add("iverilog")
+# Yosys and Verilator, for the tests that read what the Verilog export writes
+# as the flows downstream do (yosys' read_verilog -sv, Verilator's lint).
+if shutil.which("yosys"):
+    config.available_features.add("yosys")
+if shutil.which("verilator"):
+    config.available_features.add("verilator")
 if config.cmake_build_type == "Release":
     print("[WARNING] Skipping `invalid.mlir` in Release mode")
     config.excludes.append("invalid.mlir")

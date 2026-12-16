@@ -280,7 +280,7 @@ struct WriteModData {
 
   /// Writes signal assignments between the top-level module's outputs and
   /// the implementation's internal signals.
-  void writeSignalAssignments(SignalAssignmentWriter writeAssignment);
+  void writeSignalAssignments(SignalAssignmentWriter writeAssignment, HDL hdl);
 
   using PropertyWriter = void (*)(const unsigned long &id,
                                   const std::string &property,
@@ -547,7 +547,7 @@ void WriteModData::writeSignalDeclarations(
 }
 
 void WriteModData::writeSignalAssignments(
-    SignalAssignmentWriter writeAssignment) {
+    SignalAssignmentWriter writeAssignment, HDL hdl) {
   auto addValid = [&](StringRef dst, StringRef src) -> void {
     writeAssignment(dst + RTLWriter::VALID_SUFFIX,
                     src + RTLWriter::VALID_SUFFIX, os);
@@ -575,9 +575,12 @@ void WriteModData::writeSignalAssignments(
     // When connecting the ready signal of the top level module a proper
     // internal signal is needed. This signal needs to be named
     // component_name_port_name instead of component_name.port_name
-    // This feature is used for SMV only! (other HDLs are unaffected)
-    std::replace(internalSignalName.begin(), internalSignalName.end(), '.',
-                 '_');
+    // This feature is used for SMV only: a VHDL or Verilog signal is
+    // component_name_port_name already, and a dot in it is an IR name's
+    // (`out.0`), which the declaration keeps.
+    if (hdl == HDL::SMV)
+      std::replace(internalSignalName.begin(), internalSignalName.end(), '.',
+                   '_');
 
     llvm::TypeSwitch<Type, void>(val.getType())
         .Case<ChannelType>([&](ChannelType channelType) {
@@ -837,6 +840,52 @@ void RTLWriter::fillIOMappings(hw::InstanceOp instOp,
 // VHDLWriter
 //===----------------------------------------------------------------------===//
 
+/// The reserved words of VHDL-2008 (IEEE 1076-2008, 15.10), PSL's among
+/// them. VHDL does not tell case apart: `Begin` is `begin`.
+static const llvm::StringSet<> &getVHDLKeywords() {
+  // clang-format off
+  static const llvm::StringSet<> keywords = {
+      "abs", "access", "after", "alias", "all", "and", "architecture",
+      "array", "assert", "assume", "assume_guarantee", "attribute", "begin",
+      "block", "body", "buffer", "bus", "case", "component", "configuration",
+      "constant", "context", "cover", "default", "disconnect", "downto",
+      "else", "elsif", "end", "entity", "exit", "fairness", "file", "for",
+      "force", "function", "generate", "generic", "group", "guarded", "if",
+      "impure", "in", "inertial", "inout", "is", "label", "library",
+      "linkage", "literal", "loop", "map", "mod", "nand", "new", "next",
+      "nor", "not", "null", "of", "on", "open", "or", "others", "out",
+      "package", "parameter", "port", "postponed", "procedure", "process",
+      "property", "protected", "pure", "range", "record", "register",
+      "reject", "release", "rem", "report", "restrict", "restrict_guarantee",
+      "return", "rol", "ror", "select", "sequence", "severity", "shared",
+      "signal", "sla", "sll", "sra", "srl", "strong", "subtype", "then", "to",
+      "transport", "type", "unaffected", "units", "until", "use", "variable",
+      "vmode", "vprop", "vunit", "wait", "when", "while", "with", "xnor",
+      "xor"};
+  // clang-format on
+  return keywords;
+}
+
+/// The name as the VHDL export writes it. A basic identifier (a letter, then
+/// letters, digits and underscores, never two in a row nor one last) that
+/// is no reserved word in any case is written as it is; any other name as
+/// an extended identifier (`\begin\`: an instance named `begin`, a port
+/// named `out.0`; a backslash in it doubled). GHDL and its yosys plugin
+/// keep the IR's name for it, case and all.
+static std::string getVHDLName(const Twine &twine) {
+  std::string name = twine.str();
+  bool basic =
+      !name.empty() && llvm::isAlpha(name.front()) && name.back() != '_' &&
+      name.find("__") == std::string::npos &&
+      llvm::all_of(name, [](char c) { return llvm::isAlnum(c) || c == '_'; });
+  if (basic && !getVHDLKeywords().contains(StringRef(name).lower()))
+    return name;
+  std::string escaped = "\\";
+  for (char c : name)
+    escaped += c == '\\' ? std::string("\\\\") : std::string(1, c);
+  return escaped + "\\";
+}
+
 namespace {
 
 struct VHDLWriter : public RTLWriter {
@@ -873,8 +922,10 @@ LogicalResult VHDLWriter::write(hw::HWModuleOp modOp,
   os << "use ieee.std_logic_1164.all;\n";
   os << "use ieee.numeric_std.all;\n\n";
 
-  // Declare the entity
-  os << "entity " << modOp.getSymName() << " is\n";
+  // Declare the entity. Every identifier from here on goes through
+  // getVHDLName: as it is where it is a basic identifier and no reserved
+  // word, extended otherwise.
+  os << "entity " << getVHDLName(modOp.getSymName()) << " is\n";
   os.indent();
   os << "port (\n";
   os.indent();
@@ -882,7 +933,7 @@ LogicalResult VHDLWriter::write(hw::HWModuleOp modOp,
   data.writeIO(
       [](const llvm::Twine &name, PortType dir, std::optional<unsigned> type,
          raw_indented_ostream &os) {
-        os << name << " : ";
+        os << getVHDLName(name) << " : ";
         switch (dir) {
         case PortType::IN:
           os << "in ";
@@ -902,14 +953,14 @@ LogicalResult VHDLWriter::write(hw::HWModuleOp modOp,
   os << "end entity;\n\n";
 
   // Open the entity's architecture
-  os << "architecture " << ARCH_NAME << " of " << modOp.getSymName()
-     << " is\n\n";
+  os << "architecture " << ARCH_NAME << " of "
+     << getVHDLName(modOp.getSymName()) << " is\n\n";
   os.indent();
 
   data.writeSignalDeclarations([](const llvm::Twine &name,
                                   std::optional<unsigned> type,
                                   raw_indented_ostream &os) {
-    os << "signal " << name << " : " << getVHDLType(type) << ";\n";
+    os << "signal " << getVHDLName(name) << " : " << getVHDLType(type) << ";\n";
   });
   os.unindent();
   os << "\nbegin\n\n";
@@ -918,7 +969,10 @@ LogicalResult VHDLWriter::write(hw::HWModuleOp modOp,
   // Architecture implementation
   data.writeSignalAssignments(
       [](const llvm::Twine &dst, const llvm::Twine &src,
-         raw_indented_ostream &os) { os << dst << " <= " << src << ";\n"; });
+         raw_indented_ostream &os) {
+        os << getVHDLName(dst) << " <= " << getVHDLName(src) << ";\n";
+      },
+      hdl);
   os << "\n";
   writeModuleInstantiations(data);
 
@@ -964,7 +1018,8 @@ void VHDLWriter::writeModuleInstantiations(WriteModData &data) const {
 
     raw_indented_ostream &os = data.os;
     // Declare the instance
-    os << instOp.getInstanceName() << " : entity work." << moduleName;
+    os << getVHDLName(instOp.getInstanceName()) << " : entity work."
+       << getVHDLName(moduleName);
     if (hdl == HDL::VHDL)
       os << "(" << archName << ")";
 
@@ -983,15 +1038,17 @@ void VHDLWriter::writeModuleInstantiations(WriteModData &data) const {
       if (!port.second) {
         assert(signalNames.size() == 1 &&
                "more than one signal for non-array port");
-        os << port.first << " => " << signalNames.front();
+        os << getVHDLName(port.first) << " => "
+           << getVHDLName(signalNames.front());
         return;
       }
 
+      std::string portName = getVHDLName(port.first);
       ArrayRef<std::string> signals(signalNames);
       for (auto [idx, sig] : llvm::enumerate(signals.drop_back()))
-        os << port.first << "(" << idx << ") => " << sig << ",\n";
-      os << port.first << "(" << std::to_string(signals.size() - 1) << ") => "
-         << signals.back();
+        os << portName << "(" << idx << ") => " << getVHDLName(sig) << ",\n";
+      os << portName << "(" << std::to_string(signals.size() - 1) << ") => "
+         << getVHDLName(signals.back());
     };
 
     // Write IO mappings
@@ -1011,6 +1068,87 @@ void VHDLWriter::writeModuleInstantiations(WriteModData &data) const {
 // VerilogWriter
 //===----------------------------------------------------------------------===//
 
+/// The reserved words of SystemVerilog (IEEE 1800-2017, Annex B), which
+/// include Verilog's (IEEE 1364-2005): yosys (`read_verilog -sv`) and
+/// Verilator read the export as SystemVerilog, and Verilator 5.032 refuses
+/// every one of them as a plain identifier but `global`. (It refuses `this`
+/// and `super` as a port or a wire even escaped, taking them for a class's
+/// handles; as a module or an instance it takes them escaped.)
+static const llvm::StringSet<> &getSystemVerilogKeywords() {
+  // clang-format off
+  static const llvm::StringSet<> keywords = {
+      "accept_on", "alias", "always", "always_comb", "always_ff",
+      "always_latch", "and", "assert", "assign", "assume", "automatic",
+      "before", "begin", "bind", "bins", "binsof", "bit", "break", "buf",
+      "bufif0", "bufif1", "byte", "case", "casex", "casez", "cell", "chandle",
+      "checker", "class", "clocking", "cmos", "config", "const", "constraint",
+      "context", "continue", "cover", "covergroup", "coverpoint", "cross",
+      "deassign", "default", "defparam", "design", "disable", "dist", "do",
+      "edge", "else", "end", "endcase", "endchecker", "endclass",
+      "endclocking", "endconfig", "endfunction", "endgenerate", "endgroup",
+      "endinterface", "endmodule", "endpackage", "endprimitive", "endprogram",
+      "endproperty", "endsequence", "endspecify", "endtable", "endtask",
+      "enum", "event", "eventually", "expect", "export", "extends", "extern",
+      "final", "first_match", "for", "force", "foreach", "forever", "fork",
+      "forkjoin", "function", "generate", "genvar", "global", "highz0",
+      "highz1", "if", "iff", "ifnone", "ignore_bins", "illegal_bins",
+      "implements", "implies", "import", "incdir", "include", "initial",
+      "inout", "input", "inside", "instance", "int", "integer", "interconnect",
+      "interface", "intersect", "join", "join_any", "join_none", "large",
+      "let", "liblist", "library", "local", "localparam", "logic", "longint",
+      "macromodule", "matches", "medium", "modport", "module", "nand",
+      "negedge", "nettype", "new", "nexttime", "nmos", "nor", "noshowcancelled",
+      "not", "notif0", "notif1", "null", "or", "output", "package", "packed",
+      "parameter", "pmos", "posedge", "primitive", "priority", "program",
+      "property", "protected", "pull0", "pull1", "pulldown", "pullup",
+      "pulsestyle_ondetect", "pulsestyle_onevent", "pure", "rand", "randc",
+      "randcase", "randsequence", "rcmos", "real", "realtime", "ref", "reg",
+      "reject_on", "release", "repeat", "restrict", "return", "rnmos",
+      "rpmos", "rtran", "rtranif0", "rtranif1", "s_always", "s_eventually",
+      "s_nexttime", "s_until", "s_until_with", "scalared", "sequence",
+      "shortint", "shortreal", "showcancelled", "signed", "small", "soft",
+      "solve", "specify", "specparam", "static", "string", "strong",
+      "strong0", "strong1", "struct", "super", "supply0", "supply1",
+      "sync_accept_on", "sync_reject_on", "table", "tagged", "task", "this",
+      "throughout", "time", "timeprecision", "timeunit", "tran", "tranif0",
+      "tranif1", "tri", "tri0", "tri1", "triand", "trior", "trireg", "type",
+      "typedef", "union", "unique", "unique0", "unsigned", "until",
+      "until_with", "untyped", "use", "uwire", "var", "vectored", "virtual",
+      "void", "wait", "wait_order", "wand", "weak", "weak0", "weak1", "while",
+      "wildcard", "wire", "with", "within", "wor", "xnor", "xor"};
+  // clang-format on
+  return keywords;
+}
+
+/// Whether the name can be written as a Verilog identifier at all: an
+/// escaped identifier takes any printable ASCII character but white space,
+/// and one at least.
+static bool isWritableVerilogName(StringRef name) {
+  return !name.empty() &&
+         llvm::all_of(name, [](char c) { return c > ' ' && c <= '~'; });
+}
+
+/// The name as the Verilog export writes it. A simple identifier (a letter
+/// or an underscore, then letters, digits, underscores and dollar signs) that
+/// is no SystemVerilog keyword is written as it is; any other name escaped
+/// (`\table `: a network named `table`, a port named `output`). The
+/// backslash and the space that ends an escaped identifier are no part of
+/// it, so the name every reader keeps (yosys' RTLIL, its flattened paths and
+/// mapped netlist, Verilator, OpenSTA) is the IR's own, and two IR names
+/// never meet in one. The names that are written are checked writable first
+/// (VerilogWriter::write).
+static std::string getVerilogName(const Twine &twine) {
+  std::string name = twine.str();
+  auto isLetter = [](char c) { return llvm::isAlpha(c) || c == '_'; };
+  bool simple = !name.empty() && isLetter(name.front()) &&
+                llvm::all_of(name, [&](char c) {
+                  return isLetter(c) || llvm::isDigit(c) || c == '$';
+                });
+  if (simple && !getSystemVerilogKeywords().contains(name))
+    return name;
+  return "\\" + name + " ";
+}
+
 namespace {
 
 struct VerilogWriter : public RTLWriter {
@@ -1029,18 +1167,73 @@ private:
 
   /// Writes all module instantiations inside the entity's architecture.
   void writeModuleInstantiations(WriteModData &data) const;
+
+  /// Fails, naming it, on an IR name the module's Verilog would hold that no
+  /// Verilog identifier can (getVerilogName): the module's, its ports' and
+  /// signals' (their extra signals' too), its instances' and the ports and
+  /// names of the modules they instantiate. Every identifier written is one
+  /// of them, or some of them joined by underscores and suffixed.
+  static LogicalResult verifyNames(const WriteModData &data);
 };
 
 } // namespace
 
+LogicalResult VerilogWriter::verifyNames(const WriteModData &data) {
+  hw::HWModuleOp modOp = data.modOp;
+  auto check = [](Operation *op, StringRef what,
+                  StringRef name) -> LogicalResult {
+    if (isWritableVerilogName(name))
+      return success();
+    return op->emitOpError()
+           << what << " \"" << name
+           << "\" cannot be written as a Verilog identifier: an escaped one "
+              "takes printable ASCII characters but white space, and one at "
+              "least";
+  };
+  auto checkAll = [&](Operation *op, StringRef what,
+                      ArrayRef<StringAttr> names) {
+    for (StringAttr name : names)
+      if (failed(check(op, what, name.getValue())))
+        return failure();
+    return success();
+  };
+  if (failed(check(modOp, "the module name", modOp.getSymName())) ||
+      failed(checkAll(modOp, "the output name", modOp.getOutputNamesStr())))
+    return failure();
+  for (auto &[val, name] : data.signals) {
+    Operation *op = modOp;
+    if (auto res = dyn_cast<OpResult>(val))
+      op = res.getOwner();
+    if (failed(check(op, "the signal name", name)))
+      return failure();
+    if (auto type = dyn_cast<ExtraSignalsTypeInterface>(val.getType()))
+      for (const ExtraSignal &extra : type.getExtraSignals())
+        if (failed(check(op, "the extra signal name", extra.name)))
+          return failure();
+  }
+  for (hw::InstanceOp instOp : modOp.getOps<hw::InstanceOp>()) {
+    hw::HWModuleLike refModOp = getHWModule(instOp);
+    if (failed(check(instOp, "the instance name", instOp.getInstanceName())) ||
+        failed(check(instOp, "the module name", instOp.getModuleName())) ||
+        failed(
+            checkAll(instOp, "the input name", refModOp.getInputNamesStr())) ||
+        failed(
+            checkAll(instOp, "the output name", refModOp.getOutputNamesStr())))
+      return failure();
+  }
+  return success();
+}
+
 LogicalResult VerilogWriter::write(hw::HWModuleOp modOp,
                                    raw_indented_ostream &os) const {
   WriteModData data(modOp, os);
-  if (failed(createInternalSignals(data)))
+  if (failed(createInternalSignals(data)) || failed(verifyNames(data)))
     return failure();
 
+  // Every identifier from here on goes through getVerilogName: as it is
+  // where it is a simple identifier and no keyword, escaped otherwise.
   os << "`timescale 1ns / 1ps\n\n";
-  os << "module " << modOp.getSymName() << "(\n";
+  os << "module " << getVerilogName(modOp.getSymName()) << "(\n";
 
   os.indent();
   data.writeIO(
@@ -1054,7 +1247,7 @@ LogicalResult VerilogWriter::write(hw::HWModuleOp modOp,
           os << "output ";
           break;
         }
-        os << getVerilogType(type) << " " << name;
+        os << getVerilogType(type) << " " << getVerilogName(name);
       },
       ",", hdl);
   os.unindent();
@@ -1065,14 +1258,18 @@ LogicalResult VerilogWriter::write(hw::HWModuleOp modOp,
   data.writeSignalDeclarations([](const llvm::Twine &name,
                                   std::optional<unsigned> type,
                                   raw_indented_ostream &os) {
-    os << "wire " << getVerilogType(type) << " " << name << ";\n";
+    os << "wire " << getVerilogType(type) << " " << getVerilogName(name)
+       << ";\n";
   });
 
   os << "\n";
-  data.writeSignalAssignments([](const llvm::Twine &dst, const llvm::Twine &src,
-                                 raw_indented_ostream &os) {
-    os << "assign " << dst << " = " << src << ";\n";
-  });
+  data.writeSignalAssignments(
+      [](const llvm::Twine &dst, const llvm::Twine &src,
+         raw_indented_ostream &os) {
+        os << "assign " << getVerilogName(dst) << " = " << getVerilogName(src)
+           << ";\n";
+      },
+      hdl);
   os << "\n";
   writeModuleInstantiations(data);
 
@@ -1121,9 +1318,9 @@ void VerilogWriter::writeModuleInstantiations(WriteModData &data) const {
       // use this parameter to specify an alternative module name when
       // generating Verilog code, particularly when the desired module name
       // differs from the concrete module name.
-      os << archName << " ";
+      os << getVerilogName(archName) << " ";
     } else {
-      os << moduleName << " ";
+      os << getVerilogName(moduleName) << " ";
     }
 
     // Write generic parameters if there are any
@@ -1134,18 +1331,18 @@ void VerilogWriter::writeModuleInstantiations(WriteModData &data) const {
       auto [name, val] = genericParams.back();
       os << "." << name << "(" << val << ")) ";
     }
-    os << instOp.getInstanceName() << "(\n";
+    os << getVerilogName(instOp.getInstanceName()) << "(\n";
 
     PortMapWriter writePortMap = [](const Port &port,
                                     ArrayRef<std::string> signalNames,
                                     raw_indented_ostream &os) {
       assert(!signalNames.empty() && "no signal name associated to port");
 
-      os << "." << port.first << " (";
+      os << "." << getVerilogName(port.first) << " (";
       if (!port.second) {
         assert(signalNames.size() == 1 &&
                "more than one signal for non-array port");
-        os << signalNames.front() << ")";
+        os << getVerilogName(signalNames.front()) << ")";
         return;
       }
 
@@ -1154,8 +1351,8 @@ void VerilogWriter::writeModuleInstantiations(WriteModData &data) const {
       os << "{";
       ArrayRef<std::string> signals(signalNames);
       for (StringRef sig : llvm::reverse(signals.drop_front()))
-        os << sig << ", ";
-      os << signals.front();
+        os << getVerilogName(sig) << ", ";
+      os << getVerilogName(signals.front());
       os << "})";
     };
 
@@ -1660,10 +1857,12 @@ LogicalResult SMVWriter::write(hw::HWModuleOp modOp,
   os << ")\n\n";
 
   os << "\n-- input and output\n";
-  data.writeSignalAssignments([](const llvm::Twine &dst, const llvm::Twine &src,
-                                 raw_indented_ostream &os) {
-    os << "DEFINE " << dst << " := " << src << ";\n";
-  });
+  data.writeSignalAssignments(
+      [](const llvm::Twine &dst, const llvm::Twine &src,
+         raw_indented_ostream &os) {
+        os << "DEFINE " << dst << " := " << src << ";\n";
+      },
+      hdl);
 
   os << "\n\n";
 
