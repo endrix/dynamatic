@@ -107,6 +107,20 @@ pdk_write_abc_constr() {
 # keep the default: they see what the passes between made, not the
 # flattening's aliases, and took 1.2 s each on that Exec.
 #
+# Which alias the purge keeps is not the register's: it does not prefer a
+# net a flip-flop drives, as a plain opt_clean does, and of the public
+# names left it keeps the first in name order. A register's output then
+# often carries the name of an input it feeds in another unit (PicoRV32's
+# Core on the Verilog route: 181 of its 4,967 flip-flops, a queue's count
+# named `instance43.extui600.ins`). So PDK_FF_DUMP=<prefix> (report-timing.sh
+# sets it under FF_PROVENANCE) dumps the flip-flop cells and the wires their
+# outputs drive twice, read only: before the purge, where each output is
+# still the register's own wire (<prefix>.ffs-flat.il), and right after it,
+# under the names it kept (<prefix>.ffs-purged.il). A cell keeps its name
+# through the purge, so the two say which register each kept name is. The
+# dumps change nothing in the design: the mapped netlist is byte for byte
+# the same with them as without.
+#
 # SYNTH_NOSHARE=1 leaves out `share`, yosys' SAT-based sharing of a multiply,
 # a shift or a memory port between uses that never happen in one cycle (as
 # `synth -noshare` would). On large RTL that is where the time goes: the
@@ -197,8 +211,16 @@ pdk_synth_commands() {
     "proc" \
     "check" \
     "flatten" \
-    "opt_expr" \
-    "opt_clean -purge" \
+    "opt_expr"
+  # the flip-flops around the purge, under PDK_FF_DUMP (above)
+  if [[ -n "${PDK_FF_DUMP:-}" ]]; then
+    echo "tee -q -o ${PDK_FF_DUMP}.ffs-flat.il dump t:\$*dff* %co:+[Q]"
+  fi
+  echo "opt_clean -purge"
+  if [[ -n "${PDK_FF_DUMP:-}" ]]; then
+    echo "tee -q -o ${PDK_FF_DUMP}.ffs-purged.il dump t:\$*dff* %co:+[Q]"
+  fi
+  printf '%s\n' \
     "check" \
     "opt -nodffe -nosdff" \
     "fsm" \
