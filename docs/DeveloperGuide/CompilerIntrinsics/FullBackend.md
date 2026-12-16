@@ -314,6 +314,8 @@ For string parameters, only exact matches/differences are currently supported wi
 
 A string parameter used as a generic of a VHDL component is written as a string literal in the instance's generic map (`generic map("ult", 8)`). The entity may declare the generic as a `string` (a predicate) or as a `std_logic_vector` (a bit string, such as the value of a constant).
 
+A string parameter used as a generic of a Verilog component is a bit string, the value of a constant, and is written as a sized binary literal of its length (`#(.VALUE(8'b00101010), .DATA_WIDTH(8))`), which is what the module's parameter is: `handshake_constant` drives it as it is. Unsized it would read as a decimal number. A Verilog component takes no predicate as a generic: the generators that need one take it on their command line.
+
 #### Backend parameters
 
 During component concretization, the backend injects extra *backend parameters* that are available for parameter substitution in addition to the parameters of the component being concretized. These parameters have reserved names which cannot be used by user-declared parameters in the RTL configuration file. All backend parameters are listed below.
