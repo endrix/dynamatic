@@ -1298,13 +1298,15 @@ void VerilogWriter::writeModuleInstantiations(WriteModData &data) const {
           for (const RTLParameter *param :
                match.component->getGenericParameters()) {
             StringRef val = values.lookup(param->getName());
-            // A string is a Verilog string literal, as the VHDL writer
-            // quotes it: a constant's bit string (handshake_constant reads
-            // its characters), which unquoted would read as a decimal
-            // number.
+            // A string is a bit string, a constant's (the one string a
+            // Verilog generic module takes, handshake_constant's VALUE): a
+            // sized binary literal of its length, as
+            // rtl-constant-generator-verilog writes it. Unsized it would
+            // read as a decimal number.
             if (param->getType().getID() == RTLStringType::ID)
               genericParams.emplace_back(param->getName(),
-                                         "\"" + val.str() + "\"");
+                                         std::to_string(val.size()) + "'b" +
+                                             val.str());
             else
               genericParams.emplace_back(param->getName(), val.str());
           }
