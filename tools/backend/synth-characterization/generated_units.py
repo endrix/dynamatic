@@ -221,6 +221,308 @@ def race_points(entries, widths, sizes):
     return result
 
 
+# THE ELASTIC ROUND'S STATE AND ITS VIEW QUEUES. Both are written at a
+# structure too, and neither has one width to sweep: a view queue's delays
+# grow with its readers (`ins_ready` is an OR over their takes and the grant
+# a priority over them) and with its slots (the answer's mux reads one of
+# them), a state store's with the writers of a field (its next value is the
+# OR of each writer's slice) and with its fields (the answer puts them side
+# by side). A size is one number, so each unit's shapes put the size in one
+# dimension at a time and the model keeps the maximum over them, as over any
+# unit's instances: `one` is a size's writers over one field and `fields` a
+# size's fields with one writer each, so an op whose larger dimension is N is
+# bounded by the shapes of size N. getUnitSize takes that larger dimension.
+VIEW_QUEUE_UNIT = "handshake.view_queue"
+STATE_STORE_UNIT = "handshake.state_store"
+
+# The units whose generator bakes a structure rather than a width alone, and
+# whose points a function of their own writes.
+STRUCTURE_UNITS = (RACE_UNIT, VIEW_QUEUE_UNIT, STATE_STORE_UNIT)
+
+# A view queue's readers or slots, and a state store's write ports, fields
+# or read ports. A round reads a queue once per action that takes from the
+# port, and writes a field from every action that sets it: picorv32's
+# `reg_op1` is written by 11 actions, and an actor's state reaches 132
+# fields (the SNN designs), so the sizes go past what the units are usually
+# built at. Past the largest, TimingDatabase::getModel takes the largest
+# entry with a remark, which is a lower bound and not a bound.
+VIEW_QUEUE_SIZES = [1, 2, 4, 8, 16, 32]
+# The state store stops at 128 because of what the measurement costs, not
+# because a larger one cannot be built: a shape's ports grow with its size,
+# and OpenSTA reports a path between groups of them, so on ASAP7 the size-64
+# points take four minutes together, the size-128 points twenty-four, and the
+# size-256 points over seventy-seven. The SNN designs build a store of 132
+# fields, which therefore takes the size-128 entry with
+# TimingDatabase::getModel's remark -- a lower bound, and over in the fields
+# alone, the dimension whose cost is fan-out.
+STATE_STORE_SIZES = [1, 2, 4, 8, 16, 32, 64, 128]
+# The largest size written with all three write channels on every port
+# (`state_store_shapes`, the `three` shape).
+THREE_CHANNEL_MAX = 64
+
+
+def view_queue_depths(size):
+    """The depths a view queue of `size` is written at, so that the maximum
+    over them bounds every depth up to `size`.
+
+    The depth is not monotone in the delays: `mem((head + t) mod n)` and the
+    head's wrap are cheap when `n` is a power of two and dearest just above
+    one. Measured on ASAP7 SLVT at 16 bits, two readers, the ready into the
+    registers is 154 ps at 8 slots, 121 at 16 and 125 at 64, against 192 at
+    9, 214 at 17 and 244 at 33. So a set of round depths does not bound a
+    design's: 18 slots (184 ps) is under 9 (192), and a model built from 1,
+    2, 8 and 18 understated the 9-slot queues of the SNN designs by 38 ps.
+    The depths are therefore 1, every `2**j + 1` up to the size (the dearest
+    of each class) and the size itself."""
+    depths = {1, size}
+    j = 0
+    while 2 ** j + 1 <= size:
+        depths.add(2 ** j + 1)
+        j += 1
+    return sorted(depths)
+
+
+def view_queue_shapes(size):
+    """The view queues of `size` that are characterized: name -> (num_slots,
+    READERS, PEEK).
+
+    A queue is sized by the larger of its readers and its slots
+    (getUnitSize), and the two cost in different places -- the readers an OR
+    over their takes and a priority among them, the slots the answer's
+    multiplexer and the head's arithmetic -- so each shape puts the size in
+    one of them and the maximum is kept over the shapes: `readers<N>` is N
+    readers over the shallowest queue, and each `slots<D>` is a depth up to
+    N with two readers (one where the size is one).
+
+    PEEK 0 answers with the count alone, 1 with the count and the first
+    token. A slotless queue is peeked too, at the token `ins` is offering:
+    that peek is a combinational path from `ins` to the answer the queue
+    otherwise has none of, and leaving it out understated the slotless
+    queues of the SNN designs (which all ask for one) on every class -- 9.6
+    ps of data delay against none, and 102 against 68 ps out of the
+    registers. A peek above one is not characterized: no exported design
+    asks for one, and a round peeks as many tokens as a guard reads.
+
+    A reader of a rate above one takes its tokens serially and waits for the
+    whole rate, which is what the front emits for an action that reads
+    several tokens of a port (EsaToHandshake, rule N2). It is a circuit of
+    its own: an `owe` counter per such reader and the `can`/`dlv`/`last`
+    logic around it, which no reader of rate one has, and with a peeked view
+    it is the dearest shape of the unit. A rate above one that is NOT serial
+    cannot come from the front, and is not characterized; neither is a rate
+    above the size.
+
+    The depth and the reader do not cost in separate places, so every depth
+    is written against each kind of reader rather than one dimension at a
+    time: `mem((head + t) mod n)` is bit masking when `n` is a power of two
+    and an add with a conditional subtract otherwise, and a reader that owes
+    tokens drives that arithmetic from its own counter. A reader cannot take
+    more tokens than the queue holds, so each depth carries a serial reader
+    of its own depth's rate. A serial reader over three slots measures 233 ps
+    into the registers on ready where the same reader over four measures 134, and four readers over two slots measure
+    136 where four over four measure 134 -- so a shape that puts the size in
+    one dimension and leaves the other round is not a bound for the pair. An
+    earlier set that did missed it by 99 ps."""
+    shapes = {}
+    few = ",".join(["1"] * min(2, size))
+    many = ",".join(["1"] * size)
+    for peek in (0, 1):
+        suffix = "peek" if peek else ""
+        # the size in the readers, over the shallowest queue that holds a token
+        shapes[f"readers{size}{suffix}"] = (1, many, peek)
+        # the slotless form, an entry of its own, sized by its readers alone
+        shapes[f"slots0{suffix}"] = (0, many, peek)
+        # every depth the size reaches, against each kind of reader
+        for depth in view_queue_depths(size):
+            # the readers a round usually gives one
+            shapes[f"slots{depth}{suffix}"] = (depth, few, peek)
+            if size > 1:
+                # the size in the readers as well as in the depth
+                shapes[f"slots{depth}readers{suffix}"] = (depth, many, peek)
+                # one reader taking a whole rate serially, beside one of
+                # rate one. The rate is the depth: a reader cannot take more
+                # tokens than the queue holds (the generator refuses it), so
+                # the depth is both the deepest answer and the widest `owe`
+                # counter the shape can carry.
+                if depth > 1:
+                    shapes[f"slots{depth}serial{suffix}"] = (
+                        depth, f"{depth}sw,1", peek)
+    return shapes
+
+
+def view_queue_points(entries, widths, sizes):
+    """Every view queue the sweep characterizes: (entry, variables, width)
+    per shape, size and width. `SIZE` is the readers, which keys the entry;
+    a shape with no slot goes to the no-slot entry (NO_SLOT_SUFFIX), which
+    the model looks up for such a queue (TimingDatabase::getModel)."""
+    result = []
+    for entry in entries:
+        for size in sizes:
+            point_widths = widths if size == sizes[0] else SIZED_WIDTHS
+            for name, (slots, readers, peek) in view_queue_shapes(size).items():
+                for width in point_widths:
+                    variables = {"NUM_SLOTS": slots, "READERS": readers,
+                                 "PEEK": peek, "VIEW": 1, "SIZE": size,
+                                 "SHAPE": name, "BITWIDTH": width}
+                    missing = command_variables(entry["generator"]) - set(variables)
+                    assert not missing, \
+                        f"{VIEW_QUEUE_UNIT}: nothing fills {sorted(missing)}"
+                    result.append((entry, variables, width))
+    return result
+
+
+def state_store_shapes(size, width):
+    """The state stores of `size` that are characterized: name -> the
+    generator's parameters.
+
+    A store is sized by the largest of its write ports, its fields and its
+    read ports (getUnitSize), and the three cost in different places, so each
+    shape puts the size in one of them and the maximum is kept over the
+    shapes:
+
+      writers  one field of `width` bits and `size` write ports, all writing
+               it: the deepest OR a field's next value is, which is what a
+               wide variable written by many actions costs (picorv32's
+               `reg_op1` is written by eleven actions).
+      fields   `size` fields of `width` bits, one write port each, answered
+               by one read port: the widest answer, and the shallowest OR.
+               The SNN designs build a store of 132 fields.
+      reads    `size` read ports over a few fields, each answering all of
+               them: the registers drive one answer a port, so this is the
+               fan-out the answers cost. Exported designs build three.
+      fsm      a field and an FSM field, `size` ports moving both through a
+               `next` and a `go`: a round's schedule state beside a variable,
+               which is the form every exported store's FSM port has.
+      three    `size` ports carrying all three channels at once, a `set`, a
+               `next` and a `go`. A port takes its channels together, so the
+               AND over them is on every write path: at size two this
+               measures a valid-to-ready of 29 ps where a one-channel port
+               measures 10. No exported design builds one yet, and the op's
+               description presents it as the ordinary round form.
+      array    a register array of `size` elements of `width` bits, written
+               by index: the index compared at every element and an enable a
+               piece.
+
+    Every write port carries a `go` (`write_go`), as every port of every
+    exported store does: the port's channels are taken together, so a shape
+    without one measures a shorter AND than any real store has.
+
+    A field with no writer is folded away by synthesis, so each shape writes
+    every field it answers -- an earlier `reads` wrote only the first, which
+    left the others constant and made the shape measure the same delays at
+    every size."""
+    import math
+    shapes = {}
+    shapes["writers"] = dict(
+        field_widths=[width], field_inits=[0], fsm_field=-1, field_array=[],
+        field_elem=[], read_fields=[[0]], set_widths=[width] * size,
+        write_set=list(range(size)), write_next=[-1] * size,
+        write_go=list(range(size)),
+        write_items=[[0, width, 0, 0] for _ in range(size)],
+        write_floats=[[] for _ in range(size)])
+    shapes["fields"] = dict(
+        field_widths=[width] * size, field_inits=[0] * size, fsm_field=-1,
+        field_array=[], field_elem=[], read_fields=[list(range(size))],
+        set_widths=[width] * size, write_set=list(range(size)),
+        write_next=[-1] * size, write_go=list(range(size)),
+        write_items=[[0, width, 0, k] for k in range(size)],
+        write_floats=[[] for _ in range(size)])
+    answered = min(4, size)
+    shapes["reads"] = dict(
+        field_widths=[width] * answered, field_inits=[0] * answered,
+        fsm_field=-1, field_array=[], field_elem=[],
+        read_fields=[list(range(answered)) for _ in range(size)],
+        # one port writing every field it answers, so none is folded away
+        set_widths=[width * answered], write_set=[0], write_next=[-1],
+        write_go=[0],
+        write_items=[[q for k in range(answered)
+                      for q in (k * width, width, 0, k)]],
+        write_floats=[[]])
+    fsm_width = max(1, math.ceil(math.log2(size + 1)))
+    shapes["fsm"] = dict(
+        field_widths=[width, fsm_width], field_inits=[0, 0], fsm_field=1,
+        field_array=[-1, -1], field_elem=[0, 0], read_fields=[[0, 1]],
+        set_widths=[], write_set=[-1] * size,
+        write_next=list(range(size)), write_go=list(range(size)),
+        write_items=[[] for _ in range(size)],
+        write_floats=[[] for _ in range(size)])
+    # All three channels on every port. Only up to THREE_CHANNEL_MAX: the
+    # shape is the one a port's own AND grows with, and that AND is three
+    # inputs whatever the port count, while the OR over the writers that
+    # follows it is what `writers` and `fsm` measure at every size. Above
+    # that the point is also the dearest in the sweep -- 128 ports of a
+    # `set`, a `next` and a `go` at 64 bits is 384 channels, and OpenSTA
+    # reports a path between groups of them for an hour, where every other
+    # size-128 point together takes twenty-four minutes.
+    if size <= THREE_CHANNEL_MAX:
+        shapes["three"] = dict(
+            field_widths=[width, fsm_width], field_inits=[0, 0], fsm_field=1,
+            field_array=[-1, -1], field_elem=[0, 0], read_fields=[[0, 1]],
+            set_widths=[width] * size, write_set=list(range(size)),
+            write_next=list(range(size)), write_go=list(range(size)),
+            write_items=[[0, width, 0, 0] for _ in range(size)],
+            write_floats=[[] for _ in range(size)])
+    index_width = max(1, math.ceil(math.log2(size)))
+    shapes["array"] = dict(
+        field_widths=[width] * size, field_inits=[0] * size, fsm_field=-1,
+        field_array=[0] * size, field_elem=list(range(size)),
+        read_fields=[list(range(size))],
+        set_widths=[1 + index_width + width], write_set=[0],
+        write_next=[-1], write_go=[0],
+        write_items=[[0, 1, 1, 0,
+                      1, index_width, 2, 0,
+                      1 + index_width, width, 3, 0]],
+        write_floats=[[]])
+    return shapes
+
+
+def state_store_points(entries, widths, sizes):
+    """Every state store the sweep characterizes: (entry, variables, width)
+    per shape, size and width. `SIZE` is the largest of the write ports, the
+    fields and the read ports, which keys the entry."""
+    result = []
+    for entry in entries:
+        for size in sizes:
+            point_widths = widths if size == sizes[0] else SIZED_WIDTHS
+            for width in point_widths:
+                for name, params in state_store_shapes(size, width).items():
+                    variables = {key.upper(): value
+                                 for key, value in params.items()}
+                    variables.update({"SIZE": size, "SHAPE": name,
+                                      "BITWIDTH": width})
+                    missing = command_variables(entry["generator"]) - set(variables)
+                    assert not missing, \
+                        f"{STATE_STORE_UNIT}: nothing fills {sorted(missing)}"
+                    result.append((entry, variables, width))
+    return result
+
+
+# A view queue with no slot is another circuit, and the model gives it an
+# entry of its own; a slotted one is the base entry's.
+NO_SLOT_SUFFIX = "no_slot"
+
+
+def structure_sizes(unit_name):
+    """The sizes a structured unit is characterized at, or None for a unit
+    that is not one."""
+    if unit_name == RACE_UNIT:
+        return RACE_SIZES
+    if unit_name == VIEW_QUEUE_UNIT:
+        return VIEW_QUEUE_SIZES
+    if unit_name == STATE_STORE_UNIT:
+        return STATE_STORE_SIZES
+    return None
+
+
+def structure_base(unit_name, variables):
+    """The model key a structured unit's point is an entry of, before its
+    size: a view queue with no slot is the no-slot entry's."""
+    if (unit_name == VIEW_QUEUE_UNIT
+            and not int(variables.get("NUM_SLOTS", 1))):
+        return f"{unit_name}.{NO_SLOT_SUFFIX}"
+    return unit_name
+
+
 def size_key(unit_name, size):
     """The model key of a unit's entry at one size."""
     return f"{unit_name}.size.{size}"
@@ -351,6 +653,11 @@ def bakes_types(entry):
     """
     if "generic" in entry or "bitwidths" in entry or not entry.get("generator"):
         return False
+    # A structured unit's generator names none of the type variables: its
+    # widths are inside its structure (a state store's FIELD_WIDTHS), or it
+    # takes its width under another name.
+    if entry.get("name") in STRUCTURE_UNITS:
+        return True
     # A unit with no data takes its size alone (`kill_or`): its generator
     # writes it at that size all the same.
     return bool(command_variables(entry["generator"]) & (TYPE_VARIABLES | {"SIZE"}))
@@ -406,6 +713,12 @@ def points(entries, widths, latency_table=None, sizes=None):
     unit_name = entries[0]["name"]
     if unit_name == RACE_UNIT:
         return race_points(entries, widths, sizes or RACE_SIZES[:1])
+    if unit_name == VIEW_QUEUE_UNIT:
+        return view_queue_points(entries, widths,
+                                 sizes or VIEW_QUEUE_SIZES[:1])
+    if unit_name == STATE_STORE_UNIT:
+        return state_store_points(entries, widths,
+                                  sizes or STATE_STORE_SIZES[:1])
     declared = []
     for entry in entries:
         for param in entry.get("parameters", []):

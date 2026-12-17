@@ -80,6 +80,31 @@ The scripts uses several key functions and data structures to orchestrate charac
     and its `TIMING` states what that entity registers -- and asking the
     wrapper for a generic the entity does not have is an error.
 
+    Some units have no range here at all, because no product of ranges
+    describes them: a race's candidates, a view queue's readers and slots, a
+    state store's fields and write ports are a *structure*. Each such unit
+    has a function of its own in `generated_units.py`
+    (`race_points`, `view_queue_points`, `state_store_points`) that writes
+    the shapes it is characterized at, and `generated_units.STRUCTURE_UNITS`
+    lists them so that `bakes_types` accepts a generator whose command names
+    no width variable. Their entries are sized (`<name>.size.<N>`) and the
+    maximum is kept over the shapes of a size, so that the model never says
+    a path is shorter than some instance makes it.
+
+    That last sentence is a claim about the SHAPE SET, not something the
+    reduction guarantees, and it is the easy thing to get wrong: a set that
+    puts the size in one dimension at a time does not bound an instance with
+    two of them near the size, and dimensions that share logic are not
+    separable at all (a view queue's depth and its readers' rates both drive
+    `(head + t) mod n`, and neither is monotone in the other). Check a shape
+    set by drawing instances at random from the generator's own parameters
+    and comparing each with the entry `getModel` picks for it, not only
+    against the shapes a design happens to build today: a set that passed
+    every exported shape still missed a random one by 10 ps. Where a form
+    cannot be bounded that way, `getModel` should return no entry for it
+    rather than a number that is too small -- as it does for a queue whose
+    reader takes a rate above one.
+
 ### The name of a unit and the name of its entity
 
 Three things in the RTL config make the two differ, and the script has to

@@ -135,13 +135,15 @@ def characterize_generated(unit_name, entries, dirs, dynamatic_dir,
     module_name = unit_name.replace(".", "_")
     sized = any(param["name"] == "SIZE"
                 for entry in entries for param in entry.get("parameters", []))
-    # a race is sized by its inputs, at the nests of generated_units.race_shapes
-    raced = unit_name == generated_units.RACE_UNIT
-    base = generated_units.base_size(entries)
+    # A structured unit is sized by a dimension of its structure, at the
+    # shapes of generated_units: a race by its inputs, a view queue by its
+    # readers, a state store by the larger of its writers and its fields.
+    structured = generated_units.structure_sizes(unit_name)
+    base = structured[0] if structured else generated_units.base_size(entries)
     keyed, scripts = {}, []
     for i, (entry, variables, width) in enumerate(generated_units.points(
             entries, unit_widths(unit_name), latency_table,
-            generated_units.RACE_SIZES if raced
+            structured if structured
             else generated_units.sizes_of(entries) if sized else None)):
         point_dir = f"{dirs['hdl']}/{i}"
         os.makedirs(point_dir, exist_ok=True)
@@ -155,11 +157,13 @@ def characterize_generated(unit_name, entries, dirs, dynamatic_dir,
             baked_params=dict(variables, DATA_TYPE=width), id_offset=i,
             defer=True)
         keys = [unit_name]
-        if sized or raced:
+        if sized or structured:
             size = int(variables["SIZE"])
-            keys = [generated_units.size_key(unit_name, size)]
+            # a view queue with no slot is an entry of its own
+            key_base = generated_units.structure_base(unit_name, variables)
+            keys = [generated_units.size_key(key_base, size)]
             if size == base:
-                keys.append(unit_name)
+                keys.append(key_base)
         variant = generated_units.variant_key(unit_name, variables)
         if variant:
             keys = [variant]

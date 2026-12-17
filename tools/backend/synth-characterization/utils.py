@@ -67,9 +67,7 @@ skipping_units_generated = [
     "handshake.speculator",
     "handshake.split",
     "handshake.concat",
-    "handshake.state_store",
     "handshake.unbundle",
-    "handshake.view_queue",
     "handshake.watched_merge",
 ]
 
@@ -360,6 +358,16 @@ class VhdlInterfaceInfo:
                 categorized_ports[port] = "data"
             elif port.startswith("tokens") or port.startswith("flags"):
                 # `handshake.race`'s inputs: a flag is a one-bit payload
+                categorized_ports[port] = "data"
+            elif re.fullmatch(r"(cview|val\d*|set\d*|next\d*)", port):
+                # The payloads of an elastic round's state and its view
+                # queues: a queue's answer to an ask (`cview`), a state
+                # store's answer to one (`val<i>`), and a write port's value
+                # and its next FSM state (`set<j>`, `next<k>`). Their
+                # handshakes (`cask`, `ask<i>`, `go<p>`, `ack<p>`,
+                # `take<i>`, `took<i>`) are `_valid`/`_ready` and are
+                # classified above. Anchored, not a substring: `reset`
+                # holds `set`, and a control signal is not data.
                 categorized_ports[port] = "data"
             elif "lhs" in port or "rhs" in port or "trueValue" in port or "falseValue" in port or "ins" in port or "data" in port or "addrIn" in port:
                 categorized_ports[port] = "data"
