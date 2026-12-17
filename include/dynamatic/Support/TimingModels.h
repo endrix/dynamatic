@@ -506,6 +506,16 @@ public:
   const SpecTimingModel *getSpecModel(Operation *op) const;
 
 private:
+  /// The entry of `baseName` at the size at or above `size`, the smallest
+  /// there is one for: a unit whose delays grow with a size is characterized
+  /// at several, each an entry `<baseName>.size.<N>`. Past the largest size
+  /// characterized, the largest entry, with a remark (once per key). Null
+  /// when `size` is zero -- the unit is not sized -- or the model carries no
+  /// sized entry for the name, so that the caller falls back to the plain
+  /// entry.
+  const TimingModel *getSizedModel(StringRef baseName, unsigned size,
+                                   Operation *op) const;
+
   /// Maps from an operation's timing key to their timing model.
   /// Timing keys are generated based on operation name and implementation
   llvm::StringMap<TimingModel> models;

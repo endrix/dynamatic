@@ -80,6 +80,17 @@ The scripts uses several key functions and data structures to orchestrate charac
     and its `TIMING` states what that entity registers -- and asking the
     wrapper for a generic the entity does not have is an error.
 
+    Some units have no range here at all, because no product of ranges
+    describes them: a race's candidates, a view queue's readers and slots, a
+    state store's fields and write ports are a *structure*. Each such unit
+    has a function of its own in `generated_units.py`
+    (`race_points`, `view_queue_points`, `state_store_points`) that writes
+    the shapes it is characterized at, and `generated_units.STRUCTURE_UNITS`
+    lists them so that `bakes_types` accepts a generator whose command names
+    no width variable. Their entries are sized (`<name>.size.<N>`) and the
+    maximum is kept over the shapes of a size, so that the model never says
+    a path is shorter than some instance makes it.
+
 ### The name of a unit and the name of its entity
 
 Three things in the RTL config make the two differ, and the script has to

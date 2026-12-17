@@ -197,7 +197,64 @@ static unsigned getUnitSize(Operation *op) {
       .Case<handshake::StandInOp>([](handshake::StandInOp standIn) {
         return static_cast<unsigned>(standIn.getKills().size());
       })
+      // A view queue by the larger of its readers and its slots. Both grow
+      // its delays and in different places: the readers an OR over their
+      // takes and a priority among them, as a merge's inputs do; the slots
+      // the answer's multiplexer and the head's arithmetic, which is dearest
+      // just above a power of two (9 slots cost more than 16). A size's
+      // shapes put the size in one of the two and cover every depth up to it
+      // (generated_units.view_queue_shapes), so the larger is a bound from
+      // above, as a race's inputs and candidates are. A slotless queue is
+      // sized by its readers, which is what the larger comes to.
+      .Case<handshake::ViewQueueOp>([](handshake::ViewQueueOp view) {
+        return std::max<unsigned>(view.getTakes().size(), view.getNumSlots());
+      })
+      // A state store by the largest of its write ports, its fields and its
+      // read ports: a field's next value is the OR of each writer's slice, a
+      // read port's answer puts the fields side by side, and the registers
+      // drive one answer per read port. A size's shapes put the size in one
+      // of the three, so the largest is a bound from above, as a race's
+      // inputs and candidates are.
+      .Case<handshake::StateStoreOp>([](handshake::StateStoreOp store) {
+        return std::max({static_cast<unsigned>(store.getWriteSet().size()),
+                         static_cast<unsigned>(store.getFieldWidths().size()),
+                         static_cast<unsigned>(store.getAsks().size())});
+      })
       .Default([](Operation *) { return 0u; });
+}
+
+const TimingModel *TimingDatabase::getSizedModel(StringRef baseName,
+                                                 unsigned size,
+                                                 Operation *op) const {
+  if (!size)
+    return nullptr;
+  std::string prefix = (baseName + ".size.").str();
+  std::optional<uint64_t> nearest, largest;
+  for (const auto &entry : models) {
+    StringRef key = entry.getKey();
+    if (!key.starts_with(prefix))
+      continue;
+    uint64_t candidate;
+    if (key.drop_front(prefix.size()).getAsInteger(10, candidate))
+      continue;
+    if (candidate >= size && (!nearest || candidate < *nearest))
+      nearest = candidate;
+    if (!largest || candidate > *largest)
+      largest = candidate;
+  }
+  if (nearest)
+    return getModel(StringRef(prefix + std::to_string(*nearest)));
+  if (largest) {
+    std::string wanted = prefix + std::to_string(size);
+    std::string largestKey = prefix + std::to_string(*largest);
+    if (reportedMissingImpls.insert(wanted).second)
+      op->emitRemark() << "TimingDatabase::getModel: no timing model for \""
+                       << wanted << "\"; the entry for \"" << largestKey
+                       << "\", the largest size characterised, is used "
+                          "instead";
+    return getModel(StringRef(largestKey));
+  }
+  return nullptr;
 }
 
 const TimingModel *TimingDatabase::getModel(Operation *op) const {
@@ -233,8 +290,14 @@ const TimingModel *TimingDatabase::getModel(Operation *op) const {
   // entry otherwise.
   if (auto view = dyn_cast<handshake::ViewQueueOp>(op);
       view && view.getNumSlots() == 0) {
-    if (const TimingModel *model =
-            getModel(StringRef((baseName + ".no_slot").str())))
+    // Its readers grow its delays as a slotted queue's do, so the no-slot
+    // entry is characterized at sizes too; the size search runs on its name
+    // before the plain entry, since a slotted queue's numbers would be the
+    // wrong circuit's.
+    std::string noSlot = (baseName + ".no_slot").str();
+    if (const TimingModel *model = getSizedModel(noSlot, getUnitSize(op), op))
+      return model;
+    if (const TimingModel *model = getModel(StringRef(noSlot)))
       return model;
   }
 
@@ -268,34 +331,8 @@ const TimingModel *TimingDatabase::getModel(Operation *op) const {
   // by the smallest size at or above its own, a bound from above, as a width
   // is; past the largest, by the largest, with a remark. A model with no
   // sized entries for the unit times it by its base entry.
-  if (unsigned size = getUnitSize(op)) {
-    std::string prefix = (baseName + ".size.").str();
-    std::optional<uint64_t> nearest, largest;
-    for (const auto &entry : models) {
-      StringRef key = entry.getKey();
-      if (!key.starts_with(prefix))
-        continue;
-      uint64_t candidate;
-      if (key.drop_front(prefix.size()).getAsInteger(10, candidate))
-        continue;
-      if (candidate >= size && (!nearest || candidate < *nearest))
-        nearest = candidate;
-      if (!largest || candidate > *largest)
-        largest = candidate;
-    }
-    if (nearest)
-      return getModel(StringRef(prefix + std::to_string(*nearest)));
-    if (largest) {
-      std::string wanted = prefix + std::to_string(size);
-      std::string largestKey = prefix + std::to_string(*largest);
-      if (reportedMissingImpls.insert(wanted).second)
-        op->emitRemark() << "TimingDatabase::getModel: no timing model for \""
-                         << wanted << "\"; the entry for \"" << largestKey
-                         << "\", the largest size characterised, is used "
-                            "instead";
-      return getModel(StringRef(largestKey));
-    }
-  }
+  if (const TimingModel *model = getSizedModel(baseName, getUnitSize(op), op))
+    return model;
 
   // if the operation is a floating point operation with multiple
   // possible implementations

@@ -146,8 +146,10 @@ exported design then instantiates once per kind and not once per width. Such a u
 is characterized once, from its generator, which also covers the units that
 carry an extra signal and are still generated. (The init has no model
 entry yet and is not characterized at all; nor are the join, the blocker, the
-queue, the view queue, the state store, the watched merge, the bundle and the
-unbundle, which the characterization skips. Of the
+queue, the watched merge, the bundle and the
+unbundle, which the characterization skips. The view queue and the state
+store are characterized, at structures rather than at a width alone: see
+"The elastic round's state and its view queues" below. Of the
 sequential dividers only `divui` has a model entry,
 `handshake.divui.sequential`; a sequential `divsi`, `remui` or `remsi` is
 timed by its pipelined entry.)
@@ -1132,10 +1134,11 @@ queried under the names `condition`/`valid`/`ready` and were matched under
 Vivado run of this script too, so `components.json`'s `CV`, `CR` and `VC` are
 worth re-measuring.
 
-`handshake.view_queue`, the queue an elastic round takes from, is on
-`skipping_units_generated` beside `queue`: its parameters (`READERS`,
-`PEEK`, ...) have no range in `parameters_ranges`, and the PDK
-models have no row for it. The FPGA model's row is composed, not measured
+`handshake.view_queue`, the queue an elastic round takes from, is measured
+on the PDK models and composed on the FPGA one. The PDK rows are the subject
+of "The elastic round's state and its view queues" below; what follows is the
+FPGA row, which no Vivado run has measured (the unit is in the generator
+config alone, which Vivado does not read). The FPGA model's row is composed, not measured
 (there was no Vivado run for it): latency 0, so the placer keeps every
 operand-result pair a combinational path, as for a unit with no row; the
 mux's 1.117 ns, a LUT level with its routing, on the valid and ready paths
@@ -1148,18 +1151,21 @@ holds the placer to the row.
 A view queue with no slot (`numSlots = 0`, the view of a channel fed from
 outside) is another circuit and has its own row,
 `handshake.view_queue.no_slot`, which `TimingDatabase::getModel` takes for
-it where the model has one (the base row otherwise). It is composed the same
-way and not measured either: latency 0; the mux's 1.117 ns on valid, ready,
+it where the model has one (the base row otherwise). The FPGA row is composed
+the same way and not measured: latency 0; the mux's 1.117 ns on valid, ready,
 VR and VD, as above; and 1.117 ns of data delay too, since here the data do
 pass from an input to an output: a take's token is `ins` itself (a wire),
 and the answer is `ins` and its valid through the multiplexer that holds an
 answer not taken. One LUT level holds for the readers of the views the
 round builds today (a grant reads the requests of the readers before it);
-it is not a bound for many readers.
+it is not a bound for many readers. The PDK rows put a number on that: on
+ASAP7 SLVT a slotless queue's valid path is 38 ps at one reader and 201 ps
+at thirty-two, and its VR 18 ps against 216, so a row of one level
+understates a wide view five to twelve times over.
 
-`handshake.state_store`, an actor's state for an elastic round, is on
-`skipping_units_generated` too (its parameters, the fields and the ports,
-have no range), and its FPGA row is composed in the same way, not measured:
+`handshake.state_store`, an actor's state for an elastic round, is measured
+on the PDK models in the same way (below), and its FPGA row is composed, not
+measured:
 latency 0; 1.117 ns on the valid path and on VR (a write port's channels
 reach each other's ready and the acknowledgment's valid through one LUT);
 no ready delay (a read's ask is ready when its answer is, a wire, and an
@@ -1167,6 +1173,82 @@ acknowledgment's ready reaches only a register); and no data delay and no
 VD, since the answers' data are the registers and a write's data reach
 nothing but them. `test/Transforms/BufferPlacement/state-store-timing.mlir`
 holds the placer to both rows.
+
+### The elastic round's state and its view queues
+
+`handshake.view_queue` and `handshake.state_store` are measured on the PDK
+models. Neither has one width to sweep: a queue's delays grow with its
+readers (`ins_ready` is an OR over their takes and the grant a priority over
+them) and with its slots (the answer's multiplexer reads one of them), and a
+store's grow with the writers of a field (its next value is the OR of each
+writer's slice, gated by its take) and with its fields (a read port's answer
+puts them side by side). So both are characterized the way `handshake.race`
+is: at structures, each an entry `<name>.size.<N>` of its own, with the
+maximum kept over the shapes of a size.
+
+- A **view queue** is sized by its readers (`ViewQueueOp::getTakes`), and
+  each size is written at every depth -- no slot, one, two, eight and
+  eighteen -- and with and without a peek, so the depth that costs most is
+  the one the maximum keeps. A queue with no slot is another circuit and
+  has its own rows, `handshake.view_queue.no_slot.size.<N>`, which
+  `getModel` searches before the slotless base row.
+- A **state store** is sized by the larger of its write ports and its
+  fields (`getUnitSize`), and each size is written at four shapes: `one`, a
+  size's writers over one field (the deepest OR); `fields`, a size's fields
+  with one writer each (the widest answer); `fsm`, a field and an FSM field
+  that every port moves; and `array`, a register array of a size's elements
+  written by index. Each puts the size in one dimension, so an op whose
+  larger dimension is N is bounded by the shapes of size N.
+
+**Where the time is.** On ASAP7 SLVT at 32 bits, over the sizes each unit is
+characterized at (1 to 32 readers or slots for a queue, 1 to 128 write ports,
+fields or read ports for a store):
+
+| class | view queue | no slot | state store |
+|---|---|---|---|
+| valid, combinational | 36 - 171 ps | 38 - 201 ps | 43 - 88 ps |
+| ready, combinational | 19 - 105 ps | 19 - 133 ps | 0 |
+| VR | 35 - 167 ps | 18 - 216 ps | 10 - 12 ps |
+| data, out of the registers | 44 - 334 ps | 116 - 122 ps | 38 - 39 ps |
+| valid, out of the registers | 79 - 174 ps | 68 - 125 ps | 101 - 121 ps |
+| ready, out of the registers | 100 - 168 ps | 97 - 189 ps | 108 ps |
+| data, into the registers | 46 - 110 ps | 40 ps | 87 - 210 ps |
+| valid, into the registers | 150 - 260 ps | 126 - 225 ps | 125 - 231 ps |
+
+The register arcs are the large ones, and they are what a consumer that
+composes these units out of other units' delays gets wrong: a slotted queue's
+data leaves its registers up to 334 ps before it reaches `outs`, where the
+simplest register the model knows, a `ONE_SLOT_BREAK_DV` buffer, launches its
+data in 35 ps. The answer's multiplexer, the hold and the grant are all in
+that arc, and none of them is a buffer.
+
+**A zero is a wire, not an absent path.** A slotless queue that is not peeked
+passes `outs<i> <= ins` straight through, so its combinational data class is
+measured at 0.000 ns from a report that does name the path (`ins (in)` to
+`outs0 (out)`). A consumer must not read that zero as "no combinational path
+here": the path exists and a slot on it still changes what the circuit does.
+(The rows above are the maximum over the shapes of a size, and every size is
+written with a peek as well as without, so the slotless rows carry the peek's
+data delay rather than that zero.)
+
+**Checked against the designs.** Each of the ten distinct view queues and
+eleven distinct state stores the SNN designs export was synthesized at its own
+shape and compared with the entry `getModel` picks for it. Every class of
+every shape is at or below its entry except where the shape's width falls
+between two characterized widths -- 12, 15, 21 and 24 bits, which look up 16
+or 32 -- and there the measured value is at most 4.6 ps above the entry's
+(a queue's valid into the registers, and a store's valid out of them). That
+is ABC's mapping not being monotone in width, which the model's width
+quantization carries for every unit, not these two alone.
+
+**What is not characterized.** Every reader of every shape takes one token a
+firing and takes it whole, which is every reader an exported design has
+today; a serial reader, or a rate above one, is timed by these rows (its take
+logic is the same OR and priority, and its wider `outs` is what the width
+axis carries). The FPGA model's rows stay composed: these units are in the
+generator config alone, which the Vivado flow does not read, so
+`test/Transforms/BufferPlacement/{view-queue,state-store}-timing.mlir` still
+pin the composed rows.
 
 `handshake.watched_merge`, the port several exclusive writers push to with
 each writer's watch of its push, is on `skipping_units_generated` too, and
