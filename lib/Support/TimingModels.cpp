@@ -287,11 +287,11 @@ const TimingModel *TimingDatabase::getModel(Operation *op) const {
   // whole rate (the front's rule N2), which no characterized shape of either
   // queue form is: it carries an `owe` counter and the `can`/`dlv`/`last`
   // logic around it, and that counter drives the same `(head + t) mod n`
-  // arithmetic the depth does. The two do not compose -- at 8 bits a rate-2
-  // reader over three slots measures 233 ps into the registers on ready,
-  // where a rate-3 reader over the same three slots measures 200 and the
-  // size-4 row carries that 200 -- so the rows do not bound it and this
-  // returns no entry rather than a number that is too small. A consumer then
+  // arithmetic the depth does. The rows are measured with every reader of
+  // rate one (generated_units.view_queue_shapes) and do not bound it -- at 8
+  // bits a rate-2 reader over three slots measures 233 ps into the registers
+  // on ready, where the size-4 row holds 136 -- so this returns no entry
+  // rather than a number that is too small. A consumer then
   // sees `modelled` false and keeps whatever margin it holds for a unit the
   // model does not measure, which is where every such queue stood before
   // these rows existed. (Sizing one by its slots times its rate would have

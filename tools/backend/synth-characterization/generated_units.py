@@ -303,26 +303,24 @@ def view_queue_shapes(size):
     registers. A peek above one is not characterized: no exported design
     asks for one, and a round peeks as many tokens as a guard reads.
 
-    A reader of a rate above one takes its tokens serially and waits for the
-    whole rate, which is what the front emits for an action that reads
-    several tokens of a port (EsaToHandshake, rule N2). It is a circuit of
-    its own: an `owe` counter per such reader and the `can`/`dlv`/`last`
-    logic around it, which no reader of rate one has, and with a peeked view
-    it is the dearest shape of the unit. A rate above one that is NOT serial
-    cannot come from the front, and is not characterized; neither is a rate
-    above the size.
+    Every reader is of rate one. A reader of a rate above one takes its
+    tokens serially and waits for the whole rate (EsaToHandshake, rule N2),
+    and it is a circuit of its own: an `owe` counter per such reader and the
+    `can`/`dlv`/`last` logic around it, which no reader of rate one has. The
+    model gives a queue with such a reader no entry at all
+    (TimingDatabase::getModel), so a serial shape in this set would time
+    nothing and only raise the rows of the queues that do get one: with a
+    serial reader of each depth's rate in the set, the size-16 row held 409
+    ps from valid into the registers, which was the nine-slot serial shape,
+    where sixteen slots under two readers of rate one measure 155.
 
-    The depth and the reader do not cost in separate places, so every depth
-    is written against each kind of reader rather than one dimension at a
+    The depth and the readers do not cost in separate places, so every depth
+    is written against both reader counts rather than one dimension at a
     time: `mem((head + t) mod n)` is bit masking when `n` is a power of two
-    and an add with a conditional subtract otherwise, and a reader that owes
-    tokens drives that arithmetic from its own counter. A reader cannot take
-    more tokens than the queue holds, so each depth carries a serial reader
-    of its own depth's rate. A serial reader over three slots measures 233 ps
-    into the registers on ready where the same reader over four measures 134, and four readers over two slots measure
-    136 where four over four measure 134 -- so a shape that puts the size in
-    one dimension and leaves the other round is not a bound for the pair. An
-    earlier set that did missed it by 99 ps."""
+    and an add with a conditional subtract otherwise. Four readers over two
+    slots measure 136 ps into the registers on ready where four over four
+    measure 134 -- so a shape that puts the size in one dimension and leaves
+    the other round is not a bound for the pair."""
     shapes = {}
     few = ",".join(["1"] * min(2, size))
     many = ",".join(["1"] * size)
@@ -339,14 +337,6 @@ def view_queue_shapes(size):
             if size > 1:
                 # the size in the readers as well as in the depth
                 shapes[f"slots{depth}readers{suffix}"] = (depth, many, peek)
-                # one reader taking a whole rate serially, beside one of
-                # rate one. The rate is the depth: a reader cannot take more
-                # tokens than the queue holds (the generator refuses it), so
-                # the depth is both the deepest answer and the widest `owe`
-                # counter the shape can carry.
-                if depth > 1:
-                    shapes[f"slots{depth}serial{suffix}"] = (
-                        depth, f"{depth}sw,1", peek)
     return shapes
 
 
