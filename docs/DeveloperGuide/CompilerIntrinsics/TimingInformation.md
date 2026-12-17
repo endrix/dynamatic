@@ -1186,19 +1186,27 @@ puts them side by side). So both are characterized the way `handshake.race`
 is: at structures, each an entry `<name>.size.<N>` of its own, with the
 maximum kept over the shapes of a size.
 
-- A **view queue** is sized by its readers (`ViewQueueOp::getTakes`), and
-  each size is written at every depth -- no slot, one, two, eight and
-  eighteen -- and with and without a peek, so the depth that costs most is
-  the one the maximum keeps. A queue with no slot is another circuit and
+- A **view queue** is sized by the larger of its readers and its slots
+  (`getUnitSize`), since both grow its delays. Each size is written with the
+  size in the readers, with it in the slots at every depth the size reaches
+  (1, every `2**j + 1` up to it, and the size itself -- the depth cost is
+  not monotone, so a set of round depths is not a bound), with both at the
+  size at once, and with a serial reader of a rate up to the size; each of
+  those with a peek and without. A queue with no slot is another circuit and
   has its own rows, `handshake.view_queue.no_slot.size.<N>`, which
   `getModel` searches before the slotless base row.
-- A **state store** is sized by the larger of its write ports and its
-  fields (`getUnitSize`), and each size is written at four shapes: `one`, a
-  size's writers over one field (the deepest OR); `fields`, a size's fields
-  with one writer each (the widest answer); `fsm`, a field and an FSM field
-  that every port moves; and `array`, a register array of a size's elements
-  written by index. Each puts the size in one dimension, so an op whose
-  larger dimension is N is bounded by the shapes of size N.
+- A **state store** is sized by the largest of its write ports, its fields
+  and its read ports (`getUnitSize`), and each size is written at six
+  shapes: `writers`, a size's write ports over one field (the deepest OR);
+  `fields`, a size's fields with one writer each (the widest answer);
+  `reads`, a size's read ports over the fields one port writes (the fan-out
+  of the answers); `fsm`, a field and an FSM field a size's ports move
+  through a `next` and a `go`; `three`, a size's ports carrying a `set`, a
+  `next` and a `go` at once; and `array`, a register array of a size's
+  elements written by index. Every port of every shape carries a `go`, as
+  every port of every exported store does, and every field a shape answers
+  has a writer, or synthesis folds it away and the shape measures the same
+  delays at every size.
 
 **Where the time is.** On ASAP7 SLVT at 32 bits, over the sizes each unit is
 characterized at (1 to 32 readers or slots for a queue, 1 to 128 write ports,
@@ -1206,18 +1214,19 @@ fields or read ports for a store):
 
 | class | view queue | no slot | state store |
 |---|---|---|---|
-| valid, combinational | 36 - 171 ps | 38 - 201 ps | 43 - 88 ps |
-| ready, combinational | 19 - 105 ps | 19 - 133 ps | 0 |
-| VR | 35 - 167 ps | 18 - 216 ps | 10 - 12 ps |
-| data, out of the registers | 44 - 334 ps | 116 - 122 ps | 38 - 39 ps |
-| valid, out of the registers | 79 - 174 ps | 68 - 125 ps | 101 - 121 ps |
-| ready, out of the registers | 100 - 168 ps | 97 - 189 ps | 108 ps |
-| data, into the registers | 46 - 110 ps | 40 ps | 87 - 210 ps |
-| valid, into the registers | 150 - 260 ps | 126 - 225 ps | 125 - 231 ps |
+| valid, combinational | 36 - 176 ps | 38 - 201 ps | 42 - 98 ps |
+| ready, combinational | 19 - 117 ps | 19 - 133 ps | 0 |
+| VR | 35 - 171 ps | 18 - 216 ps | 19 - 29 ps |
+| data, out of the registers | 44 - 357 ps | 116 - 122 ps | 38 - 39 ps |
+| valid, out of the registers | 79 - 206 ps | 68 - 125 ps | 77 - 125 ps |
+| ready, out of the registers | 100 - 208 ps | 97 - 189 ps | 65 - 75 ps |
+| data, into the registers | 46 - 110 ps | 40 ps | 87 - 201 ps |
+| valid, into the registers | 150 - 416 ps | 126 - 225 ps | 97 - 250 ps |
+| ready, into the registers | 105 - 409 ps | 92 - 110 ps | 27 ps |
 
 The register arcs are the large ones, and they are what a consumer that
 composes these units out of other units' delays gets wrong: a slotted queue's
-data leaves its registers up to 334 ps before it reaches `outs`, where the
+data leaves its registers up to 357 ps before it reaches `outs`, where the
 simplest register the model knows, a `ONE_SLOT_BREAK_DV` buffer, launches its
 data in 35 ps. The answer's multiplexer, the hold and the grant are all in
 that arc, and none of them is a buffer.
@@ -1231,24 +1240,36 @@ here": the path exists and a slot on it still changes what the circuit does.
 written with a peek as well as without, so the slotless rows carry the peek's
 data delay rather than that zero.)
 
-**Checked against the designs.** Each of the ten distinct view queues and
-eleven distinct state stores the SNN designs export was synthesized at its own
-shape and compared with the entry `getModel` picks for it. Every class of
-every shape is at or below its entry except where the shape's width falls
-between two characterized widths -- 12, 15, 21 and 24 bits, which look up 16
-or 32 -- and there the measured value is at most 4.6 ps above the entry's
-(a queue's valid into the registers, and a store's valid out of them). That
-is ABC's mapping not being monotone in width, which the model's width
-quantization carries for every unit, not these two alone.
+**Checked against the designs, and against shapes drawn at random.** Each of
+the ten view queues and eleven state stores the SNN designs export with
+distinct parameters -- five distinct store shapes, counting a store as its
+field, port and read-port counts -- was synthesized at its own shape and
+compared with the entry `getModel` picks for it. So were eighteen queues and
+twelve stores drawn at random from the generators' parameters, which is the
+check a hand-picked set cannot give: an earlier shape set that put the size
+in one dimension at a time passed every real shape and still missed a queue
+of four readers over two slots by 10 ps.
 
-**What is not characterized.** Every reader of every shape takes one token a
-firing and takes it whole, which is every reader an exported design has
-today; a serial reader, or a rate above one, is timed by these rows (its take
-logic is the same OR and priority, and its wider `outs` is what the width
-axis carries). The FPGA model's rows stay composed: these units are in the
+Every class of every one of those shapes is at or below its entry exactly,
+but one: a slotless queue of eight readers at 21 bits is 1.8 ps over on its
+ready into the registers and its data out of them, because 21 bits looks up
+32 and ABC's mapping is not monotone in width. The model's width
+quantization carries that for every unit, not these two alone.
+
+**What is not characterized.** A peek above one, and a reader whose rate is
+above the size of its queue: a shape carries a rate up to the size, so a
+queue of four slots read eight tokens at a time is timed by the size-8 rows
+only if its readers or slots reach eight. A store with a float `set`, which
+no exported design builds. The classes the flow queries: it asks for each
+input class against each output class of the same network and for the named
+crossings (`VR`, `CV`, `VD`...), so a path from an input's ready to an
+output's valid has no key -- both queue forms have one (`took<i>_valid` reads
+`outs<i>_ready`, 15 to 92 ps measured), and these are the first units in the
+model that do. The FPGA model's rows stay composed: these units are in the
 generator config alone, which the Vivado flow does not read, so
 `test/Transforms/BufferPlacement/{view-queue,state-store}-timing.mlir` still
-pin the composed rows.
+pin the composed rows. Only the ASAP7 SLVT model has rows; the lvt, rvt and
+sky130 models gain theirs the next time each is run.
 
 `handshake.watched_merge`, the port several exclusive writers push to with
 each writer's watch of its push, is on `skipping_units_generated` too, and

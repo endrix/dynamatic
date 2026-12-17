@@ -256,6 +256,10 @@ VIEW_QUEUE_SIZES = [1, 2, 4, 8, 16, 32]
 # TimingDatabase::getModel's remark -- a lower bound, and over in the fields
 # alone, the dimension whose cost is fan-out.
 STATE_STORE_SIZES = [1, 2, 4, 8, 16, 32, 64, 128]
+# The largest size written with all three write channels on every port
+# (`state_store_shapes`, the `three` shape).
+THREE_CHANNEL_MAX = 64
+
 
 def view_queue_depths(size):
     """The depths a view queue of `size` is written at, so that the maximum
@@ -299,22 +303,50 @@ def view_queue_shapes(size):
     registers. A peek above one is not characterized: no exported design
     asks for one, and a round peeks as many tokens as a guard reads.
 
-    Every reader takes one token a firing and takes it whole, which is every
-    reader an exported design has; a serial reader or a rate above one is
-    not characterized, and its queue is timed by these (its take logic is
-    the same OR and priority, and its `outs` is wider, which the width axis
-    carries)."""
+    A reader of a rate above one takes its tokens serially and waits for the
+    whole rate, which is what the front emits for an action that reads
+    several tokens of a port (EsaToHandshake, rule N2). It is a circuit of
+    its own: an `owe` counter per such reader and the `can`/`dlv`/`last`
+    logic around it, which no reader of rate one has, and with a peeked view
+    it is the dearest shape of the unit. A rate above one that is NOT serial
+    cannot come from the front, and is not characterized; neither is a rate
+    above the size.
+
+    The depth and the reader do not cost in separate places, so every depth
+    is written against each kind of reader rather than one dimension at a
+    time: `mem((head + t) mod n)` is bit masking when `n` is a power of two
+    and an add with a conditional subtract otherwise, and a reader that owes
+    tokens drives that arithmetic from its own counter. A reader cannot take
+    more tokens than the queue holds, so each depth carries a serial reader
+    of its own depth's rate. A serial reader over three slots measures 233 ps
+    into the registers on ready where the same reader over four measures 134, and four readers over two slots measure
+    136 where four over four measure 134 -- so a shape that puts the size in
+    one dimension and leaves the other round is not a bound for the pair. An
+    earlier set that did missed it by 99 ps."""
     shapes = {}
+    few = ",".join(["1"] * min(2, size))
+    many = ",".join(["1"] * size)
     for peek in (0, 1):
         suffix = "peek" if peek else ""
         # the size in the readers, over the shallowest queue that holds a token
-        shapes[f"readers{size}{suffix}"] = (1, ",".join(["1"] * size), peek)
-        # the size in the slots, with the readers a round usually gives one
-        readers = ",".join(["1"] * min(2, size))
-        for depth in view_queue_depths(size):
-            shapes[f"slots{depth}{suffix}"] = (depth, readers, peek)
+        shapes[f"readers{size}{suffix}"] = (1, many, peek)
         # the slotless form, an entry of its own, sized by its readers alone
-        shapes[f"slots0{suffix}"] = (0, ",".join(["1"] * size), peek)
+        shapes[f"slots0{suffix}"] = (0, many, peek)
+        # every depth the size reaches, against each kind of reader
+        for depth in view_queue_depths(size):
+            # the readers a round usually gives one
+            shapes[f"slots{depth}{suffix}"] = (depth, few, peek)
+            if size > 1:
+                # the size in the readers as well as in the depth
+                shapes[f"slots{depth}readers{suffix}"] = (depth, many, peek)
+                # one reader taking a whole rate serially, beside one of
+                # rate one. The rate is the depth: a reader cannot take more
+                # tokens than the queue holds (the generator refuses it), so
+                # the depth is both the deepest answer and the widest `owe`
+                # counter the shape can carry.
+                if depth > 1:
+                    shapes[f"slots{depth}serial{suffix}"] = (
+                        depth, f"{depth}sw,1", peek)
     return shapes
 
 
@@ -358,26 +390,41 @@ def state_store_shapes(size, width):
       reads    `size` read ports over a few fields, each answering all of
                them: the registers drive one answer a port, so this is the
                fan-out the answers cost. Exported designs build three.
-      fsm      a field and an FSM field, `size` ports moving both: a round's
-               schedule state beside a variable.
+      fsm      a field and an FSM field, `size` ports moving both through a
+               `next` and a `go`: a round's schedule state beside a variable,
+               which is the form every exported store's FSM port has.
+      three    `size` ports carrying all three channels at once, a `set`, a
+               `next` and a `go`. A port takes its channels together, so the
+               AND over them is on every write path: at size two this
+               measures a valid-to-ready of 29 ps where a one-channel port
+               measures 10. No exported design builds one yet, and the op's
+               description presents it as the ordinary round form.
       array    a register array of `size` elements of `width` bits, written
                by index: the index compared at every element and an enable a
                piece.
-    """
+
+    Every write port carries a `go` (`write_go`), as every port of every
+    exported store does: the port's channels are taken together, so a shape
+    without one measures a shorter AND than any real store has.
+
+    A field with no writer is folded away by synthesis, so each shape writes
+    every field it answers -- an earlier `reads` wrote only the first, which
+    left the others constant and made the shape measure the same delays at
+    every size."""
     import math
     shapes = {}
     shapes["writers"] = dict(
         field_widths=[width], field_inits=[0], fsm_field=-1, field_array=[],
         field_elem=[], read_fields=[[0]], set_widths=[width] * size,
         write_set=list(range(size)), write_next=[-1] * size,
-        write_go=[-1] * size,
+        write_go=list(range(size)),
         write_items=[[0, width, 0, 0] for _ in range(size)],
         write_floats=[[] for _ in range(size)])
     shapes["fields"] = dict(
         field_widths=[width] * size, field_inits=[0] * size, fsm_field=-1,
         field_array=[], field_elem=[], read_fields=[list(range(size))],
         set_widths=[width] * size, write_set=list(range(size)),
-        write_next=[-1] * size, write_go=[-1] * size,
+        write_next=[-1] * size, write_go=list(range(size)),
         write_items=[[0, width, 0, k] for k in range(size)],
         write_floats=[[] for _ in range(size)])
     answered = min(4, size)
@@ -385,23 +432,43 @@ def state_store_shapes(size, width):
         field_widths=[width] * answered, field_inits=[0] * answered,
         fsm_field=-1, field_array=[], field_elem=[],
         read_fields=[list(range(answered)) for _ in range(size)],
-        set_widths=[width], write_set=[0], write_next=[-1], write_go=[-1],
-        write_items=[[0, width, 0, 0]], write_floats=[[]])
+        # one port writing every field it answers, so none is folded away
+        set_widths=[width * answered], write_set=[0], write_next=[-1],
+        write_go=[0],
+        write_items=[[q for k in range(answered)
+                      for q in (k * width, width, 0, k)]],
+        write_floats=[[]])
     fsm_width = max(1, math.ceil(math.log2(size + 1)))
     shapes["fsm"] = dict(
         field_widths=[width, fsm_width], field_inits=[0, 0], fsm_field=1,
         field_array=[-1, -1], field_elem=[0, 0], read_fields=[[0, 1]],
-        set_widths=[width] * size, write_set=list(range(size)),
-        write_next=list(range(size)), write_go=[-1] * size,
-        write_items=[[0, width, 0, 0] for _ in range(size)],
+        set_widths=[], write_set=[-1] * size,
+        write_next=list(range(size)), write_go=list(range(size)),
+        write_items=[[] for _ in range(size)],
         write_floats=[[] for _ in range(size)])
+    # All three channels on every port. Only up to THREE_CHANNEL_MAX: the
+    # shape is the one a port's own AND grows with, and that AND is three
+    # inputs whatever the port count, while the OR over the writers that
+    # follows it is what `writers` and `fsm` measure at every size. Above
+    # that the point is also the dearest in the sweep -- 128 ports of a
+    # `set`, a `next` and a `go` at 64 bits is 384 channels, and OpenSTA
+    # reports a path between groups of them for an hour, where every other
+    # size-128 point together takes twenty-four minutes.
+    if size <= THREE_CHANNEL_MAX:
+        shapes["three"] = dict(
+            field_widths=[width, fsm_width], field_inits=[0, 0], fsm_field=1,
+            field_array=[-1, -1], field_elem=[0, 0], read_fields=[[0, 1]],
+            set_widths=[width] * size, write_set=list(range(size)),
+            write_next=list(range(size)), write_go=list(range(size)),
+            write_items=[[0, width, 0, 0] for _ in range(size)],
+            write_floats=[[] for _ in range(size)])
     index_width = max(1, math.ceil(math.log2(size)))
     shapes["array"] = dict(
         field_widths=[width] * size, field_inits=[0] * size, fsm_field=-1,
         field_array=[0] * size, field_elem=list(range(size)),
         read_fields=[list(range(size))],
         set_widths=[1 + index_width + width], write_set=[0],
-        write_next=[-1], write_go=[-1],
+        write_next=[-1], write_go=[0],
         write_items=[[0, 1, 1, 0,
                       1, index_width, 2, 0,
                       1 + index_width, width, 3, 0]],

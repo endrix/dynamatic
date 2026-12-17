@@ -17,20 +17,28 @@
 //
 // The second run reads a model with the size-2 rows alone, where every unit
 // above that size says which entry it wanted before falling back to the
-// largest. That names the size each op is given, which is the one thing the
-// placement checks cannot show for a dimension the MILP does not react to
-// (a store's read ports: the registers drive one answer per port, and the
-// placer charges the same path whether there is one or four).
+// largest. That names the size each op is given directly, rather than
+// through a placement, which is what the read-port dimension needs here: the
+// placer does react to it, but only through the row the size picks, and in
+// @store_reads the second store is size 1 and reads the cheap row, so the
+// chain fits the period whatever the first store is charged.
 // RUN: dynamatic-opt %s --split-input-file --handshake-place-buffers="algorithm=fpl22 solver=cbc timeout=30 target-period=2.0 timing-models=%S/Inputs/state-queue-sizes-small.json spec-timing-models=%dynamatic_src_root/data/spec-timing.json" -o /dev/null 2>&1 | FileCheck %s --check-prefix=SIZE
+//
+// The RATED run is the first run's model and period over the same file; only
+// @rated's prefix differs, since a queue with a rated reader has no entry to
+// read at any size.
+// RUN: dynamatic-opt %s --split-input-file --handshake-place-buffers="algorithm=fpl22 solver=cbc timeout=30 target-period=2.0 timing-models=%S/Inputs/state-queue-sizes.json spec-timing-models=%dynamatic_src_root/data/spec-timing.json" --remove-operation-names 2>/dev/null | FileCheck %s --check-prefix=RATED
 
 // The sizes the ops are given, split by split: @shallow's queues are size 2
 // and say nothing; @deep's slots and @wide's readers make theirs size 4;
 // @slotless_small's are size 2 of the slotless rows and @slotless_wide's
-// size 4 of them; @store_small's is size 2, @store_fields' fields and
-// @store_reads' read ports make theirs size 4.
+// size 4 of them; @store_small's is size 2, and @store_fields' fields,
+// @store_reads' read ports and @store_writers' write ports each make theirs
+// size 4.
 // SIZE:     no timing model for "handshake.view_queue.size.4"
 // SIZE:     no timing model for "handshake.view_queue.size.4"
 // SIZE:     no timing model for "handshake.view_queue.no_slot.size.4"
+// SIZE:     no timing model for "handshake.state_store.size.4"
 // SIZE:     no timing model for "handshake.state_store.size.4"
 // SIZE:     no timing model for "handshake.state_store.size.4"
 
@@ -228,9 +236,10 @@ handshake.func @store_fields(%a: !handshake.control<>, %g: !handshake.control<>,
 
 // One field and four read ports: the read ports make it size 4 (the SIZE run
 // above shows it asking for that entry). The registers drive one answer per
-// port, which is why the port count sizes the unit; the placer charges the
-// same path either way, so nothing is placed here and only the size is
-// checked.
+// port, which is why the port count sizes the unit. Nothing is placed here
+// because the SECOND store has one field and one read port, so it is size 1
+// and takes the cheap size-2 row; give it four read ports too and a buffer
+// appears. Only the size is checked here.
 // CHECK-LABEL: handshake.func @store_reads
 // CHECK:       state_store ask(%arg0, %arg1, %arg2, %arg3)
 handshake.func @store_reads(%a0: !handshake.control<>, %a1: !handshake.control<>,
@@ -255,4 +264,68 @@ handshake.func @store_reads(%a0: !handshake.control<>, %a1: !handshake.control<>
   sink %v1#2 {handshake.bb = 0 : ui32} : <i4>
   sink %v1#3 {handshake.bb = 0 : ui32} : <i4>
   end %v1#0, %v2, %k2, %start : <i4>, <i4>, <>, <>
+}
+
+// -----
+
+// One field, one read port and four write ports: the write ports make it
+// size 4. Each port carries a `go` of its own, as an exported store's ports
+// do. Both stores here are four ports wide -- the second's gos are the
+// first's acknowledgments -- so the chain is two dear rows and the period
+// cuts it, which a size that ignored the write ports would not do.
+// CHECK-LABEL: handshake.func @store_writers
+// CHECK:       %{{.*}}, %[[K:.*]]:4 = state_store ask(%arg0) go(%arg1, %arg2, %arg3, %arg4)
+// CHECK:       %[[B:.*]] = buffer %[[K]]#0
+// CHECK:       state_store ask(%arg5) go(%[[B]],
+handshake.func @store_writers(%a: !handshake.control<>, %g0: !handshake.control<>,
+                              %g1: !handshake.control<>, %g2: !handshake.control<>,
+                              %g3: !handshake.control<>, %b: !handshake.control<>,
+                              %start: !handshake.control<>, ...)
+    -> (!handshake.channel<i4>, !handshake.channel<i4>, !handshake.control<>,
+        !handshake.control<>, !handshake.control<>, !handshake.control<>,
+        !handshake.control<>)
+    attributes {argNames = ["a", "g0", "g1", "g2", "g3", "b", "start"],
+                resNames = ["v1", "v2", "k0", "k1", "k2", "k3", "end"],
+                handshake.frequencies = []} {
+  %v1, %k1:4 = state_store ask(%a) go(%g0, %g1, %g2, %g3) {handshake.bb = 0 : ui32,
+      fieldWidths = array<i64: 4>, fieldInits = [0 : i4],
+      readFields = [array<i64: 0>], writeSet = array<i64: -1, -1, -1, -1>,
+      writeNext = array<i64: -1, -1, -1, -1>,
+      writeGo = array<i64: 0, 1, 2, 3>,
+      writeItems = [array<i64>, array<i64>, array<i64>, array<i64>]}
+  %v2, %k2:4 = state_store ask(%b) go(%k1#0, %k1#1, %k1#2, %k1#3)
+      {handshake.bb = 0 : ui32,
+      fieldWidths = array<i64: 4>, fieldInits = [0 : i4],
+      readFields = [array<i64: 0>], writeSet = array<i64: -1, -1, -1, -1>,
+      writeNext = array<i64: -1, -1, -1, -1>,
+      writeGo = array<i64: 0, 1, 2, 3>,
+      writeItems = [array<i64>, array<i64>, array<i64>, array<i64>]}
+  end %v1, %v2, %k2#0, %k2#1, %k2#2, %k2#3, %start : <i4>, <i4>, <>, <>, <>, <>, <>
+}
+
+// -----
+
+// A reader of a rate above one takes its tokens serially and waits for the
+// whole rate, which no characterized shape is: its `owe` counter drives the
+// same address arithmetic the depth does, and the two do not compose, so
+// `getModel` returns no entry for such a queue rather than a number that is
+// too small. Two of them in a row are therefore timed at nothing and no
+// buffer is placed, where the same pair at rate one is cut (@deep).
+// RATED-LABEL: handshake.func @rated
+// RATED-NOT:   buffer
+// RATED:       end %
+handshake.func @rated(%x: !handshake.channel<i8>, %t0: !handshake.control<>,
+                      %t1: !handshake.control<>, %start: !handshake.control<>, ...)
+    -> (!handshake.channel<i8>, !handshake.control<>, !handshake.control<>,
+        !handshake.control<>)
+    attributes {argNames = ["x", "t0", "t1", "start"],
+                resNames = ["o", "k0", "k1", "end"],
+                handshake.frequencies = []} {
+  %o1, %k1 = view_queue %x take(%t0) {handshake.bb = 0 : ui32,
+      numSlots = 4 : i64, rates = array<i64: 2>, serial = array<i64: 0>,
+      waitWhole = array<i64: 0>} : <i8>
+  %o2, %k2 = view_queue %o1 take(%t1) {handshake.bb = 0 : ui32,
+      numSlots = 4 : i64, rates = array<i64: 2>, serial = array<i64: 0>,
+      waitWhole = array<i64: 0>} : <i8>
+  end %o2, %k1, %k2, %start : <i8>, <>, <>, <>
 }

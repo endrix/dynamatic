@@ -91,6 +91,20 @@ The scripts uses several key functions and data structures to orchestrate charac
     maximum is kept over the shapes of a size, so that the model never says
     a path is shorter than some instance makes it.
 
+    That last sentence is a claim about the SHAPE SET, not something the
+    reduction guarantees, and it is the easy thing to get wrong: a set that
+    puts the size in one dimension at a time does not bound an instance with
+    two of them near the size, and dimensions that share logic are not
+    separable at all (a view queue's depth and its readers' rates both drive
+    `(head + t) mod n`, and neither is monotone in the other). Check a shape
+    set by drawing instances at random from the generator's own parameters
+    and comparing each with the entry `getModel` picks for it, not only
+    against the shapes a design happens to build today: a set that passed
+    every exported shape still missed a random one by 10 ps. Where a form
+    cannot be bounded that way, `getModel` should return no entry for it
+    rather than a number that is too small -- as it does for a queue whose
+    reader takes a rate above one.
+
 ### The name of a unit and the name of its entity
 
 Three things in the RTL config make the two differ, and the script has to
