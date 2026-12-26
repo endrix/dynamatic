@@ -27,7 +27,7 @@ func.func @diamond(%a: i32, %b: i32) -> i32 {
 }
 
 // CHECK-LABEL: handshake.func @argument_condition(
-// CHECK:         mux %arg1 [%{{.*}}, %{{.*}}] {ftd.GAMMA
+// CHECK:         mux %in1 [%{{.*}}, %{{.*}}] {ftd.GAMMA
 // CHECK:         end
 func.func @argument_condition(%a: i32, %c: i1) -> i32 {
   cf.cond_br %c, ^t, ^f
@@ -64,8 +64,8 @@ func.func @loop(%n: i32) -> i32 {
 // waited for ever at its join, the argument's token there and the branched
 // value never coming (found on an action body of the picorv32 Core).
 // CHECK-LABEL: handshake.func @argument_in_branch(
-// CHECK-DAG:     %[[B:.*]], %{{.*}} = cond_br %{{.*}}, %arg1 {
-// CHECK-DAG:     %[[A:.*]], %{{.*}} = cond_br %{{.*}}, %arg0 {
+// CHECK-DAG:     %[[B:.*]], %{{.*}} = cond_br %{{.*}}, %in1 {
+// CHECK-DAG:     %[[A:.*]], %{{.*}} = cond_br %{{.*}}, %in0 {
 // CHECK:         addi %[[A]], %[[B]] {handshake.bb = 1
 // CHECK:         end
 func.func @argument_in_branch(%a: i32, %b: i32) -> i32 {

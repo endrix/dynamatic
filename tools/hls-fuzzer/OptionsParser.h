@@ -17,7 +17,7 @@ public:
   bool shouldDisplayHelp() const;
 
   void printHelp(llvm::raw_ostream &os) const {
-    GenericOptTable::printHelp(os, "hls-fuzzer <dynamatic-path>", "hls-fuzzer");
+    OptTable::printHelp(os, "hls-fuzzer <dynamatic-path>", "hls-fuzzer");
   }
 
   /// Returns the number of generator threads that should be used for fuzzing.

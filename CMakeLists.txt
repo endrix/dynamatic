@@ -21,6 +21,8 @@ endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED YES)
+# Compile with -std=c++17 instead of -std=gnu++17, as LLVM does
+set(CMAKE_CXX_EXTENSIONS NO)
 
 if (MSVC)
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /EHs-c- /GR-")
@@ -45,96 +47,59 @@ if(DYNAMATIC_CCACHE_BUILD)
     endif()
 endif()
 
-# Workaround for 'HandleLLVMArgs' and LLVM_PARALLEL_LINK_JOBS not being idempotent.
-# This causes it to be applied twice (once when adding LLVM as subdirectory and
-# once when included below) which generates an invalid Ninja file.
-set(DYNAMATIC_PARALLEL_LINK_JOBS "" CACHE STRING
-        "Define the maximum number of concurrent link jobs (Ninja only).")
-if(CMAKE_GENERATOR MATCHES "Ninja")
-  if(NOT DYNAMATIC_PARALLEL_LINK_JOBS AND uppercase_LLVM_ENABLE_LTO STREQUAL "THIN")
-    message(STATUS "ThinLTO provides its own parallel linking - limiting parallel link jobs to 2.")
-    set(DYNAMATIC_PARALLEL_LINK_JOBS "2")
-  endif()
-  if(DYNAMATIC_PARALLEL_LINK_JOBS)
-    set_property(GLOBAL APPEND PROPERTY JOB_POOLS link_job_pool=${DYNAMATIC_PARALLEL_LINK_JOBS})
-    set(CMAKE_JOB_POOL_LINK link_job_pool)
-  endif()
-elseif(DYNAMATIC_PARALLEL_LINK_JOBS)
-  message(WARNING "Job pooling is only available with Ninja generators.")
-endif()
-
 #-------------------------------------------------------------------------------
 # MLIR/LLVM configuration
 #-------------------------------------------------------------------------------
-
-option(DYNAMATIC_BUILD_LLVM "Build LLVM as part of the Dynamatic build" OFF)
 
 # Polly is only needed by the LLVM-IR level memory analysis/array partitioning
 # pass plugins (lib/Transforms/LLVMIR). It is optional so that Dynamatic can be
 # built against an out-of-tree LLVM install that was configured without Polly.
 option(DYNAMATIC_ENABLE_POLLY "Build the Polly-based LLVM IR pass plugins" ON)
 
-if (DYNAMATIC_BUILD_LLVM)
-  if (DYNAMATIC_ENABLE_POLLY)
-    set(LLVM_ENABLE_PROJECTS "mlir;clang;polly" CACHE STRING "" FORCE)
-  else()
-    set(LLVM_ENABLE_PROJECTS "mlir;clang" CACHE STRING "" FORCE)
-  endif()
-  set(LLVM_TARGETS_TO_BUILD "host"  CACHE STRING "" FORCE)
-  add_subdirectory(llvm-project/llvm "llvm-project" EXCLUDE_FROM_ALL)
+# CIRCT is only needed by Banba's LSQ generator
+# (tools/backend/lsq-generator-banba). It is optional since no CIRCT release
+# has to exist for the LLVM that Dynamatic is built against.
+option(DYNAMATIC_ENABLE_CIRCT "Build Banba, the CIRCT-based LSQ generator" ON)
 
-  set(LLVM_CMAKE_DIR "${PROJECT_SOURCE_DIR}/llvm-project/llvm/cmake/modules")
-  list(APPEND CMAKE_MODULE_PATH ${LLVM_CMAKE_DIR})
-  set(MLIR_CMAKE_DIR "${CMAKE_BINARY_DIR}/lib/cmake/mlir")
-  list(APPEND CMAKE_MODULE_PATH ${MLIR_CMAKE_DIR})
-  set(CLANG_CMAKE_DIR "${CMAKE_BINARY_DIR}/lib/cmake/clang")
-  list(APPEND CMAKE_MODULE_PATH ${CLANG_CMAKE_DIR})
+# When building against an out-of-tree LLVM, the `llvm-project` submodule is
+# usually not checked out; fall back on the `llvm-lit` shipped with the LLVM
+# installation in that case.
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/llvm-project/llvm/utils/lit/lit.py")
   set(LLVM_EXTERNAL_LIT "${CMAKE_CURRENT_SOURCE_DIR}/llvm-project/llvm/utils/lit/lit.py" CACHE STRING "" FORCE)
-  set(LLVM_INCLUDE_DIRS
-          llvm-project/llvm/include
-          ${CMAKE_BINARY_DIR}/llvm-project/include
-  )
-  set(LLVM_TOOLS_BINARY_DIR "${CMAKE_BINARY_DIR}/llvm-project/bin")
-  set(MLIR_INCLUDE_DIRS
-          llvm-project/mlir/include
-          ${CMAKE_BINARY_DIR}/llvm-project/tools/mlir/include
-  )
-  set(CLANG_INCLUDE_DIRS
-          llvm-project/clang/include
-          ${CMAKE_BINARY_DIR}/llvm-project/tools/clang/include
-  )
-  set(Polly_INCLUDE_DIRS
-          llvm-project/polly/include
-          llvm-project/polly/lib/External/isl/include
-          ${CMAKE_BINARY_DIR}/llvm-project/tools/polly/include
-          ${CMAKE_BINARY_DIR}/llvm-project/tools/polly/lib/External/isl/include
-  )
-else ()
-  # When building against an out-of-tree LLVM, the `llvm-project` submodule is
-  # usually not checked out; fall back on the `llvm-lit` shipped with the LLVM
-  # installation in that case.
-  if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/llvm-project/llvm/utils/lit/lit.py")
-    set(LLVM_EXTERNAL_LIT "${CMAKE_CURRENT_SOURCE_DIR}/llvm-project/llvm/utils/lit/lit.py" CACHE STRING "" FORCE)
+endif()
+message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
+message(STATUS "Using MLIRConfig.cmake in: ${MLIR_DIR}")
+message(STATUS "Using ClangConfig.cmake in: ${CLANG_DIR}")
+set(Clang_DIR ${CLANG_DIR})
+find_package(Clang REQUIRED CONFIG)
+find_package(MLIR REQUIRED CONFIG)
+if (DYNAMATIC_ENABLE_POLLY)
+  message(STATUS "Using PollyConfig.cmake in: ${Polly_DIR}")
+  find_package(Polly CONFIG)
+  if (NOT Polly_FOUND)
+    message(WARNING "Polly was not found in the LLVM installation. The \
+                     Polly-based LLVM IR pass plugins (MemDepAnalysis, \
+                     ArrayPartition) will not be built. Re-configure LLVM \
+                     with -DLLVM_ENABLE_PROJECTS=\"mlir;clang;polly\" and \
+                     point Polly_DIR at it to enable them.")
+    set(DYNAMATIC_ENABLE_POLLY OFF CACHE BOOL "" FORCE)
   endif()
-  message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
-  message(STATUS "Using MLIRConfig.cmake in: ${MLIR_DIR}")
-  message(STATUS "Using ClangConfig.cmake in: ${CLANG_DIR}")
-  set(Clang_DIR ${CLANG_DIR})
-  find_package(Clang REQUIRED CONFIG)
-  find_package(MLIR REQUIRED CONFIG)
-  if (DYNAMATIC_ENABLE_POLLY)
-    message(STATUS "Using PollyConfig.cmake in: ${Polly_DIR}")
-    find_package(Polly CONFIG)
-    if (NOT Polly_FOUND)
-      message(WARNING "Polly was not found in the LLVM installation. The \
-                       Polly-based LLVM IR pass plugins (MemDepAnalysis, \
-                       ArrayPartition) will not be built. Re-configure LLVM \
-                       with -DLLVM_ENABLE_PROJECTS=\"mlir;clang;polly\" and \
-                       point Polly_DIR at it to enable them.")
-      set(DYNAMATIC_ENABLE_POLLY OFF CACHE BOOL "" FORCE)
-    endif()
+endif()
+if (DYNAMATIC_ENABLE_CIRCT)
+  find_package(CIRCT QUIET CONFIG)
+  if (CIRCT_FOUND)
+    message(STATUS "Using CIRCTConfig.cmake in: ${CIRCT_DIR}")
+  else()
+    # A normal variable, not the cache entry: a CIRCT that is there at the next
+    # configuration is then picked up
+    set(DYNAMATIC_ENABLE_CIRCT OFF)
   endif()
-endif ()
+endif()
+if (NOT DYNAMATIC_ENABLE_CIRCT)
+  message(STATUS "Building without CIRCT: the Banba LSQ generator \
+(lsq-generator-banba) and its tests are skipped. Point CIRCT_DIR at a CIRCT \
+built against the same LLVM to enable them.")
+endif()
 
 set(LLVM_TABLEGEN_EXE "llvm-tblgen")
 set(LLVM_RUNTIME_OUTPUT_INTDIR ${CMAKE_BINARY_DIR}/bin)
@@ -189,6 +154,12 @@ include_directories(DYNAMATIC_BINARY_DIR ${CMAKE_BINARY_DIR})
 include_directories(${DYNAMATIC_BIN_INCLUDE_DIR})
 include_directories(${DYNAMATIC_EXPERIMENTAL_DIR}/include)
 include_directories(${DYNAMATIC_BINARY_DIR}/experimental/include)
+
+# Dynamatic's handshake dialect uses the config attributes
+# from Banba's config dialect
+set(BANBA_CONFIG_DIR tools/backend/lsq-generator-banba/config)
+include_directories(${DYNAMATIC_SOURCE_DIR}/${BANBA_CONFIG_DIR})
+include_directories(${DYNAMATIC_BINARY_DIR}/${BANBA_CONFIG_DIR})
 
 add_custom_target(dynamatic-headers)
 set_target_properties(dynamatic-headers PROPERTIES FOLDER "Misc")
@@ -269,6 +240,7 @@ if(DYNAMATIC_ENABLE_CBC)
       DOWNLOAD_EXTRACT_TIMESTAMP TRUE
       SOURCE_DIR ${CMAKE_BINARY_DIR}/cbc
       URL https://github.com/coin-or/Cbc/releases/download/releases%2F2.10.12/Cbc-releases.2.10.12-x86_64-ubuntu22-gcc1140-static.tar.gz
+      URL_HASH SHA256=eeffce2fc061170a8d8741b228cbf2af4bcb3d09a7d1a86004b44087e433424f
       SYSTEM
     )
 
@@ -296,6 +268,7 @@ if(DYNAMATIC_ENABLE_ABC)
       DOWNLOAD_EXTRACT_TIMESTAMP TRUE
       SOURCE_DIR ${CMAKE_BINARY_DIR}/abc
       URL https://github.com/ETHZ-DYNAMO/abc/archive/refs/tags/v1.0.0.tar.gz
+      URL_HASH SHA256=959e03b1760788c1d677469f064f5a6bfe64a0f1ee30e57dc1ece0eee27f24bf
       SYSTEM
     )
 
@@ -345,6 +318,7 @@ if(DYNAMATIC_ENABLE_LEQ_BINARIES)
   file(DOWNLOAD
       https://github.com/ETHZ-DYNAMO/NuSMV-2.7.0/releases/download/v1.0.1/NuSMV
       ${EXT_BIN_DIR}/NuSMV
+      EXPECTED_HASH SHA256=00440b7f19bd9a60d571ac26a18a6ba8622c4c683a84af9c6ad0261e71dee94a
   )
   file(CHMOD ${EXT_BIN_DIR}/NuSMV PERMISSIONS OWNER_EXECUTE OWNER_WRITE OWNER_READ)
 
@@ -353,7 +327,8 @@ if(DYNAMATIC_ENABLE_LEQ_BINARIES)
     dot2smv
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_DIR     ${EXT_BIN_DIR}/dot2smv
-    URL https://github.com/Jiahui17/dot2smv/archive/refs/heads/elastic-miter.tar.gz
+    URL https://github.com/Jiahui17/dot2smv/archive/28266797d69a4c079c98b7f60c56d814af0aae70.tar.gz
+    URL_HASH SHA256=049c50a854a1a9b3c8e055e2f6548920496d80920b68c396605ea429cc753264
   )
 
   FetchContent_Declare(
@@ -361,6 +336,7 @@ if(DYNAMATIC_ENABLE_LEQ_BINARIES)
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_DIR ${EXT_BIN_DIR}/nuXmv
     URL https://nuxmv.fbk.eu/theme/download.php?file=nuXmv-2.1.0-linux64.tar.xz
+    URL_HASH SHA256=c7dfec43749bcb230c857efe81099b95d868b94efd9f81bccebe542a306a7c83
   )
 
   FetchContent_MakeAvailable(dot2smv nuXmv)
@@ -374,6 +350,7 @@ FetchContent_Declare(
   googletest
   DOWNLOAD_EXTRACT_TIMESTAMP true
   URL https://github.com/google/googletest/archive/2ae29b52fdff88c52fef655fa0d245fc514ca35b.zip
+  URL_HASH SHA256=21a3a4021fd5e3127c90547234e2126d24f23571fedefa0d9370bf706a870fba
   SYSTEM
 )
 
@@ -385,6 +362,7 @@ FetchContent_MakeAvailable(googletest)
 FetchContent_Declare(
   json
   URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+  URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
   SYSTEM
 )
 FetchContent_MakeAvailable(json)
@@ -393,6 +371,8 @@ FetchContent_MakeAvailable(json)
 # Directory setup
 #-------------------------------------------------------------------------------
 
+# Banba's config dialect is built first, as the Handshake dialect depends on it
+add_subdirectory(${DYNAMATIC_SOURCE_DIR}/${BANBA_CONFIG_DIR})
 add_subdirectory(${DYNAMATIC_INCLUDE_DIR}/dynamatic)
 add_subdirectory(${DYNAMATIC_SOURCE_DIR}/test)
 

@@ -103,6 +103,284 @@ static void printSimpleControl(OpAsmPrinter &, Operation *, Type) {
   // No printing needed.
 }
 
+/// Parser for the `custom<MemGroups>` Tablegen directive: the groups of a
+/// memory interface, each with its accesses in program order. A group starts
+/// with its basic block (if any) and its control port (if any).
+/// Example: `bb0: [load(%la0)], bb1 %c0: [store(%sa0, %sd0), load(%la1)]`
+static ParseResult
+parseMemGroups(OpAsmParser &parser,
+               SmallVectorImpl<OpAsmParser::UnresolvedOperand> &ctrl,
+               SmallVectorImpl<OpAsmParser::UnresolvedOperand> &ldAddr,
+               SmallVectorImpl<OpAsmParser::UnresolvedOperand> &stAddr,
+               SmallVectorImpl<OpAsmParser::UnresolvedOperand> &stData,
+               ArrayAttr &groups) {
+  MLIRContext *ctx = parser.getContext();
+  SmallVector<Attribute> groupAttrs;
+  // A group, separated by commas
+  // Example: `bb1 %c0: [store(%sa0, %sd0), load(%la1)]`
+  do {
+    // The basic block (if any)
+    // Example: `bb1`
+    std::optional<unsigned> block;
+    StringRef blockKeyword;
+    if (succeeded(parser.parseOptionalKeyword(&blockKeyword))) {
+      unsigned blockID;
+      if (!blockKeyword.consume_front("bb") ||
+          blockKeyword.getAsInteger(10, blockID))
+        return parser.emitError(parser.getCurrentLocation(),
+                                "expected a basic block (e.g., bb0)");
+      block = blockID;
+    }
+
+    // The control port (if any)
+    // Example: `%c0`
+    OpAsmParser::UnresolvedOperand ctrlOperand;
+    OptionalParseResult hasCtrl = parser.parseOptionalOperand(ctrlOperand);
+    if (hasCtrl.has_value()) {
+      if (failed(*hasCtrl))
+        return failure();
+      ctrl.push_back(ctrlOperand);
+    }
+    if (parser.parseColon() || parser.parseLSquare())
+      return failure();
+
+    // The accesses, in program order. A group may have none, e.g., a basic
+    // block whose stores all go through an LSQ
+    SmallVector<MemAccessKind> accesses;
+    if (succeeded(parser.parseOptionalRSquare())) {
+      groupAttrs.push_back(
+          MemGroupAttr::get(ctx, block, hasCtrl.has_value(), accesses));
+      continue;
+    }
+    // An access, separated by commas. Its operands go to the segments of its
+    // kind
+    // Example: `store(%sa0, %sd0)`
+    do {
+      // The access kind
+      // Example: `store`
+      StringRef kind;
+      if (parser.parseKeyword(&kind) || parser.parseLParen())
+        return failure();
+      if (kind == "load") {
+        // Example: `%la1`
+        if (parser.parseOperand(ldAddr.emplace_back()))
+          return failure();
+        accesses.push_back(MemAccessKind::Load);
+      } else if (kind == "store") {
+        // Example: `%sa0, %sd0`
+        if (parser.parseOperand(stAddr.emplace_back()) || parser.parseComma() ||
+            parser.parseOperand(stData.emplace_back()))
+          return failure();
+        accesses.push_back(MemAccessKind::Store);
+      } else {
+        return parser.emitError(parser.getCurrentLocation(),
+                                "expected 'load' or 'store'");
+      }
+      if (parser.parseRParen())
+        return failure();
+    } while (succeeded(parser.parseOptionalComma()));
+    if (parser.parseRSquare())
+      return failure();
+
+    groupAttrs.push_back(
+        MemGroupAttr::get(ctx, block, hasCtrl.has_value(), accesses));
+  } while (succeeded(parser.parseOptionalComma()));
+
+  groups = ArrayAttr::get(ctx, groupAttrs);
+  return success();
+}
+
+/// Printer for the `custom<MemGroups>` Tablegen directive (see
+/// `parseMemGroups`).
+static void printMemGroups(OpAsmPrinter &printer, Operation * /*op*/,
+                           OperandRange ctrl, OperandRange ldAddr,
+                           OperandRange stAddr, OperandRange stData,
+                           ArrayAttr groups) {
+  // The n-th load (store) over all groups is the n-th operand of the load
+  // (store) segments
+  unsigned ctrlIdx = 0, loadIdx = 0, storeIdx = 0;
+  auto printAccess = [&](MemAccessKind kind) {
+    if (kind == MemAccessKind::Load) {
+      printer << "load(" << ldAddr[loadIdx++] << ")";
+      return;
+    }
+    printer << "store(" << stAddr[storeIdx] << ", " << stData[storeIdx] << ")";
+    ++storeIdx;
+  };
+  auto printGroup = [&](MemGroupAttr group) {
+    // The basic block and the control port, separated by a space
+    if (std::optional<unsigned> block = group.getBlock())
+      printer << "bb" << *block << (group.getHasCtrl() ? " " : "");
+    if (group.getHasCtrl())
+      printer << ctrl[ctrlIdx++];
+    printer << ": [";
+    llvm::interleaveComma(group.getAccesses(), printer, printAccess);
+    printer << "]";
+  };
+  llvm::interleaveComma(groups.getAsRange<MemGroupAttr>(), printer, printGroup);
+}
+
+/// Parser for the `custom<LSQMemory>` Tablegen directive: the memory of an LSQ
+/// that talks to it, or `MC` for an LSQ that forwards its accesses to a memory
+/// controller.
+/// Example: `%mem : memref<4xi32>`
+static ParseResult
+parseLSQMemory(OpAsmParser &parser,
+               std::optional<OpAsmParser::UnresolvedOperand> &memref,
+               Type &memrefType) {
+  // An LSQ connected to an MC
+  // Example: `MC`
+  if (succeeded(parser.parseOptionalKeyword("MC")))
+    return success();
+  // An LSQ connected to the memory
+  // Example: `%mem : memref<4xi32>`
+  memref.emplace();
+  return failure(parser.parseOperand(*memref) || parser.parseColon() ||
+                 parser.parseType(memrefType));
+}
+
+/// Printer for the `custom<LSQMemory>` Tablegen directive (see
+/// `parseLSQMemory`).
+static void printLSQMemory(OpAsmPrinter &printer, Operation * /*op*/,
+                           Value memref, Type memrefType) {
+  if (memref)
+    printer << memref << " : " << memrefType;
+  else
+    printer << "MC";
+}
+
+/// Parser for the `custom<LSQTypes>` Tablegen directive: the address and data
+/// types of an LSQ. All addresses (data) have the same type.
+/// Example: `<i2>, <i32>`
+static ParseResult parseLSQTypes(
+    OpAsmParser &parser, ArrayAttr groups,
+    std::optional<OpAsmParser::UnresolvedOperand> ownMemRef,
+    SmallVectorImpl<Type> &ctrlTypes, SmallVectorImpl<Type> &ldAddrTypes,
+    SmallVectorImpl<Type> &stAddrTypes, SmallVectorImpl<Type> &stDataTypes,
+    SmallVectorImpl<Type> &ldDataTypes, Type &ownMemStartType,
+    Type &ldDataFromMCType, Type &ownCtrlEndType, Type &ldAddrToMCType,
+    Type &stAddrToMCType, Type &stDataToMCType, Type &ownMemEndType) {
+  // The address and data types
+  // Example: `<i2>, <i32>`
+  Type addrType, dataType;
+  if (parseHandshakeType(parser, addrType) || parser.parseComma() ||
+      parseHandshakeType(parser, dataType))
+    return failure();
+
+  // The numbers of operands of each kind come from the groups. The verifier
+  // checks that every group has a control port
+  unsigned numCtrls = 0, numLoads = 0, numStores = 0;
+  for (MemGroupAttr group : groups.getAsRange<MemGroupAttr>()) {
+    numCtrls += group.getHasCtrl();
+    numLoads += group.getNumAccesses(MemAccessKind::Load);
+    numStores += group.getNumAccesses(MemAccessKind::Store);
+  }
+  Type controlType = ControlType::get(parser.getContext());
+  ctrlTypes.append(numCtrls, controlType);
+  ldAddrTypes.append(numLoads, addrType);
+  ldDataTypes.append(numLoads, dataType);
+  stAddrTypes.append(numStores, addrType);
+  stDataTypes.append(numStores, dataType);
+  // The signals to the memory or to an MC, depending on the LSQ's memory
+  if (ownMemRef) {
+    ownMemStartType = ownCtrlEndType = ownMemEndType = controlType;
+  } else {
+    ldDataFromMCType = stDataToMCType = dataType;
+    ldAddrToMCType = stAddrToMCType = addrType;
+  }
+  return success();
+}
+
+/// Printer for the `custom<LSQTypes>` Tablegen directive (see
+/// `parseLSQTypes`).
+static void printLSQTypes(OpAsmPrinter &printer, Operation * /*op*/,
+                          ArrayAttr /*groups*/, Value /*ownMemRef*/,
+                          TypeRange /*ctrlTypes*/, TypeRange ldAddrTypes,
+                          TypeRange stAddrTypes, TypeRange stDataTypes,
+                          TypeRange ldDataTypes, Type /*ownMemStartType*/,
+                          Type /*ldDataFromMCType*/, Type /*ownCtrlEndType*/,
+                          Type /*ldAddrToMCType*/, Type /*stAddrToMCType*/,
+                          Type /*stDataToMCType*/, Type /*ownMemEndType*/) {
+  // The verifier checks that the types of each kind are uniform, and every
+  // group has at least one access
+  Type addrType =
+      !ldAddrTypes.empty() ? ldAddrTypes.front() : stAddrTypes.front();
+  Type dataType =
+      !ldDataTypes.empty() ? ldDataTypes.front() : stDataTypes.front();
+  printHandshakeType(printer, nullptr, addrType);
+  printer << ", ";
+  printHandshakeType(printer, nullptr, dataType);
+}
+
+/// Parser for the `custom<MemTypes>` Tablegen directive: the address and data
+/// types of a memory interface, followed by the control type if it has control
+/// ports. All addresses (data) have the same type.
+/// Example: `<i2>, <i32>, <i32>`
+static ParseResult parseMemTypes(
+    OpAsmParser &parser, ArrayAttr groups,
+    std::optional<OpAsmParser::UnresolvedOperand> lsqLdAddr,
+    SmallVectorImpl<Type> &ctrlTypes, SmallVectorImpl<Type> &ldAddrTypes,
+    SmallVectorImpl<Type> &stAddrTypes, SmallVectorImpl<Type> &stDataTypes,
+    SmallVectorImpl<Type> &ldDataTypes, Type &lsqLdAddrType,
+    Type &lsqStAddrType, Type &lsqStDataType, Type &lsqLdDataType) {
+  // The address and data types
+  // Example: `<i2>, <i32>`
+  Type addrType, dataType;
+  if (parseHandshakeType(parser, addrType) || parser.parseComma() ||
+      parseHandshakeType(parser, dataType))
+    return failure();
+
+  // The numbers of operands of each kind come from the groups
+  unsigned numCtrls = 0, numLoads = 0, numStores = 0;
+  for (MemGroupAttr group : groups.getAsRange<MemGroupAttr>()) {
+    numCtrls += group.getHasCtrl();
+    numLoads += group.getNumAccesses(MemAccessKind::Load);
+    numStores += group.getNumAccesses(MemAccessKind::Store);
+  }
+  // The control type (if there are control ports)
+  // Example: `<i32>`
+  if (numCtrls > 0) {
+    Type ctrlType;
+    if (parser.parseComma() || parseHandshakeType(parser, ctrlType))
+      return failure();
+    ctrlTypes.append(numCtrls, ctrlType);
+  }
+  ldAddrTypes.append(numLoads, addrType);
+  ldDataTypes.append(numLoads, dataType);
+  stAddrTypes.append(numStores, addrType);
+  stDataTypes.append(numStores, dataType);
+  if (lsqLdAddr) {
+    lsqLdAddrType = lsqStAddrType = addrType;
+    lsqStDataType = lsqLdDataType = dataType;
+  }
+  return success();
+}
+
+/// Printer for the `custom<MemTypes>` Tablegen directive (see
+/// `parseMemTypes`).
+static void printMemTypes(OpAsmPrinter &printer, Operation * /*op*/,
+                          ArrayAttr /*groups*/, Value /*lsqLdAddr*/,
+                          TypeRange ctrlTypes, TypeRange ldAddrTypes,
+                          TypeRange stAddrTypes, TypeRange stDataTypes,
+                          TypeRange ldDataTypes, Type lsqLdAddrType,
+                          Type /*lsqStAddrType*/, Type lsqStDataType,
+                          Type /*lsqLdDataType*/) {
+  // The verifier checks that the types of each kind are uniform
+  Type addrType = !ldAddrTypes.empty()   ? ldAddrTypes.front()
+                  : !stAddrTypes.empty() ? stAddrTypes.front()
+                                         : lsqLdAddrType;
+  Type dataType = !ldDataTypes.empty()   ? ldDataTypes.front()
+                  : !stDataTypes.empty() ? stDataTypes.front()
+                                         : lsqStDataType;
+  printHandshakeType(printer, nullptr, addrType);
+  printer << ", ";
+  printHandshakeType(printer, nullptr, dataType);
+  if (!ctrlTypes.empty()) {
+    printer << ", ";
+    printHandshakeType(printer, nullptr, ctrlTypes.front());
+  }
+}
+
 static void printHandshakeType(OpAsmPrinter &printer, Type type) {
   printHandshakeType(printer, nullptr, type);
 }
@@ -2113,24 +2391,6 @@ LogicalResult BufferOp::verify() {
   return success();
 }
 
-/// Parses a FuncOp signature using
-/// mlir::function_interface_impl::parseFunctionSignatureWithArguments while
-/// getting access to the parsed SSA names to store as attributes.
-static ParseResult
-parseFuncOpArgs(OpAsmParser &parser,
-                SmallVectorImpl<OpAsmParser::Argument> &entryArgs,
-                SmallVectorImpl<Type> &resTypes,
-                SmallVectorImpl<DictionaryAttr> &resAttrs) {
-  bool isVariadic;
-  if (mlir::function_interface_impl::parseFunctionSignatureWithArguments(
-          parser, /*allowVariadic=*/true, entryArgs, isVariadic, resTypes,
-          resAttrs)
-          .failed())
-    return failure();
-
-  return success();
-}
-
 /// Generates names for a handshake.func input and output arguments, based on
 /// the number of args as well as a prefix.
 static SmallVector<Attribute> getFuncOpNames(Builder &builder, unsigned cnt,
@@ -2163,60 +2423,153 @@ void handshake::FuncOp::build(OpBuilder &builder, OperationState &state,
   state.addRegion();
 }
 
-ParseResult FuncOp::parse(OpAsmParser &parser, OperationState &result) {
-  auto &builder = parser.getBuilder();
-  StringAttr nameAttr;
-  SmallVector<OpAsmParser::Argument> args;
-  SmallVector<Type> resTypes;
-  SmallVector<DictionaryAttr> resAttributes;
-  SmallVector<Attribute> argNames;
-
-  // Parse visibility.
-  (void)mlir::impl::parseOptionalVisibilityKeyword(parser, result.attributes);
-
-  // Parse signature
-  if (parser.parseSymbolName(nameAttr, SymbolTable::getSymbolAttrName(),
-                             result.attributes) ||
-      parseFuncOpArgs(parser, args, resTypes, resAttributes))
+/// Parses the type of a function's argument or result. Handshake types are
+/// written without their dialect prefix, like in the operations of the body.
+/// Example: `<i32>`
+static ParseResult parseFuncPortType(OpAsmParser &parser, Type &type) {
+  // Other types (e.g., memrefs), or a Handshake type with its dialect prefix
+  OptionalParseResult hasType = parser.parseOptionalType(type);
+  if (hasType.has_value())
+    return *hasType;
+  // The position of the next token to read, before the Handshake type parser
+  // runs
+  llvm::SMLoc loc = parser.getCurrentLocation();
+  type = handshake::detail::jointHandshakeTypeParser(parser);
+  if (type)
+    return success();
+  // Once it has read the `<`, the Handshake type parser reports its own errors
+  // (e.g., an invalid data type). It has read the `<` if the next token to
+  // read has moved past `loc`; otherwise, it read nothing and reported nothing
+  if (parser.getCurrentLocation() != loc)
     return failure();
+  return parser.emitError(loc, "expected a type");
+}
+
+/// Prints the type of a function's argument or result (see
+/// `parseFuncPortType`).
+static void printFuncPortType(OpAsmPrinter &printer, Type type) {
+  if (isa<handshake::ControlType, handshake::ChannelType>(type))
+    printHandshakeType(printer, type);
+  else
+    printer.printType(type);
+}
+
+/// Example: `handshake.func @f(%a: <i32>, %start: <>) -> (out: <i32>, end: <>)`
+ParseResult FuncOp::parse(OpAsmParser &parser, OperationState &result) {
+  Builder &builder = parser.getBuilder();
+  MLIRContext *ctx = builder.getContext();
+
+  // Example: `@f`
+  (void)mlir::impl::parseOptionalVisibilityKeyword(parser, result.attributes);
+  StringAttr nameAttr;
+  if (parser.parseSymbolName(nameAttr, SymbolTable::getSymbolAttrName(),
+                             result.attributes))
+    return failure();
+
+  // The arguments, named by their SSA names
+  // Example: `(%a: <i32>, %start: <>)`
+  SmallVector<OpAsmParser::Argument> args;
+  bool hasEllipsis = false;
+  auto parseArg = [&]() -> ParseResult {
+    // The signature used to be printed as a variadic function's. A trailing
+    // `...` is still accepted, and ignored; it is never printed
+    // Example: `(%a: <i32>, %start: <>, ...)`
+    if (hasEllipsis)
+      return parser.emitError(parser.getCurrentLocation(),
+                              "expected no argument after '...'");
+    if (succeeded(parser.parseOptionalEllipsis())) {
+      hasEllipsis = true;
+      return success();
+    }
+    OpAsmParser::Argument &arg = args.emplace_back();
+    // A function without a body has no SSA names
+    // Example: `%a`
+    OptionalParseResult hasSSAName = parser.parseOptionalArgument(arg);
+    if (hasSSAName.has_value() && (failed(*hasSSAName) || parser.parseColon()))
+      return failure();
+    // Example: `<i32>`
+    if (parseFuncPortType(parser, arg.type))
+      return failure();
+    // Example: `{handshake.arg_name = "a"}`
+    NamedAttrList attrs;
+    if (parser.parseOptionalAttrDict(attrs))
+      return failure();
+    arg.attrs = attrs.getDictionary(ctx);
+    return success();
+  };
+  if (parser.parseCommaSeparatedList(OpAsmParser::Delimiter::Paren, parseArg))
+    return failure();
+
+  // The results, each with its name if it has one
+  // Example: `-> (out0: <i32>, end: <>)`
+  SmallVector<Type> resTypes;
+  SmallVector<DictionaryAttr> resAttrs;
+  SmallVector<Attribute> resNames;
+  auto parseRes = [&](bool inParens) -> ParseResult {
+    // Example: `out0`
+    std::string name;
+    if (succeeded(parser.parseOptionalKeywordOrString(&name))) {
+      if (parser.parseColon())
+        return failure();
+    } else {
+      name = "out" + std::to_string(resTypes.size());
+    }
+    resNames.push_back(builder.getStringAttr(name));
+    // Example: `<i32>`
+    if (parseFuncPortType(parser, resTypes.emplace_back()))
+      return failure();
+    // Its attributes, if any, as for the arguments. Without parentheses, a
+    // `{` starts the body
+    NamedAttrList attrs;
+    if (inParens && parser.parseOptionalAttrDict(attrs))
+      return failure();
+    resAttrs.push_back(attrs.getDictionary(ctx));
+    return success();
+  };
+  if (succeeded(parser.parseOptionalArrow())) {
+    // A single result may be written without parentheses
+    if (failed(parser.parseOptionalLParen())) {
+      if (parseRes(/*inParens=*/false))
+        return failure();
+    } else if (parser.parseCommaSeparatedList(
+                   [&]() { return parseRes(/*inParens=*/true); }) ||
+               parser.parseRParen()) {
+      return failure();
+    }
+  }
+
   mlir::call_interface_impl::addArgAndResultAttrs(
-      builder, result, args, resAttributes,
+      builder, result, args, resAttrs,
       handshake::FuncOp::getArgAttrsAttrName(result.name),
       handshake::FuncOp::getResAttrsAttrName(result.name));
-
-  // Set function type
   SmallVector<Type> argTypes;
-  for (auto arg : args)
+  for (OpAsmParser::Argument &arg : args)
     argTypes.push_back(arg.type);
-
   result.addAttribute(
       handshake::FuncOp::getFunctionTypeAttrName(result.name),
       TypeAttr::get(builder.getFunctionType(argTypes, resTypes)));
 
-  // Determine the names of the arguments. If no SSA values are present, use
-  // fallback names.
-  bool noSSANames =
-      llvm::any_of(args, [](auto arg) { return arg.ssaName.name.empty(); });
-  if (noSSANames) {
-    argNames = getFuncOpNames(builder, args.size(), "in");
-  } else {
-    llvm::transform(args, std::back_inserter(argNames), [&](auto arg) {
-      return builder.getStringAttr(arg.ssaName.name.drop_front());
-    });
-  }
-
-  // Parse attributes
+  // Example: `attributes {argNames = ["a", "start"]}`
   if (failed(parser.parseOptionalAttrDictWithKeyword(result.attributes)))
     return failure();
 
-  // If argNames and resNames wasn't provided manually, infer argNames attribute
-  // from the parsed SSA names and resNames from our naming convention.
-  if (!result.attributes.get("argNames"))
+  // The names of the arguments are their SSA names, unless given explicitly.
+  // Without SSA names (i.e., without a body), they follow a naming convention
+  if (!result.attributes.get("argNames")) {
+    bool hasSSANames =
+        llvm::all_of(args, [](auto arg) { return !arg.ssaName.name.empty(); });
+    SmallVector<Attribute> argNames;
+    if (hasSSANames) {
+      for (OpAsmParser::Argument &arg : args)
+        argNames.push_back(
+            builder.getStringAttr(arg.ssaName.name.drop_front()));
+    } else {
+      argNames = getFuncOpNames(builder, args.size(), "in");
+    }
     result.addAttribute("argNames", builder.getArrayAttr(argNames));
-  if (!result.attributes.get("resNames")) {
-    auto resNames = getFuncOpNames(builder, resTypes.size(), "out");
-    result.addAttribute("resNames", builder.getArrayAttr(resNames));
   }
+  if (!result.attributes.get("resNames"))
+    result.addAttribute("resNames", builder.getArrayAttr(resNames));
 
   // Parse the optional function body. The printer will not print the body if
   // its empty, so disallow parsing of empty body in the parser.
@@ -2233,14 +2586,92 @@ ParseResult FuncOp::parse(OpAsmParser &parser, OperationState &result) {
   if (body->empty())
     return parser.emitError(loc, "expected non-empty function body");
 
-  // If a body was parsed, the arg and res names need to be resolved
   return success();
 }
 
 void FuncOp::print(OpAsmPrinter &p) {
-  mlir::function_interface_impl::printFunctionOp(
-      p, *this, /*isVariadic=*/true, getFunctionTypeAttrName(),
-      getArgAttrsAttrName(), getResAttrsAttrName());
+  p << ' ';
+  if (std::optional<StringRef> visibility = getSymVisibility())
+    p << *visibility << ' ';
+  p.printSymbolName(getName());
+
+  // The names of the arguments are only printed as an attribute when they
+  // differ from the SSA names, e.g., when they are not valid SSA names (see
+  // `getAsmBlockArgumentNames`)
+  ArrayAttr argNames = getArgNames();
+  bool argNamesAreSSANames =
+      !isExternal() && argNames && argNames.size() == getNumArguments();
+  p << '(';
+  for (auto [idx, type] : llvm::enumerate(getArgumentTypes())) {
+    if (idx > 0)
+      p << ", ";
+    if (!isExternal()) {
+      BlockArgument arg = getArgument(idx);
+      p.printOperand(arg);
+      p << ": ";
+      if (argNamesAreSSANames) {
+        std::string ssaName;
+        llvm::raw_string_ostream os(ssaName);
+        p.printOperand(arg, os);
+        auto name = dyn_cast<StringAttr>(argNames[idx]);
+        argNamesAreSSANames = name && ssaName == ("%" + name.getValue()).str();
+      }
+    }
+    printFuncPortType(p, type);
+    if (DictionaryAttr attrs = getArgAttrDict(idx))
+      p.printOptionalAttrDict(attrs.getValue());
+  }
+  p << ')';
+
+  // The results are printed with their names, unless the names are malformed
+  ArrayAttr resNames = getResNames();
+  bool printResNames = resNames && resNames.size() == getNumResults() &&
+                       llvm::all_of(resNames, [](Attribute name) {
+                         return isa<StringAttr>(name);
+                       });
+  if (getNumResults() > 0) {
+    p << " -> (";
+    for (auto [idx, type] : llvm::enumerate(getResultTypes())) {
+      if (idx > 0)
+        p << ", ";
+      if (printResNames) {
+        p.printKeywordOrString(cast<StringAttr>(resNames[idx]).getValue());
+        p << ": ";
+      }
+      printFuncPortType(p, type);
+      if (DictionaryAttr attrs = getResultAttrDict(idx))
+        p.printOptionalAttrDict(attrs.getValue());
+    }
+    p << ')';
+  }
+
+  SmallVector<StringRef> elidedAttrs = {
+      SymbolTable::getSymbolAttrName(), getSymVisibilityAttrName(),
+      getFunctionTypeAttrName(), getArgAttrsAttrName(), getResAttrsAttrName()};
+  if (argNamesAreSSANames)
+    elidedAttrs.push_back("argNames");
+  if (printResNames)
+    elidedAttrs.push_back("resNames");
+  p.printOptionalAttrDictWithKeyword((*this)->getAttrs(), elidedAttrs);
+
+  Region &body = getBody();
+  if (!body.empty()) {
+    p << ' ';
+    p.printRegion(body, /*printEntryBlockArgs=*/false,
+                  /*printBlockTerminators=*/true);
+  }
+}
+
+void FuncOp::getAsmBlockArgumentNames(Region &region,
+                                      OpAsmSetValueNameFn setNameFn) {
+  // Corner case: invalid IR, whose names do not match the arguments
+  ArrayAttr argNames = getArgNames();
+  if (!argNames || argNames.size() != region.getNumArguments())
+    return;
+  for (auto [arg, name] : llvm::zip_equal(region.getArguments(), argNames)) {
+    if (auto nameAttr = dyn_cast<StringAttr>(name))
+      setNameFn(arg, nameAttr.getValue());
+  }
 }
 
 bool ConditionalBranchOp::isControl() {
@@ -2253,10 +2684,8 @@ LogicalResult ConstantOp::inferReturnTypes(
     DictionaryAttr attributes, mlir::OpaqueProperties properties,
     mlir::RegionRange regions,
     SmallVectorImpl<mlir::Type> &inferredReturnTypes) {
-  // `value` is an inherent attribute and therefore lives in the op's
-  // properties, not in the discardable attribute dictionary.
-  ConstantOpAdaptor adaptor(operands, attributes, properties, regions);
-  TypedAttr attr = adaptor.getValueAttr();
+  ConstantOp::Adaptor adaptor(operands, attributes, properties, regions);
+  auto attr = cast<TypedAttr>(adaptor.getValue());
 
   auto controlType = cast<ControlType>(operands[0].getType());
 
@@ -2350,27 +2779,6 @@ FunctionType InstanceOp::getModuleType() {
   return FunctionType::get(getContext(), getOperandTypes(), getResultTypes());
 }
 
-/// Finds the type of operation that produces the input by backtracking the
-/// def-use chain through potential bitwidth modification and/or fork
-/// operations.
-static Operation *backtrackToMemInput(Value input) {
-  Operation *inputOp = input.getDefiningOp();
-  while (isa_and_present<handshake::ExtSIOp, handshake::ExtUIOp,
-                         handshake::TruncIOp, handshake::ForkOp>(inputOp))
-    inputOp = inputOp->getOperand(0).getDefiningOp();
-  return inputOp;
-}
-
-/// Common verification logic for memory controllers and LSQs.
-static LogicalResult verifyMemOp(FuncMemoryPorts &ports) {
-  // At most we can connect to a single other memory interface
-  if (ports.interfacePorts.size() > 1)
-    return ports.memOp.emitError() << "Interface may have at most one port to "
-                                      "other memory interfaces, but has "
-                                   << ports.interfacePorts.size() << ".";
-  return success();
-}
-
 /// During construction of a memory interface's ports information, checks
 /// whether bitwidths are consistent between all signals of the same nature
 /// (e.g., address signals). A width of 0 is understood as "uninitialized", in
@@ -2411,208 +2819,147 @@ static handshake::ChannelType wrapChannel(Type type) {
 }
 
 void MemoryControllerOp::build(OpBuilder &odsBuilder, OperationState &odsState,
-                               Value memRef, Value memStart, ValueRange inputs,
-                               Value ctrlEnd, ArrayRef<unsigned> blocks,
-                               unsigned numLoads) {
-  // Memory operands
-  odsState.addOperands({memRef, memStart});
-  odsState.addOperands(inputs);
-  odsState.addOperands(ctrlEnd);
-
-  // Data outputs (get their type from memref)
-  MemRefType memrefType = cast<MemRefType>(memRef.getType());
-  MLIRContext *ctx = odsBuilder.getContext();
-  odsState.types.append(numLoads, wrapChannel(memrefType.getElementType()));
-  odsState.types.push_back(handshake::ControlType::get(ctx));
-
-  // Set "connectedBlocks" attribute
-  SmallVector<int> blocksAttribute;
-  for (unsigned size : blocks)
-    blocksAttribute.push_back(size);
-  odsState.addAttribute("connectedBlocks",
-                        odsBuilder.getI32ArrayAttr(blocksAttribute));
+                               Value memRef, Value memStart, ValueRange ctrl,
+                               ValueRange ldAddr, ValueRange stAddr,
+                               ValueRange stData, Value lsqLdAddr,
+                               Value lsqStAddr, Value lsqStData, Value ctrlEnd,
+                               ArrayAttr groups) {
+  // The data results have the type of the memory's elements
+  Type dataType =
+      wrapChannel(cast<MemRefType>(memRef.getType()).getElementType());
+  SmallVector<Type> ldDataTypes(ldAddr.size(), dataType);
+  Type lsqLdDataType = lsqLdAddr ? dataType : Type();
+  build(odsBuilder, odsState, ldDataTypes, lsqLdDataType,
+        handshake::ControlType::get(odsBuilder.getContext()), memRef, memStart,
+        ctrl, ldAddr, stAddr, stData, lsqLdAddr, lsqStAddr, lsqStData, ctrlEnd,
+        groups);
 }
 
-/// Attempts to derive the ports for a memory controller. Fails if some of the
-/// ports fails to be identified.
+/// Returns the memory access operation that produces \p input, looking through
+/// units with a single operand (e.g., buffers, forks, and extensions), or
+/// nullptr if there is none. The port of a memory interface is identified by
+/// its operand segment, so this only serves the users of the port's operation.
+template <typename AccessOp>
+static AccessOp findAccessOp(Value input) {
+  Operation *op = input.getDefiningOp();
+  while (op && !isa<AccessOp>(op) && op->getNumOperands() == 1)
+    op = op->getOperand(0).getDefiningOp();
+  return dyn_cast_if_present<AccessOp>(op);
+}
+
+/// Derives the ports of a memory controller from its operand segments and
+/// groups. Fails if the bitwidths of the ports of the same kind differ.
 static LogicalResult getMCPorts(MCPorts &mcPorts) {
-  unsigned nextBlockIdx = 0, resIdx = 0;
-  std::optional<unsigned> currentBlockID;
-  GroupMemoryPorts *currentGroup = nullptr;
-  ValueRange memResults = mcPorts.memOp->getResults();
-  SmallVector<unsigned> blocks = mcPorts.getMCOp().getMCBlocks();
-
-  // Moves forward in our list of blocks, checking that we do not overflow it.
-  auto getNextBlockID = [&]() -> LogicalResult {
-    if (nextBlockIdx == blocks.size())
-      return mcPorts.memOp.emitError()
-             << "MC connects to more blocks than it declares.";
-    currentBlockID = blocks[nextBlockIdx++];
-    return success();
+  handshake::MemoryControllerOp mcOp = mcPorts.getMCOp();
+  // Index of the first operand (result) of each segment
+  auto operandStart = [&](unsigned segment) {
+    return mcOp.getODSOperandIndexAndLength(segment).first;
   };
+  unsigned ctrlStart = operandStart(2), ldAddrStart = operandStart(3),
+           stAddrStart = operandStart(4), stDataStart = operandStart(5);
+  unsigned ldDataStart = mcOp.getODSResultIndexAndLength(0).first;
 
-  // Iterate over all memory inputs and figure out which ports are connected to
-  // the memory controller
-  auto inputIter = llvm::enumerate(mcPorts.memOp->getOperands());
-  auto currentIt = inputIter.begin();
-
-  // Skip the memref and memory start signals as well as the control end signal
-  ++(++currentIt);
-  unsigned lastIterOprd = mcPorts.memOp->getNumOperands() - 1;
-  for (; currentIt != inputIter.end(); ++currentIt) {
-    auto input = *currentIt;
-    if (input.index() == lastIterOprd)
-      break;
-    Operation *portOp = backtrackToMemInput(input.value());
-
-    // Identify the block the input operation belongs to
-    unsigned portOpBlock = 0;
-    if (portOp) {
-      auto ctrlBlock =
-          dyn_cast_if_present<IntegerAttr>(portOp->getAttr(BB_ATTR_NAME));
-      if (ctrlBlock) {
-        portOpBlock = ctrlBlock.getUInt();
-      } else if (isa<handshake::LoadOp, handshake::StoreOp>(portOp)) {
-        return portOp->emitError() << "Input operation of memory interface "
-                                      "does not belong to any basic block.";
-      }
-    }
-
-    // Checks wheter an access port belongs to the correct block
-    auto checkAccessPort = [&]() -> LogicalResult {
-      if (portOpBlock != *currentBlockID)
-        return mcPorts.memOp->emitError()
-               << "Access port belongs to block " << portOpBlock
-               << ", but expected it to be part of block " << *currentBlockID;
-      return success();
-    };
-
-    auto handleLoad = [&](handshake::LoadOp loadOp) -> LogicalResult {
-      if (failed(checkAndSetBitwidth(input.value(), mcPorts.addrWidth)) ||
-          failed(checkAndSetBitwidth(memResults[resIdx], mcPorts.dataWidth)))
+  unsigned ctrlIdx = 0, loadIdx = 0, storeIdx = 0;
+  for (MemGroupAttr group : mcOp.getGroups().getAsRange<MemGroupAttr>()) {
+    if (group.getHasCtrl()) {
+      Value ctrl = mcOp.getCtrl()[ctrlIdx];
+      if (failed(checkAndSetBitwidth(ctrl, mcPorts.ctrlWidth)))
         return failure();
-
-      if (!currentGroup || portOpBlock != *currentBlockID) {
-        // If this is the first input or if the load belongs to a different
-        // block, allocate a new data stucture for the block's memory ports
-        // (without control)
-        if (failed(getNextBlockID()))
-          return failure();
-        mcPorts.groups.emplace_back();
-        currentGroup = &mcPorts.groups.back();
-      }
-
-      if (failed(checkAccessPort()))
-        return failure();
-
-      // Add a load port to the group
-      currentGroup->accessPorts.push_back(
-          LoadPort(loadOp, input.index(), resIdx++));
-      return success();
-    };
-
-    auto handleStore = [&](handshake::StoreOp storeOp) -> LogicalResult {
-      auto dataInput = *(++currentIt);
-      if (failed(checkAndSetBitwidth(input.value(), mcPorts.addrWidth)) ||
-          failed(checkAndSetBitwidth(dataInput.value(), mcPorts.dataWidth)))
-        return failure();
-
-      // All basic blocks with at least one store access must have a control
-      // input, so the block's memory ports must already be defined and point to
-      // the same block
-      if (!currentGroup)
-        return storeOp.emitError() << "Store port must be preceeded by control "
-                                      "port.";
-
-      if (failed(checkAccessPort()))
-        return failure();
-
-      // Add a store port to the block
-      currentGroup->accessPorts.push_back(StorePort(storeOp, input.index()));
-      return success();
-    };
-
-    auto handleLSQ = [&](handshake::LSQOp lsqOp) -> LogicalResult {
-      auto stAddrInput = *(++currentIt);
-      auto stDataInput = *(++currentIt);
-      if (failed(checkAndSetBitwidth(input.value(), mcPorts.addrWidth)) ||
-          failed(checkAndSetBitwidth(memResults[resIdx], mcPorts.dataWidth)) ||
-          failed(checkAndSetBitwidth(stAddrInput.value(), mcPorts.addrWidth)) ||
-          failed(checkAndSetBitwidth(stDataInput.value(), mcPorts.dataWidth)))
-        return failure();
-
-      // Add the port to the list of ports from other memory
-      // interfaces
-      mcPorts.interfacePorts.push_back(
-          LSQLoadStorePort(lsqOp, input.index(), resIdx++));
-      return success();
-    };
-
-    auto handleControl = [&](Operation *ctrlOp) -> LogicalResult {
-      if (failed(checkAndSetBitwidth(input.value(), mcPorts.ctrlWidth)) ||
-          failed(getNextBlockID()))
-        return failure();
-
-      // Allocate a new data stucture for the group's memory ports
-      mcPorts.groups.emplace_back(ControlPort(ctrlOp, input.index()));
-      currentGroup = &mcPorts.groups.back();
-      return success();
-    };
-
-    LogicalResult res = failure();
-    if (!portOp) {
-      // Control signal may come directly from function arguments
-      res = handleControl(portOp);
+      mcPorts.groups.emplace_back(
+          ControlPort(ctrl.getDefiningOp(), ctrlStart + ctrlIdx++));
     } else {
-      res = llvm::TypeSwitch<Operation *, LogicalResult>(portOp)
-                .Case<handshake::LoadOp>(handleLoad)
-                .Case<handshake::StoreOp>(handleStore)
-                .Case<handshake::LSQOp>(handleLSQ)
-                .Default(handleControl);
+      mcPorts.groups.emplace_back();
     }
+    GroupMemoryPorts &groupPorts = mcPorts.groups.back();
 
-    // Forward failure when parsing parts
-    if (failed(res))
-      return failure();
+    for (MemAccessKind kind : group.getAccesses()) {
+      if (kind == MemAccessKind::Load) {
+        Value addr = mcOp.getLdAddr()[loadIdx];
+        if (failed(checkAndSetBitwidth(addr, mcPorts.addrWidth)) ||
+            failed(checkAndSetBitwidth(mcOp.getLdData()[loadIdx],
+                                       mcPorts.dataWidth)))
+          return failure();
+        groupPorts.accessPorts.push_back(
+            LoadPort(findAccessOp<handshake::LoadOp>(addr),
+                     ldAddrStart + loadIdx, ldDataStart + loadIdx));
+        ++loadIdx;
+      } else {
+        Value addr = mcOp.getStAddr()[storeIdx];
+        if (failed(checkAndSetBitwidth(addr, mcPorts.addrWidth)) ||
+            failed(checkAndSetBitwidth(mcOp.getStData()[storeIdx],
+                                       mcPorts.dataWidth)))
+          return failure();
+        groupPorts.accessPorts.push_back(
+            StorePort(findAccessOp<handshake::StoreOp>(addr),
+                      stAddrStart + storeIdx, stDataStart + storeIdx));
+        ++storeIdx;
+      }
+    }
   }
 
-  // Check that all blocks have been accounted for
-  if (nextBlockIdx != blocks.size())
-    return mcPorts.memOp->emitError()
-           << "MC declares more blocks than it connects to.";
-  // Check that all memory results have been accounted for
-  if (resIdx != memResults.size() - 1)
-    return mcPorts.memOp->emitError()
-           << "When identifying memory ports, some memory results were "
-              "unnacounted for, this is not normal!";
+  // The accesses of an LSQ forwarded to the memory
+  if (Value lsqLdAddr = mcOp.getLsqLdAddr()) {
+    if (failed(checkAndSetBitwidth(lsqLdAddr, mcPorts.addrWidth)) ||
+        failed(checkAndSetBitwidth(mcOp.getLsqStAddr(), mcPorts.addrWidth)) ||
+        failed(checkAndSetBitwidth(mcOp.getLsqStData(), mcPorts.dataWidth)) ||
+        failed(checkAndSetBitwidth(mcOp.getLsqLdData(), mcPorts.dataWidth)))
+      return failure();
+    mcPorts.interfacePorts.push_back(
+        LSQLoadStorePort(findAccessOp<handshake::LSQOp>(lsqLdAddr),
+                         operandStart(6), operandStart(7), operandStart(8),
+                         mcOp.getODSResultIndexAndLength(1).first));
+  }
   return success();
 }
 
 LogicalResult MemoryControllerOp::verify() {
-  // Blocks must be unique
-  SmallVector<unsigned> blocks = getMCBlocks();
-  if (blocks.empty())
-    return emitError() << "Memory controller must have at least one block.";
+  ArrayAttr groups = getGroups();
+  if (groups.empty())
+    return emitError() << "Memory controller must have at least one group.";
+
+  // Each group is a distinct basic block, with a control port if it stores
   DenseSet<unsigned> uniqueBlocks;
-  for (unsigned blockID : blocks) {
-    if (auto [_, newBlock] = uniqueBlocks.insert(blockID); !newBlock)
-      return emitError() << "Block IDs must be unique but ID " << blockID
+  unsigned numCtrls = 0, numLoads = 0, numStores = 0;
+  for (MemGroupAttr group : groups.getAsRange<MemGroupAttr>()) {
+    std::optional<unsigned> block = group.getBlock();
+    if (!block)
+      return emitError() << "Every group of a memory controller must be a "
+                            "basic block.";
+    if (!uniqueBlocks.insert(*block).second)
+      return emitError() << "Block IDs must be unique but ID " << *block
                          << " was found at least twice in the list.";
+    // A block whose stores go through an LSQ has a control port without
+    // stores of its own
+    unsigned groupStores = group.getNumAccesses(MemAccessKind::Store);
+    if (groupStores > 0 && !group.getHasCtrl())
+      return emitError() << "Block " << *block
+                         << " stores, so it must have a control port.";
+    numCtrls += group.getHasCtrl();
+    numLoads += group.getNumAccesses(MemAccessKind::Load);
+    numStores += groupStores;
   }
 
-  // Try to get the memort ports: this will catch most issues
+  // The segments match the groups
+  if (getCtrl().size() != numCtrls)
+    return emitError() << "Expected " << numCtrls << " control ports, but got "
+                       << getCtrl().size() << ".";
+  if (getLdAddr().size() != numLoads || getLdData().size() != numLoads)
+    return emitError() << "Expected " << numLoads
+                       << " load address operands and data results.";
+  if (getStAddr().size() != numStores || getStData().size() != numStores)
+    return emitError() << "Expected " << numStores
+                       << " store address and data operands.";
+
+  // The ports to an LSQ are all present or all absent
+  unsigned numLSQPorts = (bool)getLsqLdAddr() + (bool)getLsqStAddr() +
+                         (bool)getLsqStData() + (bool)getLsqLdData();
+  if (numLSQPorts != 0 && numLSQPorts != 4)
+    return emitError() << "The ports to an LSQ must all be present or all be "
+                          "absent.";
+
+  // Checks the bitwidths of the ports
   MCPorts mcPorts(*this);
-  if (failed(getMCPorts(mcPorts)) || failed(verifyMemOp(mcPorts)))
-    return failure();
-
-  // If there is a port to another memory interface it must be to an LSQ
-  if (!mcPorts.interfacePorts.empty()) {
-    if (!isa<LSQLoadStorePort>(mcPorts.interfacePorts.front()))
-      return emitError()
-             << "The only memory interface port the memory controller "
-                "supports is to an LSQ.";
-  }
-  return success();
+  return getMCPorts(mcPorts);
 }
 
 dynamatic::MCPorts MemoryControllerOp::getPorts() {
@@ -2669,284 +3016,267 @@ MemoryControllerOp::getLoadPortSlotNamer(size_t index) {
 // LSQOp
 //===----------------------------------------------------------------------===//
 
-static void buildLSQGroupSizes(OpBuilder &odsBuilder, OperationState &odsState,
-                               ArrayRef<unsigned> groupSizes) {
-  SmallVector<int> sizesAttribute;
-  for (unsigned size : groupSizes)
-    sizesAttribute.push_back(size);
-  odsState.addAttribute(LSQOp::getGroupSizesAttrName(odsState.name).strref(),
-                        odsBuilder.getI32ArrayAttr(sizesAttribute));
+/// Returns the smallest queue depth the LSQ generators accept for accesses of
+/// the given kind in the given groups: the maximum number of such accesses in
+/// a group plus one, and at least two.
+static unsigned getMinQueueDepth(ArrayAttr groups, MemAccessKind kind) {
+  unsigned maxAccessesPerGroup = 0;
+  for (MemGroupAttr group : groups.getAsRange<MemGroupAttr>())
+    maxAccessesPerGroup =
+        std::max(maxAccessesPerGroup, group.getNumAccesses(kind));
+  return std::max(maxAccessesPerGroup + 1, 2u);
+}
+
+SmallVector<unsigned> LSQOp::getNumAccessesPerGroup(MemAccessKind kind) {
+  SmallVector<unsigned> numAccesses;
+  for (MemGroupAttr group : getGroups().getAsRange<MemGroupAttr>())
+    numAccesses.push_back(group.getNumAccesses(kind));
+  return numAccesses;
+}
+
+SmallVector<SmallVector<unsigned>>
+LSQOp::getPortIndicesPerGroup(MemAccessKind kind) {
+  SmallVector<SmallVector<unsigned>> portIndices;
+  // The accesses of a kind are numbered over all groups, in group order
+  unsigned portIdx = 0;
+  for (MemGroupAttr group : getGroups().getAsRange<MemGroupAttr>()) {
+    SmallVector<unsigned> &groupPortIndices = portIndices.emplace_back();
+    for (unsigned i = 0, e = group.getNumAccesses(kind); i < e; ++i)
+      groupPortIndices.push_back(portIdx++);
+  }
+  return portIndices;
+}
+
+SmallVector<std::optional<unsigned>>
+LSQOp::getFirstAccessPositions(MemAccessKind kind) {
+  SmallVector<std::optional<unsigned>> positions;
+  for (MemGroupAttr group : getGroups().getAsRange<MemGroupAttr>()) {
+    ArrayRef<MemAccessKind> accesses = group.getAccesses();
+    const auto *firstAccess = llvm::find(accesses, kind);
+    if (firstAccess == accesses.end())
+      positions.push_back(std::nullopt);
+    else
+      positions.push_back(std::distance(accesses.begin(), firstAccess));
+  }
+  return positions;
+}
+
+SmallVector<SmallVector<unsigned>> LSQOp::getNumStoresBeforeLoads() {
+  SmallVector<SmallVector<unsigned>> numStoresBeforeLoads;
+  for (MemGroupAttr group : getGroups().getAsRange<MemGroupAttr>()) {
+    SmallVector<unsigned> &groupNumStores = numStoresBeforeLoads.emplace_back();
+    unsigned numStores = 0;
+    for (MemAccessKind kind : group.getAccesses()) {
+      if (kind == MemAccessKind::Load)
+        groupNumStores.push_back(numStores);
+      else
+        ++numStores;
+    }
+  }
+  return numStoresBeforeLoads;
+}
+
+unsigned LSQOp::getMinLoadQueueDepth() {
+  return getMinQueueDepth(getGroups(), MemAccessKind::Load);
+}
+
+unsigned LSQOp::getMinStoreQueueDepth() {
+  return getMinQueueDepth(getGroups(), MemAccessKind::Store);
+}
+
+banba_config::KernelConfigAttr
+LSQOp::buildBanbaKernelConfig(StringRef rtlUnitName) {
+  // Get builder for making array attributes
+  Builder builder(getContext());
+
+  // Get the ports for getting the data and addr widths
+  LSQPorts ports = getPorts();
+
+  // Helper function for converting from ArrayRef to DenseI32ArrayAttr
+  auto toArray = [&](ArrayRef<unsigned> values) {
+    SmallVector<int32_t> converted(values.begin(), values.end());
+    return builder.getDenseI32ArrayAttr(converted);
+  };
+
+  // Helper function for converting from ArrayRef of ArrayRef
+  // to list of DenseI32ArrayAttr
+  auto toArrays = [&](ArrayRef<SmallVector<unsigned>> rows) {
+    SmallVector<DenseI32ArrayAttr> converted;
+    for (ArrayRef<unsigned> row : rows)
+      converted.push_back(toArray(row));
+    return converted;
+  };
+
+  return banba_config::KernelConfigAttr::get(
+      getContext(),
+      /*name=*/rtlUnitName,
+      /*connectsToMC=*/isConnectedToMC(),
+      /*dataWidth=*/ports.dataWidth,
+      /*addrWidth=*/ports.addrWidth,
+      /*numGroups=*/getGroups().size(),
+      /*numLdPorts=*/getLdAddr().size(),
+      /*numStPorts=*/getStAddr().size(),
+      /*numLdsPerGroup=*/toArray(getNumAccessesPerGroup(MemAccessKind::Load)),
+      /*numStsPerGroup=*/toArray(getNumAccessesPerGroup(MemAccessKind::Store)),
+      /*ldOrder=*/toArrays(getNumStoresBeforeLoads()),
+      /*ldPortIdx=*/toArrays(getPortIndicesPerGroup(MemAccessKind::Load)),
+      /*stPortIdx=*/toArrays(getPortIndicesPerGroup(MemAccessKind::Store)));
 }
 
 void LSQOp::build(OpBuilder &odsBuilder, OperationState &odsState, Value memref,
-                  Value memStart, ValueRange inputs, Value ctrlEnd,
-                  ArrayRef<unsigned> groupSizes, unsigned numLoads) {
-  // Memory operands
-  odsState.addOperands({memref, memStart});
-  odsState.addOperands(inputs);
-  odsState.addOperands(ctrlEnd);
-
-  // Data outputs (get their type from memref)
-  MemRefType memrefType = cast<MemRefType>(memref.getType());
-  MLIRContext *ctx = odsBuilder.getContext();
-  odsState.types.append(numLoads, wrapChannel(memrefType.getElementType()));
-  odsState.types.push_back(handshake::ControlType::get(ctx));
-  buildLSQGroupSizes(odsBuilder, odsState, groupSizes);
+                  Value memStart, ValueRange ctrl, ValueRange ldAddr,
+                  ValueRange stAddr, ValueRange stData, Value ctrlEnd,
+                  ArrayAttr groups, unsigned loadQueueDepth,
+                  unsigned storeQueueDepth) {
+  // The data results have the type of the memory's elements
+  Type dataType =
+      wrapChannel(cast<MemRefType>(memref.getType()).getElementType());
+  SmallVector<Type> ldDataTypes(ldAddr.size(), dataType);
+  build(odsBuilder, odsState, ldDataTypes, /*ldAddrToMC=*/Type(),
+        /*stAddrToMC=*/Type(), /*stDataToMC=*/Type(),
+        handshake::ControlType::get(odsBuilder.getContext()), memref, memStart,
+        ctrl, ldAddr, stAddr, stData, /*ldDataFromMC=*/Value(), ctrlEnd, groups,
+        loadQueueDepth, storeQueueDepth, /*banbaArchConfig=*/nullptr);
 }
 
 void LSQOp::build(OpBuilder &odsBuilder, OperationState &odsState,
-                  handshake::MemoryControllerOp mcOp, ValueRange inputs,
-                  ArrayRef<unsigned> groupSizes, unsigned numLoads) {
-  // Memory operands
-  odsState.addOperands(inputs);
-
-  // Data outputs (get their type from memref)
-  MemRefType memrefType = mcOp.getMemRefType();
+                  handshake::MemoryControllerOp mcOp, ValueRange ctrl,
+                  ValueRange ldAddr, ValueRange stAddr, ValueRange stData,
+                  ArrayAttr groups, unsigned loadQueueDepth,
+                  unsigned storeQueueDepth) {
+  // The data results have the type of the memory's elements, and the accesses
+  // forwarded to the MC have the address and data types. The LSQ is a slave
+  // interface in this case (the MC is the master), so it has no memory, start,
+  // or end signals. The MC's load data result is connected later on.
   MLIRContext *ctx = odsBuilder.getContext();
-  Type dataType = wrapChannel(memrefType.getElementType());
-  odsState.types.append(numLoads, dataType);
-
-  // Add results for load/store address and store data
+  Type dataType = wrapChannel(mcOp.getMemRefType().getElementType());
   Type addrType = handshake::ChannelType::getAddrChannel(ctx);
-  odsState.types.append(2, addrType);
-  odsState.types.push_back(dataType);
-
-  // The LSQ is a slave interface in this case (the MC is the master), so it
-  // doesn't produce a completion signal
-
-  buildLSQGroupSizes(odsBuilder, odsState, groupSizes);
+  SmallVector<Type> ldDataTypes(ldAddr.size(), dataType);
+  build(odsBuilder, odsState, ldDataTypes, addrType, addrType, dataType,
+        /*ownMemEnd=*/Type(), /*ownMemRef=*/Value(), /*ownMemStart=*/Value(),
+        ctrl, ldAddr, stAddr, stData, mcOp.getLsqLdData(),
+        /*ownCtrlEnd=*/Value(), groups, loadQueueDepth, storeQueueDepth,
+        /*banbaArchConfig=*/nullptr);
 }
 
-ParseResult LSQOp::parse(OpAsmParser &parser, OperationState &result) {
-  SmallVector<OpAsmParser::UnresolvedOperand> operands;
-  SmallVector<Type> resultTypes, operandTypes;
-  llvm::SMLoc allOperandLoc = parser.getCurrentLocation();
-
-  // Parse reference to memory region
-  if (parser.parseLSquare())
-    return failure();
-  if (parser.parseOptionalKeyword("MC")) {
-    // We expect something of the form "memref operand : memref type"
-    OpAsmParser::UnresolvedOperand memrefOperand;
-    Type memrefType;
-    if (parser.parseOperand(memrefOperand) || parser.parseColon() ||
-        parser.parseType(memrefType))
-      return failure();
-    operands.push_back(memrefOperand);
-    operandTypes.push_back(memrefType);
-  }
-  if (parser.parseRSquare())
-    return failure();
-
-  // Parse memory operands
-  if (parser.parseLParen() || parser.parseOperandList(operands) ||
-      parser.parseRParen())
-    return failure();
-
-  // Parse group sizes and other attributes
-  if (parser.parseOptionalAttrDict(result.attributes))
-    return failure();
-
-  // Parse operand and result types (function type)
-  FunctionType funType;
-  if (parser.parseColonType(funType))
-    return failure();
-  llvm::copy(funType.getInputs(), std::back_inserter(operandTypes));
-  llvm::copy(funType.getResults(), std::back_inserter(resultTypes));
-
-  // Set result types and resolve operand types
-  result.addTypes(resultTypes);
-  if (parser.resolveOperands(operands, operandTypes, allOperandLoc,
-                             result.operands))
-    return failure();
-  return success();
-}
-
-void LSQOp::print(OpAsmPrinter &p) {
-  // Print reference to memory region
-  bool connectsToMC = isConnectedToMC();
-  if (connectsToMC) {
-    p << "[MC] ";
-  } else {
-    Value memref = getInputs().front();
-    p << "[" << memref << " : " << memref.getType() << "] ";
-  }
-
-  // Print memory operands
-  ValueRange inputs = getOperands();
-  if (!connectsToMC) {
-    // Skip the memref if present
-    inputs = inputs.drop_front();
-  }
-  p << "(";
-  for (Value oprd : inputs.drop_back(1))
-    p << oprd << ", ";
-  p << inputs.back() << ") ";
-
-  // Print group sizes and other attributes
-  p.printOptionalAttrDict((*this)->getAttrs());
-
-  // Print result types
-  p << " : ";
-  p.printFunctionalType(inputs.getTypes(), getResults().getTypes());
-}
-
-/// Attempts to derive the ports for an LSQ. Fails if some of the ports fails to
-/// be identified.
+/// Derives the ports of an LSQ from its operand segments and groups. Fails if
+/// the bitwidths of the ports of the same kind differ.
 static LogicalResult getLSQPorts(LSQPorts &lsqPorts) {
-  unsigned nextGroupIdx = 0, resIdx = 0;
-  std::optional<unsigned> currentGroupRemaining;
-  GroupMemoryPorts *currentGroup = nullptr;
-  ValueRange memResults = lsqPorts.memOp->getResults();
-  SmallVector<unsigned> groupSizes = lsqPorts.getLSQOp().getLSQGroupSizes();
-
-  auto checkGroupIsValid = [&]() -> LogicalResult {
-    if (!currentGroupRemaining)
-      return lsqPorts.memOp->emitError()
-             << "Access port must be precedeed by control port to start group";
-    if (*currentGroupRemaining == 0)
-      return lsqPorts.memOp->emitError()
-             << "There are more access ports in group " << nextGroupIdx - 1
-             << " than what the LSQ declares.";
-    return success();
+  handshake::LSQOp lsqOp = lsqPorts.getLSQOp();
+  // Index of the first operand (result) of each segment
+  auto operandStart = [&](unsigned segment) {
+    return lsqOp.getODSOperandIndexAndLength(segment).first;
   };
+  auto resultStart = [&](unsigned segment) {
+    return lsqOp.getODSResultIndexAndLength(segment).first;
+  };
+  unsigned ctrlStart = operandStart(2), ldAddrStart = operandStart(3),
+           stAddrStart = operandStart(4), stDataStart = operandStart(5);
+  unsigned ldDataStart = resultStart(0);
 
-  // Iterate over all memory inputs and figure out which ports are connected to
-  // the memory controller
-  auto inputIter = llvm::enumerate(lsqPorts.memOp->getOperands());
-  auto currentIt = inputIter.begin();
-  auto iterEnd = inputIter.end();
-
-  unsigned lastIterOprd = lsqPorts.memOp->getNumOperands();
-  if (lsqPorts.memOp.isMasterInterface()) {
-    // Skip the memref and memory start signals as well as the ctrl end signal
-    ++(++currentIt);
-    --lastIterOprd;
-  }
-  for (; currentIt != iterEnd; ++currentIt) {
-    auto input = *currentIt;
-    if (input.index() == lastIterOprd)
-      break;
-
-    auto handleLoad = [&](handshake::LoadOp loadOp) -> LogicalResult {
-      if (failed(checkAndSetBitwidth(input.value(), lsqPorts.addrWidth)) ||
-          failed(checkAndSetBitwidth(memResults[resIdx], lsqPorts.dataWidth)) ||
-          failed(checkGroupIsValid()))
-        return failure();
-
-      // Add a load port to the group
-      currentGroup->accessPorts.push_back(
-          LoadPort(loadOp, input.index(), resIdx++));
-      --(*currentGroupRemaining);
-      return success();
-    };
-
-    auto handleStore = [&](handshake::StoreOp storeOp) -> LogicalResult {
-      auto dataInput = *(++currentIt);
-      if (failed(checkAndSetBitwidth(input.value(), lsqPorts.addrWidth)) ||
-          failed(checkAndSetBitwidth(dataInput.value(), lsqPorts.dataWidth)) ||
-          failed(checkGroupIsValid()))
-        return failure();
-
-      // Add a store port to the group and decrement our group size by one
-      currentGroup->accessPorts.push_back(StorePort(storeOp, input.index()));
-      --(*currentGroupRemaining);
-      return success();
-    };
-
-    auto handleMC = [&](handshake::MemoryControllerOp mcOp) -> LogicalResult {
-      if (failed(checkAndSetBitwidth(input.value(), lsqPorts.dataWidth)) ||
-          failed(checkAndSetBitwidth(memResults[resIdx], lsqPorts.addrWidth)) ||
-          failed(checkAndSetBitwidth(memResults[resIdx + 1],
-                                     lsqPorts.addrWidth)) ||
-          failed(
-              checkAndSetBitwidth(memResults[resIdx + 2], lsqPorts.dataWidth)))
-        return failure();
-
-      // Add the port to the list of ports from other memory interfaces
-      lsqPorts.interfacePorts.push_back(
-          MCLoadStorePort(mcOp, resIdx, input.index()));
-      resIdx += 3;
-      return success();
-    };
-
-    auto handleControl = [&](Operation *ctrlOp) -> LogicalResult {
-      if (failed(checkAndSetBitwidth(input.value(), lsqPorts.ctrlWidth)))
-        return failure();
-
-      // Moves forward in our list of groups, checking that we do not overflow
-      // it and that the previous one (if any) was completed
-      if (nextGroupIdx == groupSizes.size())
-        return lsqPorts.memOp.emitError()
-               << "LSQ has more groups than it declares.";
-      if (currentGroupRemaining && *currentGroupRemaining != 0)
-        return lsqPorts.memOp.emitError()
-               << "Group " << nextGroupIdx - 1 << " is missing "
-               << *currentGroupRemaining
-               << " access ports compared to what the LSQ declares.";
-      currentGroupRemaining = groupSizes[nextGroupIdx++];
-
-      // Allocate a new data stucture for the group's memory ports
-      lsqPorts.groups.emplace_back(ControlPort(ctrlOp, input.index()));
-      currentGroup = &lsqPorts.groups.back();
-      return success();
-    };
-
-    Operation *portOp = backtrackToMemInput(input.value());
-    LogicalResult res = failure();
-    if (!portOp) {
-      // Control signal may come directly from function arguments
-      res = handleControl(portOp);
-    } else {
-      res = llvm::TypeSwitch<Operation *, LogicalResult>(portOp)
-                .Case<handshake::LoadOp>(handleLoad)
-                .Case<handshake::StoreOp>(handleStore)
-                .Case<handshake::MemoryControllerOp>(handleMC)
-                .Default(handleControl);
-    }
-
-    // Forward failure when parsing parts
-    if (failed(res))
+  unsigned ctrlIdx = 0, loadIdx = 0, storeIdx = 0;
+  for (MemGroupAttr group : lsqOp.getGroups().getAsRange<MemGroupAttr>()) {
+    Value ctrl = lsqOp.getCtrl()[ctrlIdx];
+    if (failed(checkAndSetBitwidth(ctrl, lsqPorts.ctrlWidth)))
       return failure();
+    lsqPorts.groups.emplace_back(
+        ControlPort(ctrl.getDefiningOp(), ctrlStart + ctrlIdx++));
+    GroupMemoryPorts &groupPorts = lsqPorts.groups.back();
+
+    for (MemAccessKind kind : group.getAccesses()) {
+      if (kind == MemAccessKind::Load) {
+        Value addr = lsqOp.getLdAddr()[loadIdx];
+        if (failed(checkAndSetBitwidth(addr, lsqPorts.addrWidth)) ||
+            failed(checkAndSetBitwidth(lsqOp.getLdData()[loadIdx],
+                                       lsqPorts.dataWidth)))
+          return failure();
+        groupPorts.accessPorts.push_back(
+            LoadPort(findAccessOp<handshake::LoadOp>(addr),
+                     ldAddrStart + loadIdx, ldDataStart + loadIdx));
+        ++loadIdx;
+      } else {
+        Value addr = lsqOp.getStAddr()[storeIdx];
+        if (failed(checkAndSetBitwidth(addr, lsqPorts.addrWidth)) ||
+            failed(checkAndSetBitwidth(lsqOp.getStData()[storeIdx],
+                                       lsqPorts.dataWidth)))
+          return failure();
+        groupPorts.accessPorts.push_back(
+            StorePort(findAccessOp<handshake::StoreOp>(addr),
+                      stAddrStart + storeIdx, stDataStart + storeIdx));
+        ++storeIdx;
+      }
+    }
   }
 
-  // Check that all groups have been accounted for
-  if (nextGroupIdx != groupSizes.size())
-    return lsqPorts.memOp->emitError()
-           << "LSQ declares more groups than it connects to.";
-  // Check that all memory results have been accounted for
-  unsigned expectedResIdx = memResults.size();
-  if (lsqPorts.memOp.isMasterInterface())
-    expectedResIdx -= 1;
-  if (resIdx != expectedResIdx) {
-    return lsqPorts.memOp->emitError()
-           << "Some memory results were unnacounted for when identifying ports";
+  // The accesses forwarded to an MC, whose load data comes back to the LSQ
+  if (Value ldDataFromMC = lsqOp.getLdDataFromMC()) {
+    if (failed(checkAndSetBitwidth(ldDataFromMC, lsqPorts.dataWidth)) ||
+        failed(
+            checkAndSetBitwidth(lsqOp.getLdAddrToMC(), lsqPorts.addrWidth)) ||
+        failed(
+            checkAndSetBitwidth(lsqOp.getStAddrToMC(), lsqPorts.addrWidth)) ||
+        failed(checkAndSetBitwidth(lsqOp.getStDataToMC(), lsqPorts.dataWidth)))
+      return failure();
+    lsqPorts.interfacePorts.push_back(MCLoadStorePort(
+        findAccessOp<handshake::MemoryControllerOp>(ldDataFromMC),
+        resultStart(1), operandStart(6)));
   }
   return success();
 }
 
 LogicalResult LSQOp::verify() {
-  // Group sizes must be strictly greater than 0
-  SmallVector<unsigned> sizes = getLSQGroupSizes();
-  if (sizes.empty())
+  ArrayAttr groups = getGroups();
+  if (groups.empty())
     return emitError() << "LSQ needs to have at least one group.";
-  for (unsigned size : sizes) {
-    if (size == 0)
-      return emitError() << "Group sizes must be stricly greater than 0.";
+
+  // Every group has a control port and at least one access
+  unsigned numLoads = 0, numStores = 0;
+  for (MemGroupAttr group : groups.getAsRange<MemGroupAttr>()) {
+    if (!group.getHasCtrl())
+      return emitError() << "Every LSQ group must have a control port.";
+    if (group.getAccesses().empty())
+      return emitError() << "Every LSQ group must have at least one access.";
+    numLoads += group.getNumAccesses(MemAccessKind::Load);
+    numStores += group.getNumAccesses(MemAccessKind::Store);
   }
 
-  // Try to get the memort ports: this will catch most issues
+  // The segments match the groups
+  if (getCtrl().size() != groups.size())
+    return emitError() << "Expected " << groups.size()
+                       << " control ports, but got " << getCtrl().size() << ".";
+  if (getLdAddr().size() != numLoads || getLdData().size() != numLoads)
+    return emitError() << "Expected " << numLoads
+                       << " load address operands and data results.";
+  if (getStAddr().size() != numStores || getStData().size() != numStores)
+    return emitError() << "Expected " << numStores
+                       << " store address and data operands.";
+
+  // An LSQ either talks to the memory (with its own memory, start, and end
+  // signals) or forwards its accesses to an MC
+  bool ownsMemory =
+      getOwnMemRef() && getOwnMemStart() && getOwnCtrlEnd() && getOwnMemEnd();
+  bool anyOwn =
+      getOwnMemRef() || getOwnMemStart() || getOwnCtrlEnd() || getOwnMemEnd();
+  bool forwardsToMC = getLdDataFromMC() && getLdAddrToMC() && getStAddrToMC() &&
+                      getStDataToMC();
+  bool anyToMC = getLdDataFromMC() || getLdAddrToMC() || getStAddrToMC() ||
+                 getStDataToMC();
+  if (!((ownsMemory && !anyToMC) || (forwardsToMC && !anyOwn)))
+    return emitError() << "An LSQ must either have its own memory, start, and "
+                          "end signals, or all ports to an MC.";
+
+  // The queues hold every access of a group plus one
+  if (getLoadQueueDepth() < getMinLoadQueueDepth())
+    return emitError() << "load queue depth " << getLoadQueueDepth()
+                       << " is below the minimum of " << getMinLoadQueueDepth();
+  if (getStoreQueueDepth() < getMinStoreQueueDepth())
+    return emitError() << "store queue depth " << getStoreQueueDepth()
+                       << " is below the minimum of "
+                       << getMinStoreQueueDepth();
+
+  // Checks the bitwidths of the ports
   LSQPorts lsqPorts(*this);
-  if (failed(getLSQPorts(lsqPorts)) || failed(verifyMemOp(lsqPorts)))
-    return failure();
-
-  // If there is a port to another memory interface it must be to an LSQ
-  if (!lsqPorts.interfacePorts.empty()) {
-    if (!isa<MCLoadStorePort>(lsqPorts.interfacePorts.front()))
-      return emitError() << "The only memory interface port the LSQ supports "
-                            "is to a memory controller.";
-  }
-  return success();
+  return getLSQPorts(lsqPorts);
 }
 
 dynamatic::LSQPorts LSQOp::getPorts() {
@@ -2957,11 +3287,52 @@ dynamatic::LSQPorts LSQOp::getPorts() {
 }
 
 handshake::MemoryControllerOp LSQOp::getConnectedMC() {
-  auto storeDataUsers = getResults().back().getUsers();
-  if (storeDataUsers.empty())
+  Value stDataToMC = getStDataToMC();
+  if (!stDataToMC || stDataToMC.use_empty())
     return nullptr;
-  return dyn_cast_if_present<dynamatic::handshake::MemoryControllerOp>(
-      *storeDataUsers.begin());
+  return dyn_cast<handshake::MemoryControllerOp>(
+      *stDataToMC.getUsers().begin());
+}
+
+/// Returns the slots of the queue of the load port that `loadOp` is connected
+/// to in the SMV model of `lsqOp`, from its input to its output. The SMV
+/// generator of the LSQ models the queue of each load port as a
+/// `fifo_break_dv` of the depth of the load queue: a chain of depth - 1
+/// transparent slots, then a slot that breaks the data and valid paths.
+std::vector<BufferSlotFullNamer>
+LSQOp::getLoadPortSlotNamers(handshake::LoadOp loadOp) {
+  auto name = (*this)->getAttrOfType<StringAttr>(NameAnalysis::ATTR_NAME);
+  assert(name && "name required for LSQ slot namers");
+  unsigned depth = getLoadQueueDepth();
+  // A depth of 1 gives a single slot of another kind (`one_slot_break_dv`)
+  assert(depth > 1 && "LSQ queues have at least two slots");
+
+  // The SMV model numbers the load ports in the order of the load addresses of
+  // the LSQ
+  ValueRange loadAddresses = getLdAddr();
+  auto loadAddress = llvm::find(loadAddresses, loadOp.getAddressResult());
+  assert(loadAddress != loadAddresses.end() &&
+         "the load is connected to a load port of the LSQ");
+  std::string queuePath =
+      llvm::formatv("inner_load_access_{0}.inner_fifo",
+                    std::distance(loadAddresses.begin(), loadAddress))
+          .str();
+
+  std::vector<BufferSlotFullNamer> slots;
+  // A chain of one transparent slot is generated as the slot itself
+  if (depth == 2) {
+    slots.emplace_back(name.str(), llvm::formatv("{0}.fifo.full", queuePath),
+                       "", /*slotSize=*/0);
+  } else {
+    for (unsigned i = 0; i + 1 < depth; ++i)
+      slots.emplace_back(name.str(),
+                         llvm::formatv("{0}.fifo.b{1}.full", queuePath, i), "",
+                         /*slotSize=*/0);
+  }
+  slots.emplace_back(name.str(),
+                     llvm::formatv("{0}.break_dv.outs_valid_i", queuePath), "",
+                     /*slotSize=*/0);
+  return slots;
 }
 
 SmallVector<Value> LSQOp::getControlPaths(Operation *ctrlOp) {
@@ -3052,7 +3423,17 @@ dynamatic::getMemoryPorts(handshake::MemoryOpInterface memOp) {
   llvm_unreachable("unknown memory interface type");
 }
 
-handshake::MemoryOpInterface dynamatic::findMemInterface(Value val) {
+std::optional<handshake::MemoryOpInterface>
+dynamatic::findMemInterface(Operation *memAccess) {
+  // the address output of the load or store goes to its memory interface
+  Value val;
+  if (auto loadOp = dyn_cast<handshake::LoadOp>(memAccess))
+    val = loadOp.getAddressResult();
+  else if (auto storeOp = dyn_cast<handshake::StoreOp>(memAccess))
+    val = storeOp.getAddressResult();
+  else
+    llvm_unreachable("findMemInterface takes a load or store");
+
   llvm::SmallDenseSet<Operation *, 2> explore(val.getUsers().begin(),
                                               val.getUsers().end());
   llvm::SmallDenseSet<Operation *, 2> visited;
@@ -3065,7 +3446,7 @@ handshake::MemoryOpInterface dynamatic::findMemInterface(Value val) {
             handshake::ForkOp, handshake::LazyForkOp>(op))
       explore.insert(op->getUsers().begin(), op->getUsers().end());
   }
-  return nullptr;
+  return std::nullopt;
 }
 
 MemoryPort::MemoryPort(Operation *portOp, ArrayRef<unsigned> oprdIndices,
@@ -3087,6 +3468,10 @@ handshake::LoadOp LoadPort::getLoadOp() const {
 StorePort::StorePort(handshake::StoreOp storeOp, unsigned addrInputIdx)
     : MemoryPort(storeOp, {addrInputIdx, addrInputIdx + 1}, {}, Kind::STORE) {}
 
+StorePort::StorePort(handshake::StoreOp storeOp, unsigned addrInputIdx,
+                     unsigned dataInputIdx)
+    : MemoryPort(storeOp, {addrInputIdx, dataInputIdx}, {}, Kind::STORE) {}
+
 handshake::StoreOp StorePort::getStoreOp() const {
   return cast<handshake::StoreOp>(portOp);
 }
@@ -3096,6 +3481,15 @@ LSQLoadStorePort::LSQLoadStorePort(dynamatic::handshake::LSQOp lsqOp,
                                    unsigned loadDataOutputIdx)
     : MemoryPort(lsqOp,
                  {loadAddrInputIdx, loadAddrInputIdx + 1, loadAddrInputIdx + 2},
+                 {loadDataOutputIdx}, Kind::LSQ_LOAD_STORE) {}
+
+LSQLoadStorePort::LSQLoadStorePort(dynamatic::handshake::LSQOp lsqOp,
+                                   unsigned loadAddrInputIdx,
+                                   unsigned storeAddrInputIdx,
+                                   unsigned storeDataInputIdx,
+                                   unsigned loadDataOutputIdx)
+    : MemoryPort(lsqOp,
+                 {loadAddrInputIdx, storeAddrInputIdx, storeDataInputIdx},
                  {loadDataOutputIdx}, Kind::LSQ_LOAD_STORE) {}
 
 handshake::LSQOp LSQLoadStorePort::getLSQOp() const {
@@ -3693,12 +4087,15 @@ LogicalResult ExtUIOp::verify() { return verifyExtOp(*this); }
 //===----------------------------------------------------------------------===//
 
 OpFoldResult TruncIOp::fold(FoldAdaptor adaptor) {
+  // trunci(trunci(x)) -> trunci(x)
   if (auto defTruncOp = getIn().getDefiningOp<TruncIOp>()) {
     // Bypass the preceeding truncation operation
     getInMutable().assign(defTruncOp.getIn());
     return getResult();
   }
 
+  // trunci(ext(x)) -> trunci(x) when x is wider than the result, or x when it
+  // has the result's type
   Operation *defOp = getIn().getDefiningOp();
   if (isa_and_present<ExtSIOp, ExtUIOp>(defOp)) {
     Value src = defOp->getOperand(0);
@@ -3709,18 +4106,14 @@ OpFoldResult TruncIOp::fold(FoldAdaptor adaptor) {
       getInMutable().assign(src);
       return getResult();
     }
-    if (srcWidth == dstWidth) {
-      // Bypass the preceeding extension operation and the truncation
+    // Bypass the preceeding extension operation and the truncation, if the
+    // extension's operand has the type of the truncation's result. A narrower
+    // operand would need a narrower extension, which a fold cannot create
+    if (src.getType() == getOut().getType())
       return src;
-    }
-    // The extension followed by the truncation amounts to a narrower
-    // extension, which a folder cannot create: a folded result must have the
-    // type of the result it replaces. `ArithExtToTruncOpt` (in the bitwidth
-    // optimization pass) rewrites this case.
-    return nullptr;
   }
 
-  // Identical operand and result types mean that the trunc is a no-op
+  // trunci(x) -> x when x has the result's width: the trunc is a no-op
   unsigned srcWidth = getIn().getType().getDataBitWidth();
   unsigned dstWidth = getOut().getType().getDataBitWidth();
   if (srcWidth == dstWidth)

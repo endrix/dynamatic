@@ -19,9 +19,6 @@
 #include "llvm/Support/JSON.h"
 #include <set>
 
-// NOTE: `llvm::json::fromJSON` for `unsigned` is provided by LLVM itself
-// since LLVM 19; Dynamatic no longer defines its own overload.
-
 namespace dynamatic {
 
 namespace json {

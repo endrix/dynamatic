@@ -1,6 +1,10 @@
 add_dynamatic_library(DynamaticExperimentalTestTransforms
   TestFtdExitMerges.cpp
   TestHandshakeSimulator.cpp
+  TestPrintFormalProperties.cpp
+
+  DEPENDS
+  DynamaticExperimentalTestTransformsPassIncGen
 
   LINK_LIBS PUBLIC
   MLIRIR
@@ -11,5 +15,5 @@ add_dynamatic_library(DynamaticExperimentalTestTransforms
   DynamaticSupport
   DynamaticHandshake
   DynamaticExperimentalSupport
-  DynamaticExperimentalConversion
+  DynamaticConversionUtils
 )

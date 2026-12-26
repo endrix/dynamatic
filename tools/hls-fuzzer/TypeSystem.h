@@ -7,17 +7,13 @@
 
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/FunctionExtras.h"
+#include "llvm/ADT/STLForwardCompat.h"
 
+#include <algorithm>
 #include <any>
+#include <vector>
 
 namespace dynamatic::gen {
-
-/// Empty tag type used to explicitly pass a type to a constructor whose
-/// template parameter could not otherwise be deduced. This used to be spelled
-/// `llvm::identity<T>`, which stopped being a class template in LLVM 22 (it is
-/// now the transparent functor mirroring `std::identity`).
-template <typename T>
-struct TypeTag {};
 
 /// Opaque wrapper which type-erases a context used during type checking.
 /// It allows users of 'AbstractTypeSystem' to pass contexts around between
@@ -170,6 +166,12 @@ constexpr std::size_t unwrapWeak(std::size_t dependency) {
   return dependency & ~weak(0);
 }
 
+template <typename ASTNode>
+class OpaqueTransferFn;
+
+template <typename ASTNode>
+class OpaqueOutputTransferFn;
+
 /// Class responsible for telling the generator how to calculate the input
 /// 'TypingContext' for a given subelement of 'ASTNode'.
 /// The subelement whose input-context we are calculating for is given by its
@@ -288,6 +290,19 @@ public:
     return computationFn(std::forward<Args>(args)...);
   }
 
+  /// Returns an 'OpaqueTransferFn' that runs 'f' in place of this transfer
+  /// function, handing it a callable computing this function's result so that
+  /// it can adjust what was computed. Exactly 'OpaqueTransferFn::wrap', with
+  /// the context type filled in from this class: only the extra dependencies
+  /// remain to be spelled out.
+  /// TODO: This should ideally return a 'TransferFn' to be able to easily chain
+  ///       'wrap's.
+  template <std::size_t... extraDependencies, typename F>
+  OpaqueTransferFn<ASTNode> wrap(F f) && {
+    return OpaqueTransferFn<ASTNode>(std::move(*this))
+        .template wrap<TypingContext, extraDependencies...>(std::move(f));
+  }
+
 private:
   static_assert(((unwrapWeak(inputIndices) <
                       std::tuple_size_v<typename ASTNode::SubElements> ||
@@ -332,6 +347,41 @@ using TypedContextTuple =
     std::array<const TypingContext *,
                std::tuple_size_v<typename ASTNode::SubElements> + 1>;
 
+/// Context a 'Projection' handed to 'OpaqueTransferFn::wrap' projects a
+/// 'TypingContext' down to, i.e. the one the wrapped transfer function was
+/// built for. Deducing it from the projection is what keeps it from having to
+/// be spelled out at every call site.
+template <typename TypingContext, typename Projection>
+using ProjectedContext = std::remove_const_t<
+    std::remove_reference_t<decltype(std::declval<const Projection &>()(
+        std::declval<const TypingContext &>()))>>;
+
+namespace detail {
+
+/// Returns, as a tuple, the arguments the calling convention of 'TransferFn'
+/// passes for the dependency 'index' (see that class): the input context for
+/// 'INPUT_DEPENDENCY', and otherwise the subelement's output context followed
+/// by its AST node .
+///
+/// The optionals are unwrapped for a non-weak dependency, which assumes that
+/// the required contexts and subelements have already been generated.
+template <std::size_t index, typename ASTNode, typename TypingContext>
+auto getDependencyArguments(
+    const SubElementsTuple<ASTNode> &subElements,
+    const TypedContextTuple<ASTNode, TypingContext> &contexts) {
+  if constexpr (index == INPUT_DEPENDENCY) {
+    return std::forward_as_tuple(*contexts.back());
+  } else if constexpr (isWeak(index)) {
+    return std::make_tuple(std::get<unwrapWeak(index)>(contexts),
+                           std::cref(std::get<unwrapWeak(index)>(subElements)));
+  } else {
+    return std::forward_as_tuple(*std::get<index>(contexts),
+                                 *std::get<index>(subElements));
+  }
+}
+
+} // namespace detail
+
 /// Opaque-wrapper over 'TransferFn' that can be constructed from any instance
 /// of 'TransferFn' with the same 'ASTNode'.
 /// Users should construct 'TransferFn' instances instead.
@@ -347,7 +397,7 @@ public:
   /*implicit*/ OpaqueTransferFn(
       TransferFn<TypingContext, ASTNode, inputIndices...> dep)
       : OpaqueTransferFn(
-            TypeTag<TypingContext>{},
+            llvm::type_identity<TypingContext>{},
             []() -> llvm::ArrayRef<std::size_t> {
               // Since the number (and values) of input indices are known at
               // compile time we can define and reference a statically allocated
@@ -363,27 +413,9 @@ public:
                 -> TypingContext {
               // Construct a tuple of all arguments that 'dep' should be called
               // with.
-              // This mainly uses 'inputIndices' to index into 'subElements' and
-              // 'contexts'.
-              // The logic here simply unwraps the optionals: It assumes that
-              // the required contexts and subelements have already been
-              // generated.
-              auto argTuple = std::tuple_cat([&](auto &&integral) {
-                constexpr std::size_t index = decltype(integral){};
-                if constexpr (index == INPUT_DEPENDENCY) {
-                  // Input context.
-                  return std::forward_as_tuple(*contexts.back());
-                } else if constexpr (isWeak(index)) {
-                  // Subelement context + ASTNode.
-                  return std::make_tuple(
-                      std::get<unwrapWeak(index)>(contexts),
-                      std::cref(std::get<unwrapWeak(index)>(subElements)));
-                } else {
-                  // Subelement context + ASTNode.
-                  return std::forward_as_tuple(*std::get<index>(contexts),
-                                               *std::get<index>(subElements));
-                }
-              }(std::integral_constant<std::size_t, inputIndices>{})...);
+              auto argTuple = std::tuple_cat(
+                  detail::getDependencyArguments<inputIndices, ASTNode>(
+                      subElements, contexts)...);
 
               return std::apply(dep, std::move(argTuple));
             }) {}
@@ -401,7 +433,7 @@ public:
   ///                 const TypedContextTuple<ASTNode, TypingContext> &)
   template <typename TypingContext, typename ConcreteTransferFn>
   explicit OpaqueTransferFn(
-      TypeTag<TypingContext>,
+      llvm::type_identity<TypingContext>,
       std::variant<llvm::ArrayRef<std::size_t>, std::vector<std::size_t>>
           inputIndices,
       ConcreteTransferFn &&f)
@@ -424,6 +456,69 @@ public:
     return std::visit(
         [](auto &&value) -> llvm::ArrayRef<std::size_t> { return value; },
         inputIndices);
+  }
+
+  /// Returns an 'OpaqueTransferFn' over 'TypingContext' that runs 'f' in place
+  /// of 'this', handing 'this' to it so that it can run it and adjust or
+  /// reinterpret what it computed.
+  ///
+  /// 'f' is called as
+  ///
+  ///   TypingContext(function_ref<SubContext()> wrapped, const Dependency &...)
+  ///
+  /// where the dependency arguments are exactly the ones 'TransferFn' passes
+  /// for 'extraDependencies'.
+  /// 'wrapped' is a callable taking no arguments and returning the context this
+  /// transfer function originally computed.
+  /// 'TypingContext' is the new context type that the returned wrapper should
+  /// accept.
+  ///
+  /// If 'this' was originally created for a different context type 'SubContext,
+  /// 'projection' can be used to map 'TypingContext' to 'SubContext'.
+  /// 'SubContext' cannot be specified explicitly but should simply be the type
+  /// returned by 'projection'.
+  /// It must be callable as 'const SubContext&(const TypingContext&)'.
+  ///
+  /// 'extraDependencies' are unioned into this transfer function's own, for a
+  /// wrapper that needs subelements the wrapped function did not ask for. Like
+  /// any dependency they are thereby also forced to be generated first.
+  template <typename TypingContext, std::size_t... extraDependencies,
+            typename F, typename Projection = llvm::identity>
+  OpaqueTransferFn wrap(F f, Projection projection = {}) && {
+    using SubContext = ProjectedContext<TypingContext, Projection>;
+
+    llvm::ArrayRef<std::size_t> own = getInputDependencies();
+    std::vector indices(own.begin(), own.end());
+    constexpr std::array<std::size_t, sizeof...(extraDependencies)> extra{
+        extraDependencies...};
+    indices.insert(indices.end(), extra.begin(), extra.end());
+    // Remove duplicates.
+    std::sort(indices.begin(), indices.end());
+    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+
+    return OpaqueTransferFn(
+        llvm::type_identity<TypingContext>{}, std::move(indices),
+        [wrapped = std::move(*this), f = std::move(f),
+         projection = std::move(projection)](
+            const SubElementsTuple<ASTNode> &subElements,
+            const TypedContextTuple<ASTNode, TypingContext> &contexts)
+            -> TypingContext {
+          auto callWrapped = [&] {
+            return wrapped.template call<SubContext>(
+                subElements,
+                mapTuplesIntoArray(
+                    [&](const TypingContext *context) -> const SubContext * {
+                      return context ? &projection(*context) : nullptr;
+                    },
+                    contexts));
+          };
+
+          return std::apply(
+              f, std::tuple_cat(
+                     std::tuple(llvm::function_ref<SubContext()>(callWrapped)),
+                     detail::getDependencyArguments<extraDependencies, ASTNode>(
+                         subElements, contexts)...));
+        });
   }
 
   /// Calculates the context from the currently calculated subelements and
@@ -519,6 +614,19 @@ public:
     return computationFn(std::forward<Args>(args)...);
   }
 
+  /// Returns an 'OpaqueOutputTransferFn' that runs 'f' in place of this
+  /// output transfer function, handing it a callable computing this
+  /// function's result so that it can adjust what was computed. Exactly
+  /// 'OpaqueOutputTransferFn::wrap', with the context type filled in from
+  /// this class: only the extra dependencies remain to be spelled out.
+  /// TODO: This should ideally return a 'OutputTransferFn' to be able to easily
+  ///       chain 'wrap's.
+  template <std::size_t... extraDependencies, typename F>
+  OpaqueOutputTransferFn<ASTNode> wrap(F f) && {
+    return OpaqueOutputTransferFn<ASTNode>(std::move(*this))
+        .template wrap<TypingContext, extraDependencies...>(std::move(f));
+  }
+
 private:
   std::function<ContextComputationFn> computationFn;
 };
@@ -537,7 +645,7 @@ public:
   /*implicit*/ OpaqueOutputTransferFn(
       OutputTransferFn<TypingContext, ASTNode, inputIndices...> &&dep)
       : OpaqueOutputTransferFn(
-            TypeTag<TypingContext>{},
+            llvm::type_identity<TypingContext>{},
             [dep = std::move(dep)](
                 const ASTNode &astNode,
                 const TypedContextTuple<ASTNode, TypingContext> &contexts)
@@ -559,7 +667,8 @@ public:
   ///   TypingContext(const ASTNode &,
   ///                 const TypedContextTuple<ASTNode, TypingContext> &)
   template <typename TypingContext, typename ConcreteTransferFn>
-  OpaqueOutputTransferFn(TypeTag<TypingContext>, ConcreteTransferFn &&f)
+  OpaqueOutputTransferFn(llvm::type_identity<TypingContext>,
+                         ConcreteTransferFn &&f)
       : computationFn(
             [f = std::forward<ConcreteTransferFn>(f)](
                 const ASTNode &astNode,
@@ -583,6 +692,54 @@ public:
   OpaqueContext operator()(const ASTNode &astNode,
                            const ContextTuple<ASTNode> &contexts) const {
     return computationFn(astNode, contexts);
+  }
+
+  /// Returns an 'OpaqueOutputTransferFn' over 'TypingContext' that runs 'f' in
+  /// place of 'this', handing 'this' to it so that it can run it and adjust or
+  /// reinterpret what it computed.
+  ///
+  /// 'f' is called as
+  ///
+  ///   TypingContext(function_ref<SubContext()> wrapped, const ASTNode &,
+  ///                 const TypingContext &...)
+  ///
+  /// which is 'OutputTransferFn's convention with 'wrapped' put in front: the
+  /// fully constructed AST node, then one output context per entry of
+  /// 'extraDependencies', with 'INPUT_DEPENDENCY' naming the input context.
+  ///
+  /// If 'this' was originally created for a different context type 'SubContext,
+  /// 'projection' can be used to map 'TypingContext' to 'SubContext'.
+  /// 'SubContext' cannot be specified explicitly but should simply be the type
+  /// returned by 'projection'.
+  /// It must be callable as 'const SubContext&(const TypingContext&)'.
+  template <typename TypingContext, std::size_t... extraDependencies,
+            typename F, typename Projection = llvm::identity>
+  OpaqueOutputTransferFn wrap(F f, Projection projection = {}) && {
+    using SubContext = ProjectedContext<TypingContext, Projection>;
+
+    return OpaqueOutputTransferFn(
+        llvm::type_identity<TypingContext>{},
+        [wrapped = std::move(*this), f = std::move(f),
+         projection = std::move(projection)](
+            const ASTNode &astNode,
+            const TypedContextTuple<ASTNode, TypingContext> &contexts)
+            -> TypingContext {
+          auto callWrapped = [&] {
+            return wrapped.template call<SubContext>(
+                astNode,
+                mapTuplesIntoArray(
+                    [&](const TypingContext *context) -> const SubContext * {
+                      return context ? &projection(*context) : nullptr;
+                    },
+                    contexts));
+          };
+
+          // Like 'OutputTransferFn', an output transfer function is handed
+          // output contexts only, 'INPUT_DEPENDENCY' clamping to the input one.
+          return f(
+              llvm::function_ref<SubContext()>(callWrapped), astNode,
+              *contexts[std::min(extraDependencies, contexts.size() - 1)]...);
+        });
   }
 
   /// More type-safe variant of the call operator that accepts and returns
@@ -629,6 +786,26 @@ struct CalculateDependencyArray<ASTNode, std::tuple<SubElements...>> {
 template <typename ASTNode>
 using TransferFnArray =
     typename details::CalculateDependencyArray<ASTNode>::type;
+
+namespace detail {
+
+/// Deduces the 'ASTNode' of a 'TransferFnArray' from its output transfer
+/// function. Only used in unevaluated contexts.
+template <typename ASTNode>
+ASTNode transferFnArrayASTNode(const OpaqueOutputTransferFn<ASTNode> &) {
+  llvm_unreachable("template mechanism only");
+}
+
+} // namespace detail
+
+/// 'ASTNode' of the 'TransferFnArray' instantiation 'TransferFns'.
+/// Since 'TransferFnArray' is an alias template, 'ASTNode' cannot be deduced
+/// from function parameters of that type. Functions wishing to deduce it should
+/// accept the tuple as a generic type parameter and use this alias instead.
+template <typename TransferFns>
+using TransferFnArrayASTNode = decltype(detail::transferFnArrayASTNode(
+    std::get<std::tuple_size_v<TransferFns> - 1>(
+        std::declval<const TransferFns &>())));
 
 /// Abstract base class for all type systems. Users of a type system such as
 /// the C generator use this interface in conjunction with 'OpaqueContext' to be
@@ -761,6 +938,17 @@ public:
   virtual TransferFnArray<ast::StructuredForStatement>
   getStructuredForStatementTransferFns() = 0;
 
+  virtual bool discardIfElseStatementOpaque(const OpaqueContext &context) = 0;
+
+  virtual TransferFnArray<ast::IfElseStatement>
+  getIfElseStatementTransferFns() = 0;
+
+  virtual bool discardLocalVariableDeclarationStatementOpaque(
+      const OpaqueContext &context) = 0;
+
+  virtual TransferFnArray<ast::LocalVariableDeclarationStatement>
+  getLocalVariableDeclarationStatementTransferFns() = 0;
+
   using ExpressionKey =
       std::variant<ast::Constant::Tag, ast::CastExpression::Tag,
                    ast::Variable::Tag, ast::ArrayReadExpression::Tag,
@@ -775,9 +963,11 @@ public:
   virtual ProbabilityTable<ExpressionKey>
   getExpressionProbabilityTableOpaque(const OpaqueContext &context) = 0;
 
-  using StatementKey = std::variant<ast::StructuredForStatement::Tag,
-                                    ast::ArrayAssignmentStatement::Tag,
-                                    ast::ScalarAssignmentStatement::Tag>;
+  using StatementKey =
+      std::variant<ast::StructuredForStatement::Tag, ast::IfElseStatement::Tag,
+                   ast::LocalVariableDeclarationStatement::Tag,
+                   ast::ArrayAssignmentStatement::Tag,
+                   ast::ScalarAssignmentStatement::Tag>;
 
   /// Returns the probability table for a given statement, represented by their
   /// tag, to be selected.
@@ -924,24 +1114,57 @@ public:
   using Super = TypeSystem;
   using Context = TypingContext;
 
+  /// Returns the transfer function used for every subelement of 'ASTNode' by
+  /// default.
+  /// A derived class may override it to globally change the default.
+  ///
+  /// This implementation simply forwards the input context to the subelement.
+  template <typename ASTNode>
+  static auto defaultTransferFn() {
+    return copyFromInput<ASTNode>();
+  }
+
+  /// Output-context counterpart of 'defaultTransferFn'.
+  ///
+  /// This implementation copies the input context to the output.
+  template <typename ASTNode>
+  static auto defaultOutputTransferFn() {
+    return copyInputToOutput<ASTNode>();
+  }
+
+private:
+  /// Shorthands dispatching to the most derived class' 'defaultTransferFn'
+  /// and 'defaultOutputTransferFn'; they keep the default 'get*TransferFns'
+  /// implementations below readable.
+  template <typename ASTNode>
+  auto defaultFn() {
+    return self().template defaultTransferFn<ASTNode>();
+  }
+
+  template <typename ASTNode>
+  auto defaultOutputFn() {
+    return self().template defaultOutputTransferFn<ASTNode>();
+  }
+
+public:
   // Methods that can be overwritten in subclasses. Note these are not virtual
   // since we use CRTP-techniques to call these. They may be but are not
   // required to be static.
 
   TransferFnArray<ast::Function> getFunctionTransferFns() override {
     return {
-        /*return type=*/copyFromInput<ast::Function>(),
-        /*statement list=*/copyFromInput<ast::Function>(),
-        /*return statement=*/copyFromInput<ast::Function>(),
-        /*output=*/copyInputToOutput<ast::Function>(),
+        /*return type=*/defaultFn<ast::Function>(),
+        /*statement list=*/defaultFn<ast::Function>(),
+        /*return statement=*/defaultFn<ast::Function>(),
+        /*output=*/defaultOutputFn<ast::Function>(),
     };
   }
 
   TransferFnArray<ast::ReturnStatement>
   getReturnStatementTransferFns() override {
     return {
-        /*return value=*/copyFromInput<ast::ReturnStatement>(),
-        /*output=*/copyInputToOutput<ast::ReturnStatement>(),
+        /*return value=*/defaultFn<ast::ReturnStatement>(),
+        /*output=*/defaultOutputFn<ast::ReturnStatement>(),
     };
   }
 
@@ -951,7 +1174,7 @@ public:
   }
 
   TransferFnArray<ast::ScalarType> getScalarTypeTransferFns() override {
-    return /*output=*/copyInputToOutput<ast::ScalarType>();
+    return /*output=*/defaultOutputFn<ast::ScalarType>();
   }
 
   bool discardReturnType(const ast::ReturnType &returnType,
@@ -965,7 +1188,7 @@ public:
   }
 
   TransferFnArray<ast::ReturnType> getReturnTypeTransferFns() override {
-    return /*output=*/copyInputToOutput<ast::ReturnType>();
+    return /*output=*/defaultOutputFn<ast::ReturnType>();
   }
 
   static bool discardBinaryExpression(ast::BinaryExpression::Op,
@@ -976,9 +1199,9 @@ public:
   TransferFnArray<ast::BinaryExpression>
   getBinaryExpressionTransferFns(ast::BinaryExpression::Op op) override {
     // Default implementation: Simply propagates the context to the subelements.
-    return {/*lhs=*/copyFromInput<ast::BinaryExpression>(),
-            /*rhs=*/copyFromInput<ast::BinaryExpression>(),
-            /*output=*/copyInputToOutput<ast::BinaryExpression>()};
+    return {/*lhs=*/defaultFn<ast::BinaryExpression>(),
+            /*rhs=*/defaultFn<ast::BinaryExpression>(),
+            /*output=*/defaultOutputFn<ast::BinaryExpression>()};
   }
 
   static bool discardUnaryExpression(ast::UnaryExpression::Op,
@@ -989,8 +1212,8 @@ public:
   TransferFnArray<ast::UnaryExpression>
   getUnaryExpressionTransferFns(ast::UnaryExpression::Op op) override {
     return {
-        /*operand=*/copyFromInput<ast::UnaryExpression>(),
-        /*output=*/copyInputToOutput<ast::UnaryExpression>(),
+        /*operand=*/defaultFn<ast::UnaryExpression>(),
+        /*output=*/defaultOutputFn<ast::UnaryExpression>(),
     };
   }
 
@@ -998,8 +1221,8 @@ public:
 
   TransferFnArray<ast::Variable> getVariableTransferFns() override {
     return {
-        /*parameter=*/copyFromInput<ast::Variable>(),
-        /*output=*/copyInputToOutput<ast::Variable>(),
+        /*parameter=*/defaultFn<ast::Variable>(),
+        /*output=*/defaultOutputFn<ast::Variable>(),
     };
   }
 
@@ -1007,9 +1230,9 @@ public:
 
   TransferFnArray<ast::CastExpression> getCastExpressionTransferFns() override {
     return {
-        /*target type=*/copyFromInput<ast::CastExpression>(),
-        /*operand=*/copyFromInput<ast::CastExpression>(),
-        /*output=*/copyInputToOutput<ast::CastExpression>(),
+        /*target type=*/defaultFn<ast::CastExpression>(),
+        /*operand=*/defaultFn<ast::CastExpression>(),
+        /*output=*/defaultOutputFn<ast::CastExpression>(),
     };
   }
 
@@ -1022,10 +1245,10 @@ public:
     // Default implementation: Simply propagates the context to the
     // subelements.
     return {
-        /*condition=*/copyFromInput<ast::ConditionalExpression>(),
-        /*true value=*/copyFromInput<ast::ConditionalExpression>(),
-        /*false value=*/copyFromInput<ast::ConditionalExpression>(),
-        /*output=*/copyInputToOutput<ast::ConditionalExpression>(),
+        /*condition=*/defaultFn<ast::ConditionalExpression>(),
+        /*true value=*/defaultFn<ast::ConditionalExpression>(),
+        /*false value=*/defaultFn<ast::ConditionalExpression>(),
+        /*output=*/defaultOutputFn<ast::ConditionalExpression>(),
     };
   }
 
@@ -1038,7 +1261,7 @@ public:
   }
 
   TransferFnArray<ast::Constant> getConstantTransferFns() override {
-    return /*output=*/copyInputToOutput<ast::Constant>();
+    return /*output=*/defaultOutputFn<ast::Constant>();
   }
 
   bool discardExistingScalarParameter(const ast::ScalarParameter &parameter,
@@ -1049,7 +1272,7 @@ public:
   TransferFnArray<ast::ExistingScalarParameter>
   getExistingScalarParameterTransferFns() override {
     return {
-        /*output=*/copyInputToOutput<ast::ExistingScalarParameter>(),
+        /*output=*/defaultOutputFn<ast::ExistingScalarParameter>(),
     };
   }
 
@@ -1060,8 +1283,8 @@ public:
   TransferFnArray<ast::ScalarParameter>
   getFreshScalarParameterTransferFns() override {
     return {
-        /*data type=*/copyFromInput<ast::ScalarParameter>(),
-        /*output=*/copyInputToOutput<ast::ScalarParameter>(),
+        /*data type=*/defaultFn<ast::ScalarParameter>(),
+        /*output=*/defaultOutputFn<ast::ScalarParameter>(),
     };
   }
 
@@ -1071,9 +1294,9 @@ public:
 
   TransferFnArray<ast::ArrayReadExpression>
   getArrayReadExpressionTransferFns() override {
-    return {/*array parameter=*/copyFromInput<ast::ArrayReadExpression>(),
-            /*index=*/copyFromInput<ast::ArrayReadExpression>(),
-            /*output=*/copyInputToOutput<ast::ArrayReadExpression>()};
+    return {/*array parameter=*/defaultFn<ast::ArrayReadExpression>(),
+            /*index=*/defaultFn<ast::ArrayReadExpression>(),
+            /*output=*/defaultOutputFn<ast::ArrayReadExpression>()};
   }
 
   bool discardExistingArrayParameter(const ast::ArrayParameter &parameter,
@@ -1084,7 +1307,7 @@ public:
   TransferFnArray<ast::ExistingArrayParameter>
   getExistingArrayParameterTransferFns() override {
     return {
-        /*output=*/copyInputToOutput<ast::ExistingArrayParameter>(),
+        /*output=*/defaultOutputFn<ast::ExistingArrayParameter>(),
     };
   }
 
@@ -1100,9 +1323,9 @@ public:
   TransferFnArray<ast::ArrayParameter>
   getFreshArrayParameterTransferFns() override {
     return {
-        /*element type=*/copyFromInput<ast::ArrayParameter>(),
-        /*dimension=*/copyFromInput<ast::ArrayParameter>(),
-        /*output=*/copyInputToOutput<ast::ArrayParameter>(),
+        /*element type=*/defaultFn<ast::ArrayParameter>(),
+        /*dimension=*/defaultFn<ast::ArrayParameter>(),
+        /*output=*/defaultOutputFn<ast::ArrayParameter>(),
     };
   }
 
@@ -1113,10 +1336,10 @@ public:
   TransferFnArray<ast::ArrayAssignmentStatement>
   getArrayAssignmentStatementTransferFns() override {
     return TransferFnArray<ast::ArrayAssignmentStatement>{
-        /*array parameter=*/copyFromInput<ast::ArrayAssignmentStatement>(),
-        /*index=*/copyFromInput<ast::ArrayAssignmentStatement>(),
-        /*value=*/copyFromInput<ast::ArrayAssignmentStatement>(),
-        /*output=*/copyInputToOutput<ast::ArrayAssignmentStatement>(),
+        /*array parameter=*/defaultFn<ast::ArrayAssignmentStatement>(),
+        /*index=*/defaultFn<ast::ArrayAssignmentStatement>(),
+        /*value=*/defaultFn<ast::ArrayAssignmentStatement>(),
+        /*output=*/defaultOutputFn<ast::ArrayAssignmentStatement>(),
     };
   }
 
@@ -1127,9 +1350,9 @@ public:
   TransferFnArray<ast::ScalarAssignmentStatement>
   getScalarAssignmentStatementTransferFns() override {
     return TransferFnArray<ast::ScalarAssignmentStatement>{
-        /*target=*/copyFromInput<ast::ScalarAssignmentStatement>(),
-        /*value=*/copyFromInput<ast::ScalarAssignmentStatement>(),
-        /*output=*/copyInputToOutput<ast::ScalarAssignmentStatement>(),
+        /*target=*/defaultFn<ast::ScalarAssignmentStatement>(),
+        /*value=*/defaultFn<ast::ScalarAssignmentStatement>(),
+        /*output=*/defaultOutputFn<ast::ScalarAssignmentStatement>(),
     };
   }
 
@@ -1137,9 +1360,9 @@ public:
 
   TransferFnArray<ast::StatementList> getStatementListTransferFns() override {
     return TransferFnArray<ast::StatementList>{
-        /*statement=*/copyFromInput<ast::StatementList>(),
-        /*statement list=*/copyFromInput<ast::StatementList>(),
-        /*output=*/copyInputToOutput<ast::StatementList>(),
+        /*statement=*/defaultFn<ast::StatementList>(),
+        /*statement list=*/defaultFn<ast::StatementList>(),
+        /*output=*/defaultOutputFn<ast::StatementList>(),
     };
   }
 
@@ -1150,12 +1373,39 @@ public:
   TransferFnArray<ast::StructuredForStatement>
   getStructuredForStatementTransferFns() override {
     return {
-        /*iteration variable=*/copyFromInput<ast::StructuredForStatement>(),
-        /*start=*/copyFromInput<ast::StructuredForStatement>(),
-        /*end=*/copyFromInput<ast::StructuredForStatement>(),
-        /*step=*/copyFromInput<ast::StructuredForStatement>(),
-        /*statements=*/copyFromInput<ast::StructuredForStatement>(),
-        /*output=*/copyInputToOutput<ast::StructuredForStatement>(),
+        /*iteration variable=*/defaultFn<ast::StructuredForStatement>(),
+        /*start=*/defaultFn<ast::StructuredForStatement>(),
+        /*end=*/defaultFn<ast::StructuredForStatement>(),
+        /*step=*/defaultFn<ast::StructuredForStatement>(),
+        /*statements=*/defaultFn<ast::StructuredForStatement>(),
+        /*output=*/defaultOutputFn<ast::StructuredForStatement>(),
+    };
+  }
+
+  static bool discardIfElseStatement(const TypingContext &) { return false; }
+
+  TransferFnArray<ast::IfElseStatement>
+  getIfElseStatementTransferFns() override {
+    return {
+        /*condition=*/copyFromInput<ast::IfElseStatement>(),
+        /*if clause=*/copyFromInput<ast::IfElseStatement>(),
+        /*else clause=*/copyFromInput<ast::IfElseStatement>(),
+        /*output=*/copyInputToOutput<ast::IfElseStatement>(),
+    };
+  }
+
+  static bool discardLocalVariableDeclarationStatement(const TypingContext &) {
+    return false;
+  }
+
+  TransferFnArray<ast::LocalVariableDeclarationStatement>
+  getLocalVariableDeclarationStatementTransferFns() override {
+    return {
+        /*data type=*/copyFromInput<ast::LocalVariableDeclarationStatement>(),
+        /*local variable=*/
+        copyFromInput<ast::LocalVariableDeclarationStatement>(),
+        /*initializer=*/copyFromInput<ast::LocalVariableDeclarationStatement>(),
+        /*output=*/copyInputToOutput<ast::LocalVariableDeclarationStatement>(),
     };
   }
 
@@ -1264,6 +1514,16 @@ public:
     return self().discardStructuredForStatement(context.cast<TypingContext>());
   }
 
+  bool discardIfElseStatementOpaque(const OpaqueContext &context) final {
+    return self().discardIfElseStatement(context.cast<TypingContext>());
+  }
+
+  bool discardLocalVariableDeclarationStatementOpaque(
+      const OpaqueContext &context) final {
+    return self().discardLocalVariableDeclarationStatement(
+        context.cast<TypingContext>());
+  }
+
   ProbabilityTable<ExpressionKey>
   getExpressionProbabilityTableOpaque(const OpaqueContext &context) final {
     return self().getExpressionProbabilityTable(context.cast<TypingContext>());
@@ -1272,6 +1532,214 @@ public:
   ProbabilityTable<StatementKey>
   getStatementProbabilityTableOpaque(const OpaqueContext &context) final {
     return self().getStatementProbabilityTable(context.cast<TypingContext>());
+  }
+
+  // Generic adaptors.
+  //
+  // Everything above this point is named after the AST node it is about, which
+  // is what makes a type system readable but also what keeps code that is
+  // generic over the AST node from being written at all.
+  // The methods below turn an 'ASTNode' back into a call of the method
+  // corresponding to it, so that such code only has to name the AST node.
+  //
+  // The methods are called qualified on 'Target', which defaults to the most
+  // derived type system and therefore to the very method the caller would have
+  // named by hand. One can use a base class as 'Target' type instead to call a
+  // super class's implementation.
+  //
+  // 'TemplateTypeSystem' is the mirror image, implementing all of the methods
+  // above from one method template each.
+
+  /// Returns the transfer functions of 'ASTNode' by dispatching to the
+  /// 'get*TransferFns' method corresponding to it. 'args' are the extra
+  /// arguments that method takes, if any.
+  ///
+  /// Note that the AST node alone identifies the method.
+  template <typename ASTNode, typename Target = Self, typename... Args>
+  TransferFnArray<ASTNode> getTransferFn(Args &&...args) {
+    Target &target = static_cast<Target &>(*this);
+    if constexpr (std::is_same_v<ASTNode, ast::Function>)
+      return target.Target::getFunctionTransferFns(std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ReturnStatement>)
+      return target.Target::getReturnStatementTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ScalarType>)
+      return target.Target::getScalarTypeTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ReturnType>)
+      return target.Target::getReturnTypeTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::BinaryExpression>)
+      return target.Target::getBinaryExpressionTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::UnaryExpression>)
+      return target.Target::getUnaryExpressionTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::Variable>)
+      return target.Target::getVariableTransferFns(std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::CastExpression>)
+      return target.Target::getCastExpressionTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ConditionalExpression>)
+      return target.Target::getConditionalExpressionTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::Constant>)
+      return target.Target::getConstantTransferFns(std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ExistingScalarParameter>)
+      return target.Target::getExistingScalarParameterTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ScalarParameter>)
+      return target.Target::getFreshScalarParameterTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ArrayReadExpression>)
+      return target.Target::getArrayReadExpressionTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ExistingArrayParameter>)
+      return target.Target::getExistingArrayParameterTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ArrayParameter>)
+      return target.Target::getFreshArrayParameterTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ArrayAssignmentStatement>)
+      return target.Target::getArrayAssignmentStatementTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ScalarAssignmentStatement>)
+      return target.Target::getScalarAssignmentStatementTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::StatementList>)
+      return target.Target::getStatementListTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::StructuredForStatement>)
+      return target.Target::getStructuredForStatementTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::IfElseStatement>)
+      return target.Target::getIfElseStatementTransferFns(
+          std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode,
+                                      ast::LocalVariableDeclarationStatement>)
+      return target.Target::getLocalVariableDeclarationStatementTransferFns(
+          std::forward<Args>(args)...);
+    else {
+      static_assert(sizeof(ASTNode) == 0,
+                    "'ASTNode' does not have any transfer functions");
+      llvm_unreachable("does not compile");
+    }
+  }
+
+  /// Returns whether the terminal 'node' should be discarded in 'context', by
+  /// dispatching to the 'discard*' method corresponding to it.
+  ///
+  /// A terminal is an AST node the generator already has in hand and merely
+  /// asks the type system to accept, as opposed to a non-terminal which it is
+  /// about to generate from scratch (see 'discardNonTerminal').
+  ///
+  /// Note that 'discardConstant' and 'discardArrayDimension' are the methods
+  /// that may also *replace* the node they are given, which this adaptor cannot
+  /// express and therefore reduces to whether it was discarded. Callers that
+  /// care have to use the method.
+  template <typename ASTNode, typename Target = Self>
+  bool discardTerminal(const ASTNode &node, const TypingContext &context) {
+    Target &target = static_cast<Target &>(*this);
+    if constexpr (std::is_same_v<ASTNode, ast::ScalarType>)
+      return target.Target::discardScalarType(node, context);
+    else if constexpr (std::is_same_v<ASTNode, ast::ReturnType>)
+      return target.Target::discardReturnType(node, context);
+    else if constexpr (std::is_same_v<ASTNode, ast::Constant>)
+      return !target.Target::discardConstant(node, context);
+    else if constexpr (std::is_same_v<ASTNode, std::size_t>)
+      // The dimension of an 'ast::ArrayParameter'.
+      return !target.Target::discardArrayDimension(node, context);
+    else if constexpr (std::is_same_v<ASTNode, ast::ScalarParameter>)
+      return target.Target::discardExistingScalarParameter(node, context);
+    else if constexpr (std::is_same_v<ASTNode, ast::ArrayParameter>)
+      return target.Target::discardExistingArrayParameter(node, context);
+    else {
+      static_assert(sizeof(ASTNode) == 0,
+                    "'ASTNode' is not a terminal that can be discarded");
+      llvm_unreachable("does not compile");
+    }
+  }
+
+  /// Returns whether the generator should refrain from generating 'ASTNode' in
+  /// 'context', by dispatching to the 'discard*' method corresponding to it.
+  /// 'args' are the extra arguments that method takes, if any -- the operator
+  /// of a binary or unary expression being the only ones today.
+  ///
+  /// A non-terminal is an AST node the generator is about to generate from
+  /// scratch, which is every AST node with subelements. Note in particular that
+  /// 'ast::ScalarParameter' and 'ast::ArrayParameter' refer to a *fresh*
+  /// parameter here, an existing one being a terminal instead (see
+  /// 'discardTerminal').
+  template <typename ASTNode, typename Target = Self, typename... Args>
+  bool discardNonTerminal(const TypingContext &context, Args &&...args) {
+    Target &target = static_cast<Target &>(*this);
+    if constexpr (std::is_same_v<ASTNode, ast::BinaryExpression>)
+      return target.Target::discardBinaryExpression(std::forward<Args>(args)...,
+                                                    context);
+    else if constexpr (std::is_same_v<ASTNode, ast::UnaryExpression>)
+      return target.Target::discardUnaryExpression(std::forward<Args>(args)...,
+                                                   context);
+    else if constexpr (std::is_same_v<ASTNode, ast::Variable>)
+      return target.Target::discardVariable(context,
+                                            std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::CastExpression>)
+      return target.Target::discardCastExpression(context,
+                                                  std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ConditionalExpression>)
+      return target.Target::discardConditionalExpression(
+          context, std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ScalarParameter>)
+      return target.Target::discardFreshScalarParameter(
+          context, std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ArrayReadExpression>)
+      return target.Target::discardArrayReadExpression(
+          context, std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ArrayParameter>)
+      return target.Target::discardFreshArrayParameter(
+          context, std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ArrayAssignmentStatement>)
+      return target.Target::discardArrayAssignmentStatement(
+          context, std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::ScalarAssignmentStatement>)
+      return target.Target::discardScalarAssignmentStatement(
+          context, std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::StatementList>)
+      return target.Target::discardStatementList(context,
+                                                 std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::StructuredForStatement>)
+      return target.Target::discardStructuredForStatement(
+          context, std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode, ast::IfElseStatement>)
+      return target.Target::discardIfElseStatement(context,
+                                                   std::forward<Args>(args)...);
+    else if constexpr (std::is_same_v<ASTNode,
+                                      ast::LocalVariableDeclarationStatement>)
+      return target.Target::discardLocalVariableDeclarationStatement(
+          context, std::forward<Args>(args)...);
+    else {
+      static_assert(sizeof(ASTNode) == 0,
+                    "'ASTNode' is not a non-terminal that can be discarded");
+      llvm_unreachable("does not compile");
+    }
+  }
+
+  /// Returns the probability table keyed by 'Key' in 'context', by dispatching
+  /// to the 'get*ProbabilityTable' method corresponding to it.
+  ///
+  /// Unlike the adaptors above this one dispatches on the key of the table
+  /// rather than on an AST node, there being one table per set of AST nodes the
+  /// generator picks from rather than one per AST node.
+  template <typename Key, typename Target = Self>
+  ProbabilityTable<Key> getProbabilityTable(const TypingContext &context) {
+    Target &target = static_cast<Target &>(*this);
+    if constexpr (std::is_same_v<Key, ExpressionKey>)
+      return target.Target::getExpressionProbabilityTable(context);
+    else if constexpr (std::is_same_v<Key, StatementKey>)
+      return target.Target::getStatementProbabilityTable(context);
+    else {
+      static_assert(sizeof(Key) == 0, "'Key' does not key a probability table");
+      llvm_unreachable("does not compile");
+    }
   }
 
 private:
@@ -1285,83 +1753,6 @@ private:
 class NoopTypeSystem final : public TypeSystem<std::monostate, NoopTypeSystem> {
 public:
   ~NoopTypeSystem() override;
-};
-
-/// Convenience type system that disallows every AST constructs (besides
-/// functions) by default.
-template <typename TypingContext, typename Self>
-class DisallowByDefaultTypeSystem : public TypeSystem<TypingContext, Self> {
-
-public:
-  static bool discardBinaryExpression(ast::BinaryExpression::Op,
-                                      const TypingContext &) {
-    return true;
-  }
-
-  static bool discardUnaryExpression(ast::UnaryExpression::Op,
-                                     const TypingContext &) {
-    return true;
-  }
-
-  static bool discardVariable(const TypingContext &) { return true; }
-
-  static bool discardCastExpression(const TypingContext &) { return true; }
-
-  static bool discardConditionalExpression(const TypingContext &) {
-    return true;
-  }
-
-  static bool discardScalarType(const ast::ScalarType &,
-                                const TypingContext &) {
-    return true;
-  }
-
-  static bool discardReturnType(const ast::ReturnType &,
-                                const TypingContext &) {
-    return true;
-  }
-
-  std::optional<ast::Constant> discardConstant(const ast::Constant &,
-                                               const TypingContext &) {
-    return std::nullopt;
-  }
-
-  static bool discardExistingScalarParameter(const ast::ScalarParameter &,
-                                             const TypingContext &) {
-    return true;
-  }
-
-  static bool discardFreshScalarParameter(const TypingContext &) {
-    return true;
-  }
-
-  static bool discardArrayReadExpression(const TypingContext &) { return true; }
-
-  static bool discardExistingArrayParameter(const ast::ArrayParameter &,
-                                            const TypingContext &) {
-    return true;
-  }
-
-  static bool discardFreshArrayParameter(const TypingContext &) { return true; }
-
-  static std::optional<std::size_t>
-  discardArrayDimension(std::size_t, const TypingContext &) {
-    return std::nullopt;
-  }
-
-  static bool discardArrayAssignmentStatement(const TypingContext &) {
-    return true;
-  }
-
-  static bool discardScalarAssignmentStatement(const TypingContext &) {
-    return true;
-  }
-
-  static bool discardStatementList(const TypingContext &) { return true; }
-
-  static bool discardStructuredForStatement(const TypingContext &) {
-    return true;
-  }
 };
 
 } // namespace dynamatic::gen

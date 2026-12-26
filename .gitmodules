@@ -11,3 +11,6 @@
   url = https://github.com/llvm/llvm-project.git
   branch = llvmorg-22.1.7
   shallow = true
+[submodule "circt"]
+	path = circt
+	url = https://github.com/llvm/circt.git

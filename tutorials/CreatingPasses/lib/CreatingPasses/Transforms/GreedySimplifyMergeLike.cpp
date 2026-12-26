@@ -112,7 +112,8 @@ struct GreedySimplifyMergeLikePass
     // Set up a configuration object to customize the behavior of the rewriter
     mlir::GreedyRewriteConfig config;
     config.setUseTopDownTraversal(true);
-    config.setRegionSimplificationLevel(GreedySimplifyRegionLevel::Disabled);
+    config.setRegionSimplificationLevel(
+        mlir::GreedySimplifyRegionLevel::Disabled);
 
     // Create a rewrite pattern set and add our two patterns to it
     RewritePatternSet patterns{ctx};

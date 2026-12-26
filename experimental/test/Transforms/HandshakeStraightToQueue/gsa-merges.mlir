@@ -20,7 +20,7 @@
 // CHECK-DAG:     %[[BACK]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[G:[0-9]+]] {
 // CHECK-DAG:     %[[G]] = mux %{{[0-9]+}} [%[[F2:[0-9]+]]#0, %{{[a-zA-Z0-9_]+}}] {ftd.GAMMA, handshake.bb = 4
 // CHECK-DAG:     %[[F2]]:2 = lazy_fork [2] %{{[a-zA-Z0-9_]+}} {handshake.bb = 3
-// CHECK-DAG:     lsq[MC] (%[[F1]]#1, %{{[a-zA-Z0-9_]+}}, %[[F2]]#1,
+// CHECK-DAG:     lsq[MC] groups(%[[F1]]#1: [load(%{{[a-zA-Z0-9_]+}})], %[[F2]]#1: [
 // CHECK:         end
 module {
   handshake.func @stq_if(%arg0: memref<100xi32>, %arg1: !handshake.channel<i32>, %arg2: !handshake.control<>, %arg3: !handshake.control<>, ...) -> (!handshake.control<>, !handshake.control<>) attributes {argNames = ["a", "n", "a_start", "start"], cfg.edges = "[0,1,5,cmpi0][2,4][4,1,5,cmpi2][1,2,3,cmpi1][3,4]", handshake.mem_interfaces_from_deps, resNames = ["a_end", "end"]} {
@@ -33,8 +33,8 @@ module {
     %trueResult_10, %falseResult_11 = cond_br %5, %arg1 {handshake.bb = 0 : ui32, handshake.name = "cond_br19"} : <i1>, <i32>
     %0 = init %27 {ftd.imerge, handshake.bb = 1 : ui32, handshake.name = "init0"} : <i1>
     %1 = mux %0 [%trueResult_10, %trueResult_8] {ftd.regen, handshake.bb = 1 : ui32, handshake.name = "mux0"} : <i1>, [<i32>, <i32>] to <i32>
-    %outputs, %memEnd = mem_controller[%arg0 : memref<100xi32>] %arg2 (%14, %addressResult_18, %dataResult_19, %19, %2#1, %2#2, %2#3) %result_28 {connectedBlocks = [2 : i32, 3 : i32], handshake.name = "mem_controller0"} :    (!handshake.channel<i32>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.channel<i32>) -> !handshake.channel<i32>
-    %2:4 = lsq[MC] (%result, %addressResult, %result_20, %addressResult_22, %dataResult_23, %outputs)  {groupSizes = [1 : i32, 1 : i32], handshake.name = "lsq0"} : (!handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.channel<i32>) -> (!handshake.channel<i32>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.channel<i32>)
+    %outputs, %memEnd = mem_controller[%arg0 : memref<100xi32>] start(%arg2) groups(bb2 %14: [store(%addressResult_18, %dataResult_19)], bb3 %19: []) lsq(%2#1, %2#2, %2#3) end(%result_28) {handshake.name = "mem_controller0"} : <i32>, <i32>, <i32>
+    %2:4 = lsq[MC] groups(%result: [load(%addressResult)], %result_20: [store(%addressResult_22, %dataResult_23)]) mc(%outputs) {handshake.name = "lsq0", loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
     %3 = source {handshake.bb = 0 : ui32, handshake.name = "source0"} : <>
     %4 = constant %3 {handshake.bb = 0 : ui32, handshake.name = "constant0", value = 1 : i32} : <>, <i32>
     %5 = cmpi sgt, %arg1, %4 {handshake.bb = 0 : ui32, handshake.name = "cmpi0"} : <i32>

@@ -12,8 +12,8 @@
 // branches on it, and the CFG annotation names it as block 3's condition.
 // CHECK-LABEL:   handshake.func @phiCond(
 // CHECK-SAME:      cfg.edges = "{{.*}}[3,4,5,[[GN:mux[0-9]+]]]{{.*}}"
-// CHECK:           cond_br %[[G:[0-9]+]], %arg3 {
-// CHECK:           %[[G]] = mux %arg0 [%{{.*}}, %{{.*}}] {ftd.GAMMA, {{.*}}handshake.name = "[[GN]]"}
+// CHECK:           cond_br %[[G:[0-9]+]], %in3 {
+// CHECK:           %[[G]] = mux %in0 [%{{.*}}, %{{.*}}] {ftd.GAMMA, {{.*}}handshake.name = "[[GN]]"}
 func.func @phiCond(%p: i1, %q: i1, %r: i1, %a: i64, %b: i64) -> i64 {
   cf.cond_br %p, ^x, ^y
 ^x:
@@ -33,7 +33,7 @@ func.func @phiCond(%p: i1, %q: i1, %r: i1, %a: i64, %b: i64) -> i64 {
 // steers by it.
 // CHECK-LABEL:   handshake.func @muCond(
 // CHECK-SAME:      cfg.edges = "{{.*}}[1,2,3,[[MN:mux[0-9]+]]]{{.*}}"
-// CHECK:           %[[M:[0-9]+]] = mux %{{[0-9]+}} [%arg0, %{{[0-9]+}}] {ftd.MU, {{.*}}handshake.name = "[[MN]]"}
+// CHECK:           %[[M:[0-9]+]] = mux %{{[0-9]+}} [%in0, %{{[0-9]+}}] {ftd.MU, {{.*}}handshake.name = "[[MN]]"}
 // CHECK:           cond_br %[[M]], %result
 func.func @muCond(%p: i1, %n: i32) -> i32 {
   %c0 = arith.constant 0 : i32

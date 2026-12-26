@@ -116,10 +116,11 @@ void loadFuncPerfInfoFromAnalysis(handshake::FuncOp funcOp,
 
   for (auto &cfdfc : analysis.mapFuncOpToCFDFCs[funcOp]) {
     sharingInfo[funcOp].cfThroughput[cfIndices[&cfdfc]] = cfdfc.throughput;
+    auto units = cfdfc.getUnits();
     sharingInfo[funcOp].cfUnits[cfIndices[&cfdfc]] =
-        std::set(cfdfc.units.begin(), cfdfc.units.end());
+        std::set<Operation *>(units.begin(), units.end());
     // Track the channels of the CFC
-    for (Value val : cfdfc.channels) {
+    for (Value val : cfdfc.getChannels()) {
       Channel *ch = new Channel(val);
       sharingInfo[funcOp].cfChannels[cfIndices[&cfdfc]].insert(ch);
     }
@@ -309,9 +310,11 @@ struct CreditBasedSharingPass
                                 FuncPerfInfo &funcPerfInfo, NameAnalysis &namer,
                                 TimingDatabase &timingDB, double targetCP);
 
-  LogicalResult sharingWrapperInsertion(
-      handshake::FuncOp &funcOp, SharingGroups &sharingGroups,
-      MapVector<Operation *, double> &opOccupancy, TimingDatabase &timingDB);
+  LogicalResult
+  sharingWrapperInsertion(handshake::FuncOp &funcOp,
+                          SharingGroups &sharingGroups,
+                          llvm::MapVector<Operation *, double> &opOccupancy,
+                          TimingDatabase &timingDB);
 
   // This class method finds all sharing targets for a given handshake function
   SmallVector<mlir::Operation *> getSharingTargets(handshake::FuncOp funcOp) {
@@ -347,7 +350,8 @@ struct CreditBasedSharingPass
 //    operations and dispatches the result to the correct outputs.
 LogicalResult CreditBasedSharingPass::sharingWrapperInsertion(
     handshake::FuncOp &funcOp, SharingGroups &sharingGroups,
-    MapVector<Operation *, double> &opOccupancy, TimingDatabase &timingDB) {
+    llvm::MapVector<Operation *, double> &opOccupancy,
+    TimingDatabase &timingDB) {
   MLIRContext *ctx = &getContext();
   OpBuilder builder(ctx);
   for (Group group : sharingGroups) {
@@ -536,4 +540,10 @@ void CreditBasedSharingPass::runOnOperation() {
       signalPassFailure();
     }
   }
+
+  // Keep the analyses (e.g., the CFDFCs from buffer placement) for the passes
+  // that follow. Note that the CFDFCs still refer to the units before sharing,
+  // so a pass that runs after this one must not rely on their units and
+  // channels
+  markAllAnalysesPreserved();
 }

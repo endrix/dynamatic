@@ -139,19 +139,18 @@ unserializeEdges(handshake::FuncOp &funcOp) {
 
 /// Extract the CFG information from a region. Each basic block with an out
 /// edge is marked with the successor basic blocks, related to the structure
-/// `CFGEdge` for edges.
-static cfg::CFGAnnotation getCFGEdges(Region &funcRegion, NameAnalysis &namer) {
+/// `CFGEdge` for edges. `getCondName` returns the name of a branch condition.
+static cfg::CFGAnnotation
+getCFGEdges(Region &funcRegion, function_ref<std::string(Value)> getCondName) {
 
   cfg::CFGAnnotation edgeMap;
   SmallVector<unsigned> returnBlocks;
 
-  // Get the ID of a block through the ID annotated in the terminator operation
-  auto getIDBlock = [&](Block *bb) -> unsigned {
-    auto idOptional = getLogicBB(bb->getTerminator());
-    if (!idOptional.has_value())
-      bb->getTerminator()->emitError() << "Operation has no BB annotated\n";
-    return idOptional.value();
-  };
+  // The ID of a block is its position in the region
+  DenseMap<Block *, unsigned> blockIDs;
+  for (auto [idx, block] : llvm::enumerate(funcRegion))
+    blockIDs[&block] = idx;
+  auto getIDBlock = [&](Block *bb) { return blockIDs.lookup(bb); };
 
   // For each block in the IR
   for (auto &block : funcRegion.getBlocks()) {
@@ -168,21 +167,11 @@ static cfg::CFGAnnotation getCFGEdges(Region &funcRegion, NameAnalysis &namer) {
     } else if (auto condBranchOp = dyn_cast<cf::CondBranchOp>(terminator);
                condBranchOp) {
       // Get the name of the operation which defines the condition used for the
-      // branch
-      // A condition that is an argument (of the function or of a block) has
-      // no defining operation to name; it is named by its position. The
-      // name is a placeholder: `restoreCfStructure` resolves a condition by
-      // operation name and cannot resolve this one (it warns and falls back
-      // to a compare in the block), so a flow that restores the CFG from
-      // this annotation needs the condition materialized first.
-      Value condition = condBranchOp.getOperand(0);
-      std::string conditionName;
-      if (Operation *conditionOperation = condition.getDefiningOp()) {
-        conditionName = namer.getName(conditionOperation).str();
-      } else {
-        unsigned argNo = cast<BlockArgument>(condition).getArgNumber();
-        conditionName = "arg" + std::to_string(argNo);
-      }
+      // branch. The condition is read as an operand rather than through
+      // `getCondition()`, which casts to an `i1`: a condition that is a phi may
+      // already be the channel of its GSA mux
+      std::string conditionName =
+          getCondName(condBranchOp.getConditionMutable().get());
 
       // Get IDs of both true and false destinations
       unsigned trueDestID = getIDBlock(condBranchOp.getTrueDest());
@@ -213,12 +202,21 @@ static cfg::CFGAnnotation getCFGEdges(Region &funcRegion, NameAnalysis &namer) {
   return edgeMap;
 }
 
-void dynamatic::experimental::cfg::annotateCFG(handshake::FuncOp &funcOp,
-                                               PatternRewriter &rewriter,
+std::string
+dynamatic::experimental::cfg::getConditionName(Value condition,
                                                NameAnalysis &namer) {
+  if (Operation *defOp = condition.getDefiningOp())
+    return namer.getName(defOp).str();
+  unsigned argNo = cast<BlockArgument>(condition).getArgNumber();
+  return "arg" + std::to_string(argNo);
+}
+
+void dynamatic::experimental::cfg::annotateCFG(
+    handshake::FuncOp &funcOp, Region &cfgRegion,
+    function_ref<std::string(Value)> getCondName) {
 
   // Get the CFG information
-  const auto edgeMap = getCFGEdges(funcOp.getRegion(), namer);
+  const auto edgeMap = getCFGEdges(cfgRegion, getCondName);
 
   std::string result = "";
 
@@ -241,7 +239,7 @@ void dynamatic::experimental::cfg::annotateCFG(handshake::FuncOp &funcOp,
     appendSymbol(CLOSE_EDGE);
   }
 
-  funcOp->setAttr(CFG_EDGES, rewriter.getStringAttr(result));
+  funcOp->setAttr(CFG_EDGES, StringAttr::get(funcOp.getContext(), result));
 }
 
 LogicalResult

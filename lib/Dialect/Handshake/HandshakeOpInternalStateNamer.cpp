@@ -24,6 +24,8 @@ InternalStateNamer::typeFromStr(const std::string &s) {
     return TYPE::EntrySlot;
   if (s == TOKEN_COUNT)
     return TYPE::TokenCount;
+  if (s == SELECT_OWED_KILLS)
+    return TYPE::SelectOwedKills;
   llvm::errs() << "unknown type\n";
   return std::nullopt;
 }
@@ -46,6 +48,8 @@ std::string InternalStateNamer::typeToStr(TYPE t) {
     return ENTRY_SLOT.str();
   case TYPE::TokenCount:
     return TOKEN_COUNT.str();
+  case TYPE::SelectOwedKills:
+    return SELECT_OWED_KILLS.str();
   }
 }
 
@@ -105,6 +109,7 @@ bool fromJSON(const llvm::json::Value &value,
   EffectiveSlotNamer es;
   TokenCountNamer tc;
   EntrySlotNamer en;
+  SelectOwedKillsNamer sk;
   switch (type) {
   case InternalStateNamer::TYPE::EagerForkSent:
     ef = EagerForkSentNamer();
@@ -150,13 +155,22 @@ bool fromJSON(const llvm::json::Value &value,
       return false;
     namer = std::make_unique<EntrySlotNamer>(std::move(en));
     break;
+  case InternalStateNamer::TYPE::SelectOwedKills:
+    if (!mapper.map(InternalStateNamer::INNER_LIT, sk))
+      return false;
+    namer = std::make_unique<SelectOwedKillsNamer>(std::move(sk));
+    break;
   }
   namer->type = type;
   return true;
 }
 
+bool InternalStateNamer::canConstrain() const {
+  return isa<EagerForkSentNamer, BufferSlotFullNamer, EffectiveSlotNamer>(this);
+}
+
 std::unique_ptr<ConstrainedNamer>
-InternalStateNamer::tryConstrain(int32_t value) const {
+InternalStateNamer::constrainToValue(int32_t value) const {
   if (auto *namer = dyn_cast<EagerForkSentNamer>(this)) {
     return std::make_unique<ConstrainedEagerForkSentNamer>(
         namer->constrain(value));
@@ -168,8 +182,8 @@ InternalStateNamer::tryConstrain(int32_t value) const {
   if (auto *namer = dyn_cast<EffectiveSlotNamer>(this)) {
     return namer->constrain(value);
   }
-
-  return nullptr;
+  llvm::report_fatal_error(llvm::Twine("state ") + getSMVName() +
+                           " cannot be constrained to a token value");
 }
 
 bool fromJSON(const llvm::json::Value &value, EagerForkSentNamer &namer,
@@ -236,7 +250,7 @@ bool fromJSON(const llvm::json::Value &value, ConstrainedNamer &namer,
   if (!mapper || !mapper.map(ConstrainedNamer::CONSTRAINT_VALUE_LIT, val) ||
       !mapper.map(ConstrainedNamer::INNER_LIT, inner))
     return false;
-  namer = *inner->tryConstrain(val);
+  namer = *inner->constrainToValue(val);
   return true;
 }
 
@@ -315,10 +329,20 @@ getAllSlotsOfOperation(Operation *op) {
   if (auto loadOp = dyn_cast<LoadOp>(op)) {
     auto slots = loadOp.getInternalSlotStateNamers();
     auto *mcOp = loadOp.getAddressResult().getUses().begin()->getOwner();
+    // The round trip through an LSQ holds the token in the queue of the load
+    // port
+    if (auto lsq = dyn_cast<LSQOp>(mcOp)) {
+      ret.push_back(std::make_unique<BufferSlotFullNamer>(slots[0]));
+      for (BufferSlotFullNamer &queueSlot : lsq.getLoadPortSlotNamers(loadOp))
+        ret.push_back(
+            std::make_unique<BufferSlotFullNamer>(std::move(queueSlot)));
+      ret.push_back(std::make_unique<BufferSlotFullNamer>(slots[1]));
+      return ret;
+    }
     auto mc = dyn_cast<MemoryControllerOp>(mcOp);
     if (!mc) {
       op->emitError("Cannot get slot of LoadOp that is not connected to Memory "
-                    "Controller Op");
+                    "Controller Op or LSQ Op");
       llvm::report_fatal_error("Unhandled LoadOp");
     }
     size_t nLoads = mc.getNumLoadPorts();
@@ -351,6 +375,15 @@ std::optional<TokenCountNamer> getTokenCountNamerOfOperation(Operation *op) {
     return std::nullopt;
   }
   return TokenCountNamer(std::move(tokens));
+}
+
+bool fromJSON(const llvm::json::Value &value, SelectOwedKillsNamer &namer,
+              llvm::json::Path path) {
+  llvm::json::ObjectMapper mapper(value, path);
+  return mapper &&
+         mapper.map(SelectOwedKillsNamer::OPERATION_LIT, namer.opName) &&
+         mapper.map(SelectOwedKillsNamer::KILLS_TRUE_VALUE_LIT,
+                    namer.killsTrueValue);
 }
 
 } // namespace handshake

@@ -1,4 +1,4 @@
-// RUN: dynamatic-opt --lower-cf-to-handshake --remove-operation-names %s | FileCheck %s
+// RUN: dynamatic-opt --func-maximize-ssa --lower-cf-to-handshake --remove-operation-names %s | FileCheck %s
 
 // The end node of a function with one return is tagged with the block that
 // holds the return, wherever that block is in the region. It used to be tagged

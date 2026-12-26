@@ -8,7 +8,7 @@
 // strongly connected components instead, once per merge-like operation.
 
 // CHECK-LABEL:   handshake.func @cycleThroughTwoDiamonds(
-// CHECK-SAME:                                            %[[VAL_0:.*]]: !handshake.channel<i8>, %[[VAL_1:.*]]: !handshake.channel<i1>, %[[VAL_2:.*]]: !handshake.channel<i1>,
+// CHECK-SAME:                                            %[[VAL_0:.*]]: <i8>, %[[VAL_1:.*]]: <i1>, %[[VAL_2:.*]]: <i1>,
 // CHECK:           %[[VAL_4:.*]] = mux %[[VAL_1]] {{\[}}%[[VAL_0]], %[[VAL_5:.*]]] : <i1>, [<i8>, <i8>] to <i8>
 // CHECK:           %[[VAL_6:.*]], %[[VAL_7:.*]] = cond_br %[[VAL_2]], %[[VAL_4]] : <i1>, <i8>
 // CHECK:           %[[VAL_8:.*]] = merge %[[VAL_6]], %[[VAL_7]] : <i8>

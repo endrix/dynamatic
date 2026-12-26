@@ -310,6 +310,7 @@ public:
   static constexpr llvm::StringLiteral CALCULATE_PATH_DELAYS =
       "calculate-path-delays";
   static constexpr llvm::StringLiteral INSTRUMENT_II = "instrument-ii";
+  static constexpr llvm::StringLiteral LSQ_SIZING = "lsq-sizing";
   static constexpr llvm::StringLiteral PARALLEL_REGIONS = "parallel-regions";
 
   Compile(FrontendState &state)
@@ -357,11 +358,30 @@ public:
     addFlag({INSTRUMENT_II,
              "Instrument the generated netlist so that each loop reports "
              "the initiation of each of its iterations during simulation"});
+    addFlag({LSQ_SIZING,
+             "Size the load and store queues of the LSQs from the CFDFCs "
+             "found by buffer placement (requires an MILP-based buffer "
+             "placement algorithm); otherwise LSQs use the default depth"});
     addFlag({PARALLEL_REGIONS,
              "Run independent consecutive loop nests concurrently instead of "
              "one after the other (see docs/DeveloperGuide/"
              "DynamaticFeaturesAndOptimizations/ParallelRegions.md). Not "
              "applied with fast token delivery."});
+  }
+
+  CommandResult execute(CommandArguments &args) override;
+};
+
+class RerunHandshakeToHW : public Command {
+public:
+  RerunHandshakeToHW(FrontendState &state)
+      : Command("rerun-handshake-to-hw",
+                "Repeats the conversion from the Handshake IR to the HW IR, "
+                "without running compile again",
+                state) {
+    addFlag({Compile::INSTRUMENT_II,
+             "Instrument the generated netlist so that each loop reports "
+             "the initiation of each of its iterations during simulation"});
   }
 
   CommandResult execute(CommandArguments &args) override;
@@ -398,7 +418,7 @@ public:
                           "'ghdl' (GHDL), 'vsim' (default option: ModelSim), "
                           "'xsim' (Vivado), 'verilator' (Verilator)"});
     addOption({TIMEOUT, "The timeout for the simulation in cycles. Use 0 "
-                        "(default) for no timeout"});
+                        "for no timeout (default 500000)"});
   }
   CommandResult execute(CommandArguments &args) override;
 };
@@ -464,8 +484,7 @@ public:
 std::string FrontendState::makeAbsolutePath(StringRef path) {
   SmallString<128> str;
   path::append(str, path);
-  // The two-argument overload lives in `llvm::sys::path` since LLVM 21.
-  path::make_absolute(cwd, str);
+  llvm::sys::path::make_absolute(cwd, str);
   return str.str().str();
 }
 
@@ -810,6 +829,7 @@ CommandResult Compile::execute(CommandArguments &args) {
   std::string calculatePathDelays =
       args.flags.contains(CALCULATE_PATH_DELAYS) ? "1" : "0";
   std::string instrumentII = args.flags.contains(INSTRUMENT_II) ? "1" : "0";
+  std::string lsqSizing = args.flags.contains(LSQ_SIZING) ? "1" : "0";
   std::string parallelRegions =
       args.flags.contains(PARALLEL_REGIONS) ? "1" : "0";
 
@@ -819,7 +839,21 @@ CommandResult Compile::execute(CommandArguments &args) {
                  state.fpUnitsGenerator, rigidification, kInduction, disableLSQ,
                  fastTokenDelivery, milpSolver, straightToQueue, speculation,
                  enableShortCircuit, enableDuplication, calculatePathDelays,
-                 instrumentII, parallelRegions);
+                 instrumentII, lsqSizing, parallelRegions);
+}
+
+CommandResult RerunHandshakeToHW::execute(CommandArguments &args) {
+  // We need the source path to be set
+  if (!state.sourcePathIsSet(keyword))
+    return CommandResult::FAIL;
+
+  std::string script =
+      state.getScriptsPath() + getSeparator() + "rerun-handshake-to-hw.sh";
+  std::string instrumentII =
+      args.flags.contains(Compile::INSTRUMENT_II) ? "1" : "0";
+
+  return execCmd(script, state.dynamaticPath, state.getOutputDir(),
+                 instrumentII);
 }
 
 CommandResult WriteHDL::execute(CommandArguments &args) {
@@ -862,7 +896,7 @@ CommandResult Simulate::execute(CommandArguments &args) {
   if (!state.sourcePathIsSet(keyword))
     return CommandResult::FAIL;
 
-  std::size_t timeout = 0;
+  std::size_t timeout = 500'000;
   std::string simulator = "vsim";
   std::string script = state.getScriptsPath() + getSeparator() + "simulate.sh";
 
@@ -1020,6 +1054,7 @@ int main(int argc, char **argv) {
   commands.add<SetOutputDir>(state);
   commands.add<VerifyInvariants>(state);
   commands.add<Compile>(state);
+  commands.add<RerunHandshakeToHW>(state);
   commands.add<WriteHDL>(state);
   commands.add<Simulate>(state);
   commands.add<Visualize>(state);

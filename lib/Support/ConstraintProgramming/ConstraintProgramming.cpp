@@ -4,6 +4,7 @@
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/LineIterator.h"
 #include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/Program.h"
 #include "llvm/Support/raw_ostream.h"
 #include <fstream>
@@ -715,11 +716,11 @@ static bool containsInvalid(StringRef filePath) {
 
 void CbcSolver::optimize() {
 
-  // To make sure that parallel running MILP instances will generate different
-  // files, we append the name with the ID of the current thread.
-  std::stringstream ss;
-  ss << std::this_thread::get_id();
-  uint64_t id = std::stoull(ss.str());
+  // Parallel MILP instances must not share files: neither two threads of a
+  // process nor two processes in one directory (e.g., lit tests).
+  std::string id = llvm::formatv(
+      "{0}_{1}", llvm::sys::Process::getProcessId(),
+      std::hash<std::thread::id>()(std::this_thread::get_id()));
 
   std::string lpFile = llvm::formatv("cbc_model_{0}_{1}.lp", id, modelCount);
   std::string solFile =

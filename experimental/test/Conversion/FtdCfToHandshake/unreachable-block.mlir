@@ -7,9 +7,9 @@
 
 // CHECK-LABEL:   handshake.func @unreachable(
 // CHECK-SAME:      attributes {
-// CHECK-NOT:       %arg3
-// CHECK:           mux %arg0 [%{{.*}}, %{{.*}}] {ftd.GAMMA
-// CHECK-NOT:       %arg3
+// CHECK-NOT:       %in3
+// CHECK:           mux %in0 [%{{.*}}, %{{.*}}] {ftd.GAMMA
+// CHECK-NOT:       %in3
 // CHECK:           end
 func.func @unreachable(%p: i1, %x0: i64, %x1: i64, %x2: i64) -> i64 {
   cf.cond_br %p, ^b1, ^b2

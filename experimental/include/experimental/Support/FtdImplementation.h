@@ -70,6 +70,20 @@ void addRegen(handshake::FuncOp &funcOp, mlir::OpBuilder &builder,
 void addSupp(handshake::FuncOp &funcOp, mlir::OpBuilder &builder,
              ShadowCFG &shadow);
 
+/// Simplifies the muxes instantiated for GSA gates until they converge: muxes
+/// with equivalent operands are merged, if their results are also consumed
+/// under the same conditions, and muxes whose data operands are equivalent are
+/// bypassed. All gates must be connected already, and the result of a gate that
+/// replaces a block argument must have a user that is not a gate.
+/// `deferredErasures` contains muxes that the caller erased but which may still
+/// appear among the users of a value. `getEffectiveValue` resolves a
+/// placeholder to the value it stands for, and returns any other value as is.
+/// `eraseMux` erases a mux that became unused.
+void simplifyGsaMuxes(SmallVector<Operation *> gateMuxes,
+                      const DenseSet<Operation *> &deferredErasures,
+                      function_ref<Value(Value)> getEffectiveValue,
+                      function_ref<void(Operation *)> eraseMux);
+
 /// Starting from the information collected by the gsa analysis pass,
 /// instantiate some mux operations at the beginning of each block which
 /// work as explicit phi functions. If `removeTerminators` is true, the `cf`
@@ -84,6 +98,19 @@ LogicalResult addGsaGates(
 /// equivalent, then use `addGsaGates` to instantiate such operations in the IR.
 LogicalResult replaceMergeToGSA(handshake::FuncOp &funcOp,
                                 PatternRewriter &rewriter);
+
+/// Passes each operand of the function's exit merges (the merges the lowering
+/// made for the results of several returns, which feed the end: the end's
+/// first `numResults` operands) through a branch tagged with the operand's
+/// return block, `returnBlocks[i]` for operand i, so that the suppression
+/// delivers it only when that block ran. Every path reaches the exit block,
+/// and without the branches the merges received every return's value. An end
+/// result that is not a merge of one operand per return is an error: left as
+/// it is, the function would return one value per return again.
+LogicalResult branchExitMergeOperands(handshake::FuncOp funcOp,
+                                      mlir::OpBuilder &builder,
+                                      unsigned numResults,
+                                      llvm::ArrayRef<unsigned> returnBlocks);
 
 /// Connect the values in `vals` by inserting some appropriate new SSA-nodes
 /// (merges) across the control flow graph of the function. The new

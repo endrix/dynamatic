@@ -65,9 +65,9 @@ handshake.func @shallow(%x: !handshake.channel<i8>, %t0: !handshake.control<>,
 // One reader and four slots: the slots make it size 4, so the 1.5 ns row is
 // read and a 2.0 ns period cuts between the two queues.
 // CHECK-LABEL: handshake.func @deep
-// CHECK:       %[[O:.*]], %{{.*}} = view_queue %arg0 take(%arg1)
+// CHECK:       %[[O:.*]], %{{.*}} = view_queue %x take(%t0)
 // CHECK:       %[[B:.*]] = buffer %[[O]]
-// CHECK:       view_queue %[[B]] take(%arg2)
+// CHECK:       view_queue %[[B]] take(%t1)
 handshake.func @deep(%x: !handshake.channel<i8>, %t0: !handshake.control<>,
                      %t1: !handshake.control<>, %start: !handshake.control<>, ...)
     -> (!handshake.channel<i8>, !handshake.control<>, !handshake.control<>,
@@ -88,7 +88,7 @@ handshake.func @deep(%x: !handshake.channel<i8>, %t0: !handshake.control<>,
 // from arguments of its own, and every result it does not use is sunk: a
 // value in a handshake function has exactly one use.
 // CHECK-LABEL: handshake.func @wide
-// CHECK:       %[[O:.*]]:4, %{{.*}} = view_queue %arg0 take(%arg1, %arg2, %arg3, %arg4)
+// CHECK:       %[[O:.*]]:4, %{{.*}} = view_queue %x take(%a0, %a1, %a2, %a3)
 // CHECK:       %[[B:.*]] = buffer %[[O]]#0
 // CHECK:       view_queue %[[B]] take(
 handshake.func @wide(%x: !handshake.channel<i8>, %a0: !handshake.control<>,
@@ -127,9 +127,9 @@ handshake.func @wide(%x: !handshake.channel<i8>, %a0: !handshake.control<>,
 // dear one, so a buffer goes in where a slotted queue of the same size has
 // none (@shallow).
 // CHECK-LABEL: handshake.func @slotless_small
-// CHECK:       %[[O:.*]], %{{.*}} = view_queue %arg0 take(%arg1)
+// CHECK:       %[[O:.*]], %{{.*}} = view_queue %x take(%t0)
 // CHECK:       %[[B:.*]] = buffer %[[O]]
-// CHECK:       view_queue %[[B]] take(%arg2)
+// CHECK:       view_queue %[[B]] take(%t1)
 handshake.func @slotless_small(%x: !handshake.channel<i8>, %t0: !handshake.control<>,
                                %t1: !handshake.control<>, %start: !handshake.control<>, ...)
     -> (!handshake.channel<i8>, !handshake.control<>, !handshake.control<>,
@@ -209,9 +209,9 @@ handshake.func @store_small(%a: !handshake.control<>, %g: !handshake.control<>,
 
 // Four fields: the fields make it size 4, so the 1.5 ns row is read.
 // CHECK-LABEL: handshake.func @store_fields
-// CHECK:       %{{.*}}, %[[K:.*]] = state_store ask(%arg0) go(%arg1)
+// CHECK:       %{{.*}}, %[[K:.*]] = state_store ask(%a) go(%g)
 // CHECK:       %[[B:.*]] = buffer %[[K]]
-// CHECK:       state_store ask(%arg2) go(%[[B]])
+// CHECK:       state_store ask(%b) go(%[[B]])
 handshake.func @store_fields(%a: !handshake.control<>, %g: !handshake.control<>,
                              %b: !handshake.control<>, %start: !handshake.control<>, ...)
     -> (!handshake.channel<i16>, !handshake.channel<i16>, !handshake.control<>,
@@ -241,7 +241,7 @@ handshake.func @store_fields(%a: !handshake.control<>, %g: !handshake.control<>,
 // and takes the cheap size-2 row; give it four read ports too and a buffer
 // appears. Only the size is checked here.
 // CHECK-LABEL: handshake.func @store_reads
-// CHECK:       state_store ask(%arg0, %arg1, %arg2, %arg3)
+// CHECK:       state_store ask(%a0, %a1, %a2, %a3)
 handshake.func @store_reads(%a0: !handshake.control<>, %a1: !handshake.control<>,
                             %a2: !handshake.control<>, %a3: !handshake.control<>,
                             %g: !handshake.control<>, %b: !handshake.control<>,
@@ -274,9 +274,9 @@ handshake.func @store_reads(%a0: !handshake.control<>, %a1: !handshake.control<>
 // first's acknowledgments -- so the chain is two dear rows and the period
 // cuts it, which a size that ignored the write ports would not do.
 // CHECK-LABEL: handshake.func @store_writers
-// CHECK:       %{{.*}}, %[[K:.*]]:4 = state_store ask(%arg0) go(%arg1, %arg2, %arg3, %arg4)
+// CHECK:       %{{.*}}, %[[K:.*]]:4 = state_store ask(%a) go(%g0, %g1, %g2, %g3)
 // CHECK:       %[[B:.*]] = buffer %[[K]]#0
-// CHECK:       state_store ask(%arg5) go(%[[B]],
+// CHECK:       state_store ask(%b) go(%[[B]],
 handshake.func @store_writers(%a: !handshake.control<>, %g0: !handshake.control<>,
                               %g1: !handshake.control<>, %g2: !handshake.control<>,
                               %g3: !handshake.control<>, %b: !handshake.control<>,

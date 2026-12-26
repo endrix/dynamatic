@@ -472,6 +472,16 @@ def Handshake_RemSIOp : Handshake_Arith_IntBinaryOp<"remsi", [
   let summary = "Signed integer remainder.";
 }
 
+def Handshake_RemUIOp : Handshake_Arith_IntBinaryOp<"remui", [
+  BinaryArithNamedIO,
+  IsIntChannel<"lhs">,
+  IsIntChannel<"rhs">,
+  IsIntChannel<"result">,
+  LatencyInterface
+]> {
+  let summary = "Unsigned integer remainder.";
+}
+
 def Handshake_DivUIOp : Handshake_Arith_IntBinaryOp<"divui", [
   BinaryArithNamedIO,
   IsIntChannel<"lhs">,
@@ -481,16 +491,6 @@ def Handshake_DivUIOp : Handshake_Arith_IntBinaryOp<"divui", [
 ]>
 {
   let summary = "Unsigned integer division.";
-}
-
-def Handshake_RemUIOp : Handshake_Arith_IntBinaryOp<"remui", [
-  BinaryArithNamedIO,
-  IsIntChannel<"lhs">,
-  IsIntChannel<"rhs">,
-  IsIntChannel<"result">,
-  LatencyInterface
-]> {
-  let summary = "Unsigned integer remainder.";
 }
 
 def Handshake_MaxSIOp : Handshake_Arith_IntBinaryOp<"maxsi", [
@@ -592,8 +592,20 @@ def Handshake_SelectOp : Handshake_Arith_Op<"select", [
 ]> {
   let summary = "Select a value based on a 1-bit predicate.";
 
+  let description = [{
+    Selects trueValue when the condition is 1, falseValue otherwise. The
+    non-selected data input does not need to have arrived when the result is
+    produced: its token is killed when it arrives. `antitokenDepth` (default 1)
+    is the maximum number of tokens that may be pending to be killed on one data
+    input, i.e., how far one data input may run ahead of the other. With
+    `antitokenDepth` = 0, the select waits for the condition and both data
+    inputs, and consumes all three when the result is produced (join).
+  }];
+
   let arguments = (ins ChannelType:$condition, ChannelType:$trueValue,
-                       ChannelType:$falseValue);
+                       ChannelType:$falseValue,
+                       OptionalAttr<ConfinedAttr<I64Attr,
+                         [IntMinValue<0>]>>:$antitokenDepth);
   let results = (outs ChannelType:$result);
 
   let extraClassDeclaration = [{
@@ -775,6 +787,19 @@ def Handshake_AbsIOp : Handshake_Arith_IToICastOp<"absi", [
   SimpleNamedIO
 ]> {
   let summary = "integer absolute-value operation";
+  let hasFolder = 0;
+  let hasVerifier = 0;
+}
+
+def Handshake_BitReverseOp : Handshake_Arith_IToICastOp<"bitreverse", [
+  SimpleNamedIO
+]> {
+  let summary = "integer bit-reversal operation";
+  let description = [{
+    Reverses the order of the bits of its operand: bit `i` of the result is
+    bit `width - 1 - i` of the operand. The operand and the result have the
+    same width.
+  }];
   let hasFolder = 0;
   let hasVerifier = 0;
 }

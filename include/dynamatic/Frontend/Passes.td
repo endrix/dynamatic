@@ -19,7 +19,7 @@
 include "mlir/Pass/PassBase.td"
 include "dynamatic/Support/Passes.td"
 
-def FuncSetArgNames : DynamaticPass<"func-set-arg-names"> {
+def FuncSetArgNames : Pass<"func-set-arg-names", "mlir::ModuleOp"> {
   let summary = "Replace function argument names with original ones from C";
   let description = [{
     The pass uses clang's C API to parse the original source code and replaces
@@ -29,6 +29,7 @@ def FuncSetArgNames : DynamaticPass<"func-set-arg-names"> {
   let options =
     [Option<"source", "source", "std::string", "",
             "Path to source C file from which the IR was generated.">];
+  let dependentDialects = ["dynamatic::handshake::HandshakeDialect"];
 }
 
 #endif // DYNAMATIC_FRONTEND_PASSES_TD

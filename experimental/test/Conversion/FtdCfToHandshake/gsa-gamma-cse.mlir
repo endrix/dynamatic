@@ -16,12 +16,12 @@
 // own, fed by %x2 and %x3 through its own suppression.
 //
 // CHECK-LABEL: handshake.func @order_topo(
-// CHECK-DAG:     %[[R:[0-9]+]] = mux %arg0 [%[[VC:[0-9]+]], %[[VA:[0-9]+]]] {ftd.GAMMA
+// CHECK-DAG:     %[[R:[0-9]+]] = mux %in0 [%[[VC:[0-9]+]], %[[VA:[0-9]+]]] {ftd.GAMMA
 // CHECK-DAG:     %[[VC]] = mux %{{[a-zA-Z0-9_]+}} [%{{[a-zA-Z0-9_]+}}, %[[BC:[0-9]+]]] {ftd.GAMMA
 // CHECK-DAG:     %[[VA]] = mux %{{[a-zA-Z0-9_]+}} [%{{[a-zA-Z0-9_]+}}, %[[BA:[0-9]+]]] {ftd.GAMMA
 // CHECK-DAG:     %[[BC]] = mux %{{[a-zA-Z0-9_]+}} [%{{(true|false)Result[_0-9]*}}, %{{(true|false)Result[_0-9]*}}] {ftd.GAMMA
 // CHECK-DAG:     %[[BA]] = mux %{{[a-zA-Z0-9_]+}} [%{{(true|false)Result[_0-9]*}}, %{{(true|false)Result[_0-9]*}}] {ftd.GAMMA
-// CHECK-DAG:     end {{.*}} %[[R]], %arg8
+// CHECK-DAG:     end {{.*}} %[[R]], %start
 func.func @order_topo(%a: i1, %b: i1, %c: i1, %d: i1, %x1: i64, %x2: i64, %x3: i64, %x4: i64) -> i64 {
   cf.cond_br %a, ^a, ^c
 ^a:
@@ -42,12 +42,12 @@ func.func @order_topo(%a: i1, %b: i1, %c: i1, %d: i1, %x1: i64, %x2: i64, %x3: i
 // its own.
 //
 // CHECK-LABEL: handshake.func @two_depths(
-// CHECK-DAG:     %[[R:[0-9]+]] = mux %arg0 [%[[Q:[0-9]+]], %[[PA:[0-9]+]]] {ftd.GAMMA
+// CHECK-DAG:     %[[R:[0-9]+]] = mux %in0 [%[[Q:[0-9]+]], %[[PA:[0-9]+]]] {ftd.GAMMA
 // CHECK-DAG:     %[[Q]] = mux %{{[a-zA-Z0-9_]+}} [%[[RD:[0-9]+]], %[[PB:[0-9]+]]] {ftd.GAMMA
 // CHECK-DAG:     %[[RD]] = mux %{{[a-zA-Z0-9_]+}} [%{{(true|false)Result[_0-9]*}}, %{{(true|false)Result[_0-9]*}}] {ftd.GAMMA
 // CHECK-DAG:     %[[PA]] = mux %{{[a-zA-Z0-9_]+}} [%{{(true|false)Result[_0-9]*}}, %{{(true|false)Result[_0-9]*}}] {ftd.GAMMA
 // CHECK-DAG:     %[[PB]] = mux %{{[a-zA-Z0-9_]+}} [%{{(true|false)Result[_0-9]*}}, %{{(true|false)Result[_0-9]*}}] {ftd.GAMMA
-// CHECK-DAG:     end {{.*}} %[[R]], %arg7
+// CHECK-DAG:     end {{.*}} %[[R]], %start
 func.func @two_depths(%a: i1, %b: i1, %d: i1, %e: i1, %x1: i64, %x2: i64, %x3: i64) -> i64 {
   cf.cond_br %a, ^p, ^q
 ^q:
@@ -91,9 +91,9 @@ func.func @two_blocks(%c: i1, %e: i1, %x: i64, %y: i64) -> i64 {
 // whose two inputs are then the same, is bypassed.
 //
 // CHECK-LABEL: handshake.func @loop_exit(
-// CHECK-DAG:     %[[R:[0-9]+]] = mux %arg0 [%[[M:[0-9]+]], %{{[a-zA-Z0-9_]+}}] {ftd.GAMMA
+// CHECK-DAG:     %[[R:[0-9]+]] = mux %in0 [%[[M:[0-9]+]], %{{[a-zA-Z0-9_]+}}] {ftd.GAMMA
 // CHECK-DAG:     %[[M]] = mux %{{[a-zA-Z0-9_]+}} [%{{(true|false)Result[_0-9]*}}, %{{(true|false)Result[_0-9]*}}] {ftd.GAMMA
-// CHECK-DAG:     end {{.*}} %[[R]], %arg6
+// CHECK-DAG:     end {{.*}} %[[R]], %start
 func.func @loop_exit(%a: i1, %b: i1, %l: i1, %c: i1, %x: i64, %y: i64) -> i64 {
   cf.cond_br %a, ^s, ^q
 ^q:

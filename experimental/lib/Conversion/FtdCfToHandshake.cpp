@@ -1,8 +1,17 @@
-//===- FtdCfToHandshake.cpp - FTD conversion cf -> handshake --*--- C++ -*-===//
+//===- FtdCfToHandshake.cpp - FTD patterns cf -> handshake -----*- C++ -*-===//
 //
 // Implements the fast token delivery methodology
 // https://ieeexplore.ieee.org/abstract/document/10035134, together with the
-// straight LSQ allocation https://dl.acm.org/doi/abs/10.1145/3543622.3573050.
+// straight LSQ allocation https://dl.acm.org/doi/abs/10.1145/3543622.3573050,
+// as dialect conversion patterns.
+//
+// The passes do not use these patterns: --lower-cf-to-handshake and
+// --ftd-lower-cf-to-handshake run the translators in lib/Conversion/Utils.
+// They are kept, unregistered, as a library for lowerings outside of this
+// repository that derive from them (StreamBlocks' EsaToHandshake overrides
+// `LowerFuncToHandshake`'s steps for functions whose signature and state are
+// not a kernel's, which the translators have no hooks for). Delete them once
+// that lowering is ported to the translators.
 //
 //===----------------------------------------------------------------------===//
 
@@ -39,118 +48,11 @@
 #include <functional>
 #include <utility>
 
-// [START Boilerplate code for the MLIR pass]
-#include "experimental/Conversion/Passes.h" // IWYU pragma: keep
-namespace dynamatic {
-namespace experimental {
-#define GEN_PASS_DEF_FTDCFTOHANDSHAKE
-#include "experimental/Conversion/Passes.h.inc"
-} // namespace experimental
-} // namespace dynamatic
-// [END Boilerplate code for the MLIR pass]
-
 using namespace mlir;
 using namespace dynamatic;
 using namespace dynamatic::experimental;
 using namespace dynamatic::experimental::boolean;
 using namespace dynamatic::experimental::ftd;
-
-struct AllocaOpConversion : public DynOpConversionPattern<memref::AllocaOp> {
-  using DynOpConversionPattern<memref::AllocaOp>::DynOpConversionPattern;
-
-  // Construct a dense element attribute with everything zeroes.
-  DenseElementsAttr getZeroAttr(ShapedType type) const {
-    auto elemType = type.getElementType();
-    if (auto intTy = dyn_cast<IntegerType>(elemType)) {
-      return DenseElementsAttr::get(type, APInt(intTy.getWidth(), 0));
-    }
-    if (auto floatTy = dyn_cast<FloatType>(type)) {
-      if (floatTy.isF16())
-        return DenseElementsAttr::get(
-            type, APFloat::getZero(APFloat::IEEEhalf(), /*negative=*/false));
-      if (floatTy.isBF16())
-        return DenseElementsAttr::get(
-            type, APFloat::getZero(APFloat::BFloat(), /*negative=*/false));
-      if (floatTy.isF32())
-        return DenseElementsAttr::get(
-            type, APFloat::getZero(APFloat::IEEEsingle(), /*negative=*/false));
-      if (floatTy.isF64())
-        return DenseElementsAttr::get(
-            type, APFloat::getZero(APFloat::IEEEdouble(), /*negative=*/false));
-      llvm::report_fatal_error("Unhandled float element type!");
-    }
-    llvm::report_fatal_error("Unknown base element type!");
-  }
-
-  LogicalResult
-  matchAndRewrite(memref::AllocaOp op, OpAdaptor adapter,
-                  ConversionPatternRewriter &rewriter) const override {
-    // HACK: By default, we initialize the memory with all zeros. According to
-    // the C standard, this only happens for arrays.
-    rewriter.replaceOpWithNewOp<handshake::RAMOp>(op, op.getType(),
-                                                  getZeroAttr(op.getType()));
-    return success();
-  }
-};
-
-struct GetGlobalOpConversion
-    : public DynOpConversionPattern<memref::GetGlobalOp> {
-  using DynOpConversionPattern<memref::GetGlobalOp>::DynOpConversionPattern;
-  LogicalResult
-  matchAndRewrite(memref::GetGlobalOp op, OpAdaptor adapter,
-                  ConversionPatternRewriter &rewriter) const override {
-    // clang-format off
-    // Example:
-    //  memref.global "external" constant @internal_array : memref<...> = dense<...>
-    //  ....
-    //  %4 = memref.get_global @internal_array : memref<...>
-    //
-    // In this case, we remove the global constant and rewrite the addressof
-    // node into a RAMOp (and we put an attribute to describe its constant
-    // value).
-    // clang-format on
-    SymbolTableCollection symbolTableCollection;
-
-    auto symNameOfGetGlobal = op.getNameAttr();
-
-    memref::GlobalOp global;
-    auto moduleOp = op->getParentOfType<mlir::ModuleOp>();
-    moduleOp.walk([&global, symNameOfGetGlobal](memref::GlobalOp gbl) {
-      if (gbl.getSymName() == symNameOfGetGlobal.getValue()) {
-        global = gbl;
-      }
-    });
-
-    if (!global) {
-      // No corresponding Global (maybe emit pass failure is better)
-      return failure();
-    }
-
-    /// The initial value doesn't have any type constraints. Therefore we need
-    /// to check if it is stored as dense elements.
-    mlir::Attribute initValueAttr = global.getInitialValueAttr();
-    if (auto denseAttr = dyn_cast<DenseElementsAttr>(initValueAttr)) {
-      rewriter.replaceOpWithNewOp<handshake::RAMOp>(op, op.getType(),
-                                                    denseAttr);
-    } else {
-      llvm::report_fatal_error(
-          "The initial value must be denoted in DenseElementsAttr.");
-    }
-    return success();
-  }
-};
-
-// TODO: Here we simply erase all the global variables and attach the initial
-// values to the RAMOps inside the handshake function.
-struct GlobalOpConversion : public DynOpConversionPattern<memref::GlobalOp> {
-  using DynOpConversionPattern<memref::GlobalOp>::DynOpConversionPattern;
-  LogicalResult
-  matchAndRewrite(memref::GlobalOp op, OpAdaptor adapter,
-                  ConversionPatternRewriter &rewriter) const override {
-    rewriter.eraseOp(op);
-    return success();
-  }
-};
 
 /// Same as `ConvertIndexCast`, but tolerates an operand that is already a
 /// `handshake::ChannelType`: in the FTD flow `addGsaGates` runs before
@@ -171,6 +73,12 @@ LogicalResult FtdConvertIndexCast<CastOp, ExtOp>::matchAndRewrite(
 
   unsigned srcWidth = getWidth(castOp.getOperand().getType());
   unsigned dstWidth = getWidth(castOp.getResult().getType());
+  // An index is as wide as an i32 here: a cast between the two changes no bit
+  // and is its operand
+  if (srcWidth == dstWidth) {
+    rewriter.replaceOp(castOp, adaptor.getOperands());
+    return success();
+  }
   Type dstType = handshake::ChannelType::get(rewriter.getIntegerType(dstWidth));
   Operation *newOp;
   if (srcWidth < dstWidth) {
@@ -309,54 +217,6 @@ static ftd::ShadowCFG buildShadowCFG(OpBuilder &builder,
   return shadow;
 }
 
-LogicalResult ftd::branchExitMergeOperands(handshake::FuncOp funcOp,
-                                           mlir::OpBuilder &builder,
-                                           unsigned numResults,
-                                           ArrayRef<unsigned> returnBlocks) {
-  // The exit merges are the merges the lowering made for the function's
-  // results (mergeFuncResults): the end's leading operands, one per result of
-  // the original function. Nothing else identifies them: the end-control
-  // merge of the memory interfaces sits in the same block with the same
-  // operand count, and a match on block and shape would wrap it too, or miss
-  // a merge of another shape. The count is the original function's, not the
-  // lowered signature's, whose results are padded with the memory and start
-  // controls (and differently by another lowering built on the pattern).
-  auto endOps = funcOp.getOps<handshake::EndOp>();
-  if (endOps.empty())
-    return success();
-  handshake::EndOp endOp = *endOps.begin();
-  if (endOp.getNumOperands() < numResults)
-    return endOp.emitError() << "the end has " << endOp.getNumOperands()
-                             << " operands, fewer than the function's "
-                             << numResults << " results";
-  // A merge two results share is branched once; a second pass would chain
-  // another branch behind each of its operands.
-  llvm::SmallPtrSet<Operation *, 4> branched;
-  for (Value result : endOp.getOperands().take_front(numResults)) {
-    auto mergeOp = result.getDefiningOp<handshake::MergeOp>();
-    if (!mergeOp || mergeOp.getNumOperands() != returnBlocks.size()) {
-      Operation *producer = result.getDefiningOp();
-      InFlightDiagnostic diag =
-          producer ? producer->emitError() : endOp.emitError();
-      return diag << "a result of a function of " << returnBlocks.size()
-                  << " returns must be a merge of one operand per return, "
-                     "which the fast token delivery steers by return block; "
-                     "left as it is, every return's value would be delivered";
-    }
-    if (!branched.insert(mergeOp).second)
-      continue;
-    builder.setInsertionPoint(mergeOp);
-    for (auto [i, operand] : llvm::enumerate(mergeOp.getOperands())) {
-      auto passOp =
-          handshake::BranchOp::create(builder, mergeOp.getLoc(), operand);
-      passOp->setAttr("handshake.bb",
-                      builder.getUI32IntegerAttr(returnBlocks[i]));
-      mergeOp.setOperand(i, passOp.getResult());
-    }
-  }
-  return success();
-}
-
 LogicalResult ftd::completeFastTokenDelivery(handshake::FuncOp funcOp,
                                              const OriginalCFGInfo &info) {
   mlir::OpBuilder builder(funcOp.getContext());
@@ -419,123 +279,6 @@ LogicalResult ftd::completeFastTokenDelivery(handshake::FuncOp funcOp,
   shadow.destroy();
   return success();
 }
-
-namespace {
-
-struct FtdCfToHandshakePass
-    : public dynamatic::experimental::impl::FtdCfToHandshakeBase<
-          FtdCfToHandshakePass> {
-
-  void runDynamaticPass() override {
-    MLIRContext *ctx = &getContext();
-    ModuleOp modOp = getOperation();
-
-    // Before the CFG is captured and analyzed: no unreachable blocks (the
-    // lowering asserts on them, and the GSA analysis would read their
-    // arguments as inputs), and no edge sending two values. The frequency
-    // profiler, run with `--ftd`, rewrites the CFG the same way before it
-    // numbers the blocks; a rewrite added here goes there too.
-    eraseUnreachableBlocksOfFunctions(modOp);
-    for (auto funcOp : modOp.getOps<func::FuncOp>())
-      ftd::splitEdgesSendingTwoValues(funcOp.getBody());
-
-    CfToHandshakeTypeConverter converter;
-    RewritePatternSet patterns(ctx);
-
-    // Capture CFG topology before conversion flattens everything.
-    auto cfgTopologies = captureAllCFGTopologies(modOp);
-
-    patterns.add<experimental::ftd::FtdLowerFuncToHandshake>(
-        getAnalysis<NameAnalysis>(), converter, ctx);
-
-    patterns.add<AllocaOpConversion, ConvertCalls, GetGlobalOpConversion,
-                 GlobalOpConversion,
-                 FtdConvertIndexCast<arith::IndexCastOp, handshake::ExtSIOp>,
-                 FtdConvertIndexCast<arith::IndexCastUIOp, handshake::ExtUIOp>,
-                 OneToOneConversion<arith::AddFOp, handshake::AddFOp>,
-                 OneToOneConversion<arith::AddIOp, handshake::AddIOp>,
-                 OneToOneConversion<arith::AndIOp, handshake::AndIOp>,
-                 OneToOneConversion<arith::CmpFOp, handshake::CmpFOp>,
-                 OneToOneConversion<arith::CmpIOp, handshake::CmpIOp>,
-                 OneToOneConversion<arith::DivFOp, handshake::DivFOp>,
-                 OneToOneConversion<arith::DivSIOp, handshake::DivSIOp>,
-                 OneToOneConversion<arith::DivUIOp, handshake::DivUIOp>,
-                 OneToOneConversion<arith::RemSIOp, handshake::RemSIOp>,
-                 OneToOneConversion<arith::RemUIOp, handshake::RemUIOp>,
-                 OneToOneConversion<arith::ExtSIOp, handshake::ExtSIOp>,
-                 OneToOneConversion<arith::ExtUIOp, handshake::ExtUIOp>,
-                 OneToOneConversion<arith::MaximumFOp, handshake::MaximumFOp>,
-                 OneToOneConversion<arith::MinimumFOp, handshake::MinimumFOp>,
-                 OneToOneConversion<arith::MaxSIOp, handshake::MaxSIOp>,
-                 OneToOneConversion<arith::MulFOp, handshake::MulFOp>,
-                 OneToOneConversion<arith::MulIOp, handshake::MulIOp>,
-                 OneToOneConversion<arith::NegFOp, handshake::NegFOp>,
-                 OneToOneConversion<arith::OrIOp, handshake::OrIOp>,
-                 OneToOneConversion<arith::SelectOp, handshake::SelectOp>,
-                 OneToOneConversion<arith::ShLIOp, handshake::ShLIOp>,
-                 OneToOneConversion<arith::ShRSIOp, handshake::ShRSIOp>,
-                 OneToOneConversion<arith::ShRUIOp, handshake::ShRUIOp>,
-                 OneToOneConversion<arith::SubFOp, handshake::SubFOp>,
-                 OneToOneConversion<arith::SubIOp, handshake::SubIOp>,
-                 OneToOneConversion<arith::TruncIOp, handshake::TruncIOp>,
-                 OneToOneConversion<arith::TruncFOp, handshake::TruncFOp>,
-                 OneToOneConversion<arith::XOrIOp, handshake::XOrIOp>,
-                 OneToOneConversion<arith::SIToFPOp, handshake::SIToFPOp>,
-                 OneToOneConversion<arith::UIToFPOp, handshake::UIToFPOp>,
-                 OneToOneConversion<arith::FPToSIOp, handshake::FPToSIOp>,
-                 OneToOneConversion<arith::ExtFOp, handshake::ExtFOp>,
-                 OneToOneConversion<math::AbsFOp, handshake::AbsFOp>>(
-        getAnalysis<NameAnalysis>(), converter, ctx);
-
-    // All func-level functions must become handshake-level functions
-    ConversionTarget target(*ctx);
-    target.addLegalOp<mlir::ModuleOp>();
-    target.addLegalDialect<handshake::HandshakeDialect>();
-    target.addIllegalDialect<func::FuncDialect, cf::ControlFlowDialect,
-                             arith::ArithDialect, math::MathDialect,
-                             BuiltinDialect>();
-
-    target.addDynamicallyLegalOp<func::CallOp>([](func::CallOp op) {
-      // If the call is to __init, consider it legal for now.
-      // This allows the pass to continue so that __placeholder conversion can
-      // later erase these __init calls.
-      // All other func.CallOp (not calling __init) remain illegal due to the
-      // addIllegalDialect rule above and must be converted by a pattern.
-      if (auto calledFn = dyn_cast_or_null<func::FuncOp>(
-              SymbolTable::lookupNearestSymbolFrom(op, op.getCalleeAttr()))) {
-        return calledFn.getSymName().starts_with("__init");
-      }
-      // If symbol lookup fails or it's not a func::FuncOp, treat as default
-      // (illegal)
-      return false;
-    });
-    target.addDynamicallyLegalOp<func::FuncOp>(
-        [](func::FuncOp op) { return op.getSymName().starts_with("__init"); });
-
-    if (failed(applyFullConversion(modOp, target, std::move(patterns))))
-      return signalPassFailure();
-
-    // Clean up: Remove the definition of each __init* function, but only if it
-    // has no remaining uses. This is safe because all valid calls to __init*
-    // were tracked and deleted earlier.
-    for (auto func : llvm::make_early_inc_range(modOp.getOps<func::FuncOp>())) {
-      if (func.getSymName().starts_with("__init")) {
-        assert(func.use_empty() &&
-               "__init function should not have users after transformation");
-        func.erase();
-      }
-    }
-
-    for (auto funcOp : modOp.getOps<handshake::FuncOp>()) {
-      auto topoIt = cfgTopologies.find(funcOp.getName());
-      if (topoIt == cfgTopologies.end())
-        continue;
-      if (failed(ftd::completeFastTokenDelivery(funcOp, topoIt->second)))
-        return signalPassFailure();
-    }
-  }
-};
-} // namespace
 
 /// Converts undefined operations (LLVM::UndefOp) with a default "0"
 /// constant triggered by the start signal of the corresponding function.
@@ -769,10 +512,17 @@ LogicalResult ftd::FtdLowerFuncToHandshake::matchAndRewrite(
   idBasicBlocks(funcOp, rewriter);
 
   // Annotate the IR with the CFG information
-  cfg::annotateCFG(funcOp, rewriter, namer);
+  cfg::annotateCFG(funcOp, funcOp.getBody(), [&](Value cond) {
+    return cfg::getConditionName(cond, namer);
+  });
 
   if (failed(flattenAndTerminate(funcOp, rewriter, argReplacements)))
     return failure();
 
   return success();
 }
+
+namespace dynamatic::experimental::ftd {
+template struct FtdConvertIndexCast<arith::IndexCastOp, handshake::ExtSIOp>;
+template struct FtdConvertIndexCast<arith::IndexCastUIOp, handshake::ExtUIOp>;
+} // namespace dynamatic::experimental::ftd

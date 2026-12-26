@@ -1,6 +1,7 @@
 #ifndef DYNAMATIC_HLS_FUZZER_VISITOR_TYPE_SYSTEM
 #define DYNAMATIC_HLS_FUZZER_VISITOR_TYPE_SYSTEM
 
+#include "TemplateTypeSystem.h"
 #include "TypeSystem.h"
 
 namespace dynamatic::gen {
@@ -20,10 +21,23 @@ namespace dynamatic::gen {
 /// 'TypingContext merge(const TypingContext& rhs) const' which can be used
 /// to calculate the current maximum/minimum of all contexts generated so far.
 template <typename TypingContext, typename Self>
-class CounterTypeSystem : public TypeSystem<TypingContext, Self> {
+class CounterTypeSystem : public TemplateTypeSystem<TypingContext, Self> {
 
 public:
-  using Base = TypeSystem<TypingContext, Self>;
+  /// A counter's default transfer function merges all present contexts, so
+  /// whatever state a subelement's subtree accumulated flows onwards no
+  /// matter in which order the generator walks the AST.
+  template <typename ASTNode>
+  static auto defaultTransferFn() {
+    return getMergingTransferFn<ASTNode>();
+  }
+
+  /// Same for the default output transfer function: the node's output is the
+  /// merge of its input and all its subelements' outputs.
+  template <typename ASTNode>
+  static auto defaultOutputTransferFn() {
+    return getMergingOutputTransferFn<ASTNode>();
+  }
 
 protected:
   /// Returns a 'TransferFn' which merges all present contexts of 'indices' and
@@ -85,107 +99,6 @@ protected:
     return getMergingOutputTransferFn<ASTNode>(
         std::make_index_sequence<
             std::tuple_size_v<typename ASTNode::SubElements>>{});
-  }
-
-  /// Returns a transfer array only consisting of merging transfer functions
-  /// and output functions.
-  template <typename ASTNode>
-  static TransferFnArray<ASTNode> getMergingTransferFnArray() {
-    return std::tuple_cat(
-        mapTuples([](auto &&) { return getMergingTransferFn<ASTNode>(); },
-                  getTupleOfIndices(
-                      std::make_index_sequence<
-                          std::tuple_size_v<typename ASTNode::SubElements>>{})),
-        std::tuple(getMergingOutputTransferFn<ASTNode>()));
-  }
-
-public:
-  TransferFnArray<ast::Function> getFunctionTransferFns() override {
-    return getMergingTransferFnArray<ast::Function>();
-  }
-
-  TransferFnArray<ast::ScalarType> getScalarTypeTransferFns() override {
-    return getMergingTransferFnArray<ast::ScalarType>();
-  }
-
-  TransferFnArray<ast::ReturnType> getReturnTypeTransferFns() override {
-    return getMergingTransferFnArray<ast::ReturnType>();
-  }
-
-  TransferFnArray<ast::ReturnStatement>
-  getReturnStatementTransferFns() override {
-    return getMergingTransferFnArray<ast::ReturnStatement>();
-  }
-
-  TransferFnArray<ast::BinaryExpression>
-  getBinaryExpressionTransferFns(ast::BinaryExpression::Op op) override {
-    return getMergingTransferFnArray<ast::BinaryExpression>();
-  }
-
-  TransferFnArray<ast::UnaryExpression>
-  getUnaryExpressionTransferFns(ast::UnaryExpression::Op op) override {
-    return getMergingTransferFnArray<ast::UnaryExpression>();
-  }
-
-  TransferFnArray<ast::Variable> getVariableTransferFns() override {
-    return getMergingTransferFnArray<ast::Variable>();
-  }
-
-  TransferFnArray<ast::CastExpression> getCastExpressionTransferFns() override {
-    return getMergingTransferFnArray<ast::CastExpression>();
-  }
-
-  TransferFnArray<ast::ConditionalExpression>
-  getConditionalExpressionTransferFns() override {
-    return getMergingTransferFnArray<ast::ConditionalExpression>();
-  }
-
-  TransferFnArray<ast::Constant> getConstantTransferFns() override {
-    return getMergingTransferFnArray<ast::Constant>();
-  }
-
-  TransferFnArray<ast::ScalarParameter>
-  getFreshScalarParameterTransferFns() override {
-    return getMergingTransferFnArray<ast::ScalarParameter>();
-  }
-
-  TransferFnArray<ast::ExistingScalarParameter>
-  getExistingScalarParameterTransferFns() override {
-    return getMergingTransferFnArray<ast::ExistingScalarParameter>();
-  }
-
-  TransferFnArray<ast::ArrayReadExpression>
-  getArrayReadExpressionTransferFns() override {
-    return getMergingTransferFnArray<ast::ArrayReadExpression>();
-  }
-
-  TransferFnArray<ast::ArrayParameter>
-  getFreshArrayParameterTransferFns() override {
-    return getMergingTransferFnArray<ast::ArrayParameter>();
-  }
-
-  TransferFnArray<ast::ExistingArrayParameter>
-  getExistingArrayParameterTransferFns() override {
-    return getMergingTransferFnArray<ast::ExistingArrayParameter>();
-  }
-
-  TransferFnArray<ast::ArrayAssignmentStatement>
-  getArrayAssignmentStatementTransferFns() override {
-    return getMergingTransferFnArray<ast::ArrayAssignmentStatement>();
-  }
-
-  TransferFnArray<ast::StatementList> getStatementListTransferFns() override {
-    return getMergingTransferFnArray<ast::StatementList>();
-  }
-
-  TransferFnArray<ast::StructuredForStatement>
-  getStructuredForStatementTransferFns() override {
-    return getMergingTransferFnArray<ast::StructuredForStatement>();
-  }
-
-  TransferFnArray<ast::ScalarAssignmentStatement>
-  getScalarAssignmentStatementTransferFns() override {
-    return getMergingTransferFnArray<ast::ScalarAssignmentStatement>();
   }
 };
 

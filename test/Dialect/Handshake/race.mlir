@@ -7,7 +7,7 @@
 // P(F(t, g(a, not b)), h(c)): the settled token t, the guard g over a and not
 // b, and the guard h after both.
 // CHECK-LABEL: handshake.func @nest
-// CHECK: %[[R:.*]] = race [%arg0] [%arg1, %arg2, %arg3] {candidates = [{token = 0 : i64}, {flags = array<i64: 0>, payload = 2 : ui3, unless = array<i64: 1>}, {after = array<i64: 0, 1>, flags = array<i64: 2>, payload = 4 : ui3}]} : <i3>
+// CHECK: %[[R:.*]] = race [%t] [%a, %b, %c] {candidates = [{token = 0 : i64}, {flags = array<i64: 0>, payload = 2 : ui3, unless = array<i64: 1>}, {after = array<i64: 0, 1>, flags = array<i64: 2>, payload = 4 : ui3}]} : <i3>
 // CHECK: end %[[R]] : <i3>
 handshake.func @nest(%t: !handshake.channel<i3>, %a: !handshake.channel<i1>,
                      %b: !handshake.channel<i1>, %c: !handshake.channel<i1>, ...)
@@ -23,7 +23,7 @@ handshake.func @nest(%t: !handshake.channel<i3>, %a: !handshake.channel<i1>,
 
 // No token input: two guards over flags, the second after the first.
 // CHECK-LABEL: handshake.func @flags
-// CHECK: race [] [%arg0, %arg1] {candidates = [{flags = array<i64: 0>, payload = 1 : ui2}, {after = array<i64: 0>, flags = array<i64: 1>, payload = 2 : ui2}]} : <i2>
+// CHECK: race [] [%a, %b] {candidates = [{flags = array<i64: 0>, payload = 1 : ui2}, {after = array<i64: 0>, flags = array<i64: 1>, payload = 2 : ui2}]} : <i2>
 handshake.func @flags(%a: !handshake.channel<i1>, %b: !handshake.channel<i1>, ...)
     -> !handshake.channel<i2>
     attributes {argNames = ["a", "b"], resNames = ["out0"]} {
@@ -40,7 +40,7 @@ handshake.func @flags(%a: !handshake.channel<i1>, %b: !handshake.channel<i1>, ..
 // guard that can never pass -- so the second candidate, after it, waits for
 // that flag.
 // CHECK-LABEL: handshake.func @dead
-// CHECK: race [] [%arg0, %arg1] {candidates = [{flags = array<i64: 0>, payload = 1 : ui2, unless = array<i64: 0>}, {after = array<i64: 0>, flags = array<i64: 1>, payload = 2 : ui2}]} : <i2>
+// CHECK: race [] [%a, %b] {candidates = [{flags = array<i64: 0>, payload = 1 : ui2, unless = array<i64: 0>}, {after = array<i64: 0>, flags = array<i64: 1>, payload = 2 : ui2}]} : <i2>
 handshake.func @dead(%a: !handshake.channel<i1>, %b: !handshake.channel<i1>, ...)
     -> !handshake.channel<i2>
     attributes {argNames = ["a", "b"], resNames = ["out0"]} {
@@ -54,7 +54,7 @@ handshake.func @dead(%a: !handshake.channel<i1>, %b: !handshake.channel<i1>, ...
 // A token's index is read unsigned, whatever the attribute's type: `1 : ui1`
 // (the sign bit of its own type set) is token input 1.
 // CHECK-LABEL: handshake.func @narrow
-// CHECK: race [%arg0, %arg1] [%arg2] {candidates = [{token = 0 : i64}, {after = array<i64: 0>, token = 1 : ui1}, {after = array<i64: 0, 1>, flags = array<i64: 0>, payload = 1 : ui2}]} : <i2>
+// CHECK: race [%t, %u] [%a] {candidates = [{token = 0 : i64}, {after = array<i64: 0>, token = 1 : ui1}, {after = array<i64: 0, 1>, flags = array<i64: 0>, payload = 1 : ui2}]} : <i2>
 handshake.func @narrow(%t: !handshake.channel<i2>, %u: !handshake.channel<i2>,
                        %a: !handshake.channel<i1>, ...)
     -> !handshake.channel<i2>
@@ -74,7 +74,7 @@ handshake.func @narrow(%t: !handshake.channel<i2>, %u: !handshake.channel<i2>,
 // one answer read the same flags and differ in `after` (race-invalid.mlir's
 // @twice, @either).
 // CHECK-LABEL: handshake.func @alternatives
-// CHECK: race [%arg0] [%arg1, %arg2, %arg3, %arg4] {candidates = [{flags = array<i64: 1>, payload = 16 : ui5, unless = array<i64: 2>}, {after = array<i64: 0>, token = 0 : i64}, {after = array<i64: 0, 1>, flags = array<i64: 0>, payload = 1 : ui5}, {flags = array<i64: 2, 3>, payload = 2 : ui5}, {after = array<i64: 3>, token = 0 : i64}, {after = array<i64: 3, 4>, flags = array<i64: 0>, payload = 1 : ui5}]} : <i5>
+// CHECK: race [%t] [%a, %b, %c, %d] {candidates = [{flags = array<i64: 1>, payload = 16 : ui5, unless = array<i64: 2>}, {after = array<i64: 0>, token = 0 : i64}, {after = array<i64: 0, 1>, flags = array<i64: 0>, payload = 1 : ui5}, {flags = array<i64: 2, 3>, payload = 2 : ui5}, {after = array<i64: 3>, token = 0 : i64}, {after = array<i64: 3, 4>, flags = array<i64: 0>, payload = 1 : ui5}]} : <i5>
 handshake.func @alternatives(%t: !handshake.channel<i5>, %a: !handshake.channel<i1>,
                              %b: !handshake.channel<i1>, %c: !handshake.channel<i1>,
                              %d: !handshake.channel<i1>, ...)
@@ -95,7 +95,7 @@ handshake.func @alternatives(%t: !handshake.channel<i5>, %a: !handshake.channel<
 // under h(e) and under k(not e), its lists written in another order the
 // second time, is one guard under two sets of predecessors.
 // CHECK-LABEL: handshake.func @sets
-// CHECK: race [] [%arg0, %arg1, %arg2, %arg3, %arg4] {candidates = [{flags = array<i64: 4>, payload = 2 : ui3}, {after = array<i64: 0>, flags = array<i64: 0, 1>, payload = 1 : ui3, unless = array<i64: 2, 3>}, {payload = 4 : ui3, unless = array<i64: 4>}, {after = array<i64: 2>, flags = array<i64: 1, 0>, payload = 1 : ui3, unless = array<i64: 3, 2>}]} : <i3>
+// CHECK: race [] [%a, %b, %c, %d, %e] {candidates = [{flags = array<i64: 4>, payload = 2 : ui3}, {after = array<i64: 0>, flags = array<i64: 0, 1>, payload = 1 : ui3, unless = array<i64: 2, 3>}, {payload = 4 : ui3, unless = array<i64: 4>}, {after = array<i64: 2>, flags = array<i64: 1, 0>, payload = 1 : ui3, unless = array<i64: 3, 2>}]} : <i3>
 handshake.func @sets(%a: !handshake.channel<i1>, %b: !handshake.channel<i1>,
                      %c: !handshake.channel<i1>, %d: !handshake.channel<i1>,
                      %e: !handshake.channel<i1>, ...)
@@ -113,7 +113,7 @@ handshake.func @sets(%a: !handshake.channel<i1>, %b: !handshake.channel<i1>,
 // A race whose inputs reopen only after its answer was taken prints its
 // `reopen_after_taken` and parses back.
 // CHECK-LABEL: handshake.func @reopen
-// CHECK: race [] [%arg0, %arg1] {candidates = [{flags = array<i64: 0>, payload = 1 : ui2}, {after = array<i64: 0>, flags = array<i64: 1>, payload = 2 : ui2}], reopen_after_taken} : <i2>
+// CHECK: race [] [%a, %b] {candidates = [{flags = array<i64: 0>, payload = 1 : ui2}, {after = array<i64: 0>, flags = array<i64: 1>, payload = 2 : ui2}], reopen_after_taken} : <i2>
 handshake.func @reopen(%a: !handshake.channel<i1>, %b: !handshake.channel<i1>, ...)
     -> !handshake.channel<i2>
     attributes {argNames = ["a", "b"], resNames = ["out0"]} {

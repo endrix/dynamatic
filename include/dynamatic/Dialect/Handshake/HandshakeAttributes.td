@@ -78,6 +78,8 @@ class OperandContainerAttr<string name, string attrMnemonic, list<Trait> traits 
 
     /// Automatically implemented print method.
     void $cppClass::print(mlir::AsmPrinter &odsPrinter) const {
+      // The cast members of attributes hide the free function
+      using llvm::cast;
       mlir::DictionaryAttr operandAttrs = getOperandAttributes();
       if (operandAttrs.empty()) {
         odsPrinter << "{}";
@@ -132,6 +134,8 @@ class OperandContainerAttr<string name, string attrMnemonic, list<Trait> traits 
     LogicalResult
     $cppClass::verify(function_ref<InFlightDiagnostic()> emitError,
                       mlir::DictionaryAttr operandAttrs) {
+      // The isa member of attributes hides the free function
+      using llvm::isa;
       for (const mlir::NamedAttribute &attr : operandAttrs) {
         // Name must represent a number
         std::optional<size_t> idx = toIdx(attr.getName().str());
@@ -345,90 +349,6 @@ def ChannelBufPropsContainerAttr : OperandContainerAttr<
 }
 
 //===----------------------------------------------------------------------===//
-// CFDFC Extraction Results
-//===----------------------------------------------------------------------===//
-def CFDFCToBBListAttr : Handshake_Attr<
-  "CFDFCToBBList", "cfdfcToBBList"
-> {
-  let summary = "Maps CFDFC index to the list of BBs";
-  let description = [{
-    Holds a map from CFDFC index to the corresponding list of BB indices. For example
-    `{"0" : [1, 2], "1" : [3, 4, 5]}`, means CFDFC 0 contains BB 1 and BB 2 and CFDFC 1 contains BB 3,
-    BB 4 and BB 5.
-
-    For constructing this attribute, user can directly provide 
-    an llvm::MapVector<int, std::vector<int>>.
-  }];
-
-  let parameters = (ins "mlir::DictionaryAttr":$cfdfcMap);
-
-  let assemblyFormat = " $cfdfcMap ";
-
-  let builders = [
-    // Builder for llvm::MapVector<size_t, std::vector<unsigned>>
-    AttrBuilder<(ins "llvm::MapVector<size_t, std::vector<unsigned>>":$mapVector), [{
-      llvm::SmallVector<mlir::NamedAttribute, 10> attrs;
-      mlir::Builder builder(context);
-      for (const auto &pair: mapVector) {
-        llvm::SmallVector<mlir::Attribute, 10> bbList;
-        for (int val : pair.second) {
-          bbList.push_back(builder.getUI32IntegerAttr(val));
-        }
-        auto bbListAttr = builder.getArrayAttr(bbList);
-        attrs.push_back({builder.getStringAttr(std::to_string(pair.first)), bbListAttr});
-      }
-      return $_get(context, mlir::DictionaryAttr::get(context, attrs));
-    }]>
-  ];
-}
-
-def CFDFCThroughputAttr : Handshake_Attr<
-  "CFDFCThroughput", "cfdfcThroughput"
-> {
-  let summary = "Maps CFDFC index to the throughput value";
-  let description = [{
-    Holds a map from CFDFC index to the corresponding throughput value (floating value). For example,
-    {"0" : 0.5, "1": 0.25}. This means CFDFC 0 has a throughput of 0.5 and CFDFC 1 has 
-    a throughput of 0.25.
-
-    For constructing this attribute, user can directly provide an
-    llvm::MapVector<int, double>
-  }];
-
-  let parameters = (ins "mlir::DictionaryAttr":$throughputMap);
-
-  let assemblyFormat = " $throughputMap ";
-
-  let builders = [
-    // Builder for llvm::MapVector<size_t, double>
-    AttrBuilder<(ins "llvm::MapVector<size_t, double>":$cfdfcThroughputMap), [{
-      llvm::SmallVector<mlir::NamedAttribute, 10> attrs;
-      mlir::Builder builder(context);
-      for (const auto &pair: cfdfcThroughputMap) {
-        mlir::Type doubleType = mlir::Float64Type::get(context);
-        auto tmpCFDFCThroughputAttr = builder.getFloatAttr(doubleType, pair.second);
-        attrs.push_back({builder.getStringAttr(std::to_string(pair.first)), tmpCFDFCThroughputAttr});
-      }
-      return $_get(context, mlir::DictionaryAttr::get(context, attrs));
-    }]>
-  ];
-}
-
-//===----------------------------------------------------------------------===//
-// LSQ Sizing Results
-//===----------------------------------------------------------------------===//
-def LSQDepthAttr : Handshake_Attr<"LSQDepth", "lsqDepth"> {
-  let summary = "Load-Queue and Store-Queue depths";
-  let description = [{
-    Holds the Load-Queue and Store-Queue depth for a LSQ.
-  }];
-
-  let parameters = (ins "unsigned":$loadQueueDepth, "unsigned":$storeQueueDepth);
-  let assemblyFormat = "`[` $loadQueueDepth `,` $storeQueueDepth `]`";
-}
-
-
-//===----------------------------------------------------------------------===//
 // FPU Implementation
 //===----------------------------------------------------------------------===//
 
@@ -456,5 +376,44 @@ def FPUImplEnum : I64EnumAttr<"FPUImpl", "", [
 }
 // and then we pass that "fake" attribute to this, which is the real attribute
 def FPUImplEnumAttr : EnumAttr<Handshake_Dialect, FPUImplEnum, "fpu_impl">;
+
+def MemAccessKindEnum : I32EnumAttr<"MemAccessKind", "kind of a memory access", [
+  I32EnumAttrCase<"Load", 0, "load">,
+  I32EnumAttrCase<"Store", 1, "store">
+]> {
+  let cppNamespace = "::dynamatic::handshake";
+  let genSpecializedAttr = 0;
+}
+
+def MemGroupAttr : Handshake_Attr<"MemGroup", "mem_group"> {
+  let summary = "A group of accesses to a memory interface";
+  let description = [{
+    A group of accesses to a memory interface, in program order. For a memory
+    controller, a group is a basic block, which has a control port (the number
+    of stores of the block) if it stores. For an LSQ, a group has a control port
+    (the group allocation signal).
+
+    The accesses are numbered by kind over all groups of the interface: the n-th
+    load is the n-th operand of the interface's `ldAddr` segment, and the n-th
+    store is the n-th operand of its `stAddr` and `stData` segments.
+  }];
+  let parameters = (ins
+    OptionalParameter<"::std::optional<unsigned>">:$block,
+    "bool":$hasCtrl,
+    ArrayRefParameter<"::dynamatic::handshake::MemAccessKind">:$accesses
+  );
+  let assemblyFormat = [{
+    `<` (`bb` $block^ `,`)? `ctrl` `=` $hasCtrl `,` `[` $accesses `]` `>`
+  }];
+  let extraClassDeclaration = [{
+    /// Returns the number of accesses of the given kind in the group.
+    unsigned getNumAccesses(::dynamatic::handshake::MemAccessKind kind) const {
+      return ::llvm::count(getAccesses(), kind);
+    }
+  }];
+}
+
+def MemGroupArrayAttr : TypedArrayAttrBase<MemGroupAttr,
+                                           "groups of memory accesses">;
 
 #endif // DYNAMATIC_DIALECT_HANDSHAKE_HANDSHAKE_ATTRIBUTES_TD

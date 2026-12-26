@@ -52,7 +52,7 @@ handshake.func @two_kills(%d: !handshake.channel<i3>, %e: !handshake.channel<i3>
 // CHECK:       end %
 handshake.func @plain_load(%addr: !handshake.channel<i2>, %mem: memref<4xi8>, %memStart: !handshake.control<>, %ctrlEnd: !handshake.control<>, %start: !handshake.control<>, ...) -> (!handshake.channel<i1>, !handshake.control<>, !handshake.control<>) attributes {argNames = ["addr", "mem", "memStart", "ctrlEnd", "start"], resNames = ["out", "memEnd", "end"], handshake.frequencies = []} {
   %ldAddr, %ldData = load [%addr] %memData {handshake.bb = 0 : ui32} : <i2>, <i8>, <i2>, <i8>
-  %memData, %memEnd = mem_controller [%mem : memref<4xi8>] %memStart (%ldAddr) %ctrlEnd {connectedBlocks = [0 : i32]} : (!handshake.channel<i2>) -> !handshake.channel<i8>
+  %memData, %memEnd = mem_controller[%mem : memref<4xi8>] start(%memStart) groups(bb0: [load(%ldAddr)]) end(%ctrlEnd) : <i2>, <i8>
   %c = trunci %ldData {handshake.bb = 0 : ui32} : <i8> to <i1>
   end %c, %memEnd, %start : <i1>, <>, <>
 }
@@ -66,7 +66,7 @@ handshake.func @plain_load(%addr: !handshake.channel<i2>, %mem: memref<4xi8>, %m
 // CHECK-NEXT:  trunci
 handshake.func @dropping_load(%addr: !handshake.channel<i2>, %mem: memref<4xi8>, %memStart: !handshake.control<>, %ctrlEnd: !handshake.control<>, %start: !handshake.control<>, ...) -> (!handshake.channel<i1>, !handshake.control<>, !handshake.control<>) attributes {argNames = ["addr", "mem", "memStart", "ctrlEnd", "start"], resNames = ["out", "memEnd", "end"], handshake.frequencies = []} {
   %ldAddr, %ldData = load [%addr] %memData {handshake.bb = 0 : ui32, handshake.kill_domain = 0 : ui32} : <i2>, <i8>, <i2>, <i8>
-  %memData, %memEnd = mem_controller [%mem : memref<4xi8>] %memStart (%ldAddr) %ctrlEnd {connectedBlocks = [0 : i32]} : (!handshake.channel<i2>) -> !handshake.channel<i8>
+  %memData, %memEnd = mem_controller[%mem : memref<4xi8>] start(%memStart) groups(bb0: [load(%ldAddr)]) end(%ctrlEnd) : <i2>, <i8>
   %c = trunci %ldData {handshake.bb = 0 : ui32} : <i8> to <i1>
   end %c, %memEnd, %start : <i1>, <>, <>
 }

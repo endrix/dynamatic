@@ -40,9 +40,10 @@ def Handshake_Dialect : Dialect {
 
   let useDefaultTypePrinterParser = 1;
   let useDefaultAttributePrinterParser = 1;
-  // Inherent attributes are stored as properties (the only supported mode
-  // since LLVM 22; the opt-out generates ill-formed code).
-  let usePropertiesForAttributes = 1;
+  // Inherent attributes are stored as properties, which is the default. LLVM 22
+  // prints them in `attr-dict` without being asked; newer LLVMs need
+  // `let useStrictPropertiesInAssemblyFormat = 0;` here for that, a field that
+  // LLVM 22 does not have.
   let hasCanonicalizer = 1;
 }
 

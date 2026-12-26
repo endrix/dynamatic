@@ -53,7 +53,7 @@ module {
       attributes {argNames = ["mem", "in0"], resNames = ["out0"]} {
     %ms = source : <>
     %ce = source : <>
-    %ldData, %done = mem_controller[%mem : memref<64xi32>] %ms (%ldAddr) %ce {connectedBlocks = [0 : i32]} : (!handshake.channel<i32>) -> !handshake.channel<i32>
+    %ldData, %done = mem_controller[%mem : memref<64xi32>] start(%ms) groups(bb0: [load(%ldAddr)]) end(%ce) : <i32>, <i32>
     sink %done : <>
     %addr = constant %start {value = 5 : i32, handshake.bb = 0 : ui32} : <>, <i32>
     %ldAddr, %ldVal = load[%addr] %ldData {handshake.bb = 0 : ui32} : <i32>, <i32>, <i32>, <i32>

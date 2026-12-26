@@ -85,17 +85,17 @@ static Any readValueWithType(mlir::Type type, std::stringstream &arg) {
     int64_t x;
     arg >> x;
     int64_t width = IndexType::kInternalStorageBitWidth;
-    // `x` was parsed as a signed decimal, so it must be handed to APInt as
-    // one: since LLVM 20 the constructor asserts that the value fits the
-    // requested width, and a negative reinterpreted as unsigned never does.
-    APInt aparg(width, x, /*isSigned=*/true);
+    // The value was parsed as a signed decimal, so APInt must read (and extend)
+    // it as one. Truncation is allowed since an input may also be the unsigned
+    // spelling of a value of that width (e.g., 1 for an i1, 200 for an i8)
+    APInt aparg(width, x, /*isSigned=*/true, /*implicitTrunc=*/true);
     return aparg;
   }
   if (isa<mlir::IntegerType>(type)) {
     int64_t x;
     arg >> x;
     int64_t width = type.getIntOrFloatBitWidth();
-    APInt aparg(width, x, /*isSigned=*/true);
+    APInt aparg(width, x, /*isSigned=*/true, /*implicitTrunc=*/true);
     return aparg;
   }
   if (type.isF32()) {
@@ -229,8 +229,11 @@ LogicalResult StdExecuter::execute(mlir::arith::ShLIOp, std::vector<Any> &in,
                                    std::vector<Any> &out) {
   auto toShift = any_cast<APInt>(in[0]).getSExtValue();
   auto shiftAmount = any_cast<APInt>(in[1]).getZExtValue();
+  // FIXME: The value is signed, but isSigned=false (the previous default) does
+  // not sign-extend it to widths above 64 bits
   auto shifted =
-      APInt(any_cast<APInt>(in[0]).getBitWidth(), toShift << shiftAmount);
+      APInt(any_cast<APInt>(in[0]).getBitWidth(), toShift << shiftAmount,
+            /*isSigned=*/false, /*implicitTrunc=*/true);
   out[0] = shifted;
   return success();
 }
@@ -239,8 +242,11 @@ LogicalResult StdExecuter::execute(mlir::arith::ShRSIOp, std::vector<Any> &in,
                                    std::vector<Any> &out) {
   auto toShift = any_cast<APInt>(in[0]).getSExtValue();
   auto shiftAmount = any_cast<APInt>(in[1]).getZExtValue();
+  // FIXME: The value is signed, but isSigned=false (the previous default) does
+  // not sign-extend it to widths above 64 bits
   auto shifted =
-      APInt(any_cast<APInt>(in[0]).getBitWidth(), toShift >> shiftAmount);
+      APInt(any_cast<APInt>(in[0]).getBitWidth(), toShift >> shiftAmount,
+            /*isSigned=*/false, /*implicitTrunc=*/true);
   out[0] = shifted;
   return success();
 }
@@ -250,7 +256,8 @@ LogicalResult StdExecuter::execute(mlir::arith::ShRUIOp, std::vector<Any> &in,
   auto toShift = any_cast<APInt>(in[0]).getZExtValue();
   auto shiftAmount = any_cast<APInt>(in[1]).getZExtValue();
   auto shifted =
-      APInt(any_cast<APInt>(in[0]).getBitWidth(), toShift >> shiftAmount);
+      APInt(any_cast<APInt>(in[0]).getBitWidth(), toShift >> shiftAmount,
+            /*isSigned=*/false, /*implicitTrunc=*/true);
   out[0] = shifted;
   return success();
 }
@@ -400,9 +407,11 @@ LogicalResult StdExecuter::execute(mlir::arith::IndexCastOp op,
   APInt outValue;
   if (outType.isIndex())
     outValue =
-        APInt(IndexType::kInternalStorageBitWidth, inValue.getZExtValue());
+        APInt(IndexType::kInternalStorageBitWidth, inValue.getZExtValue(),
+              /*isSigned=*/false, /*implicitTrunc=*/true);
   else if (outType.isIntOrFloat())
-    outValue = APInt(outType.getIntOrFloatBitWidth(), inValue.getZExtValue());
+    outValue = APInt(outType.getIntOrFloatBitWidth(), inValue.getZExtValue(),
+                     /*isSigned=*/false, /*implicitTrunc=*/true);
   else {
     return op.emitOpError() << "unhandled output type";
   }
@@ -516,6 +525,13 @@ LogicalResult StdExecuter::execute(mlir::math::AbsFOp op, std::vector<Any> &in,
 LogicalResult StdExecuter::execute(mlir::math::AbsIOp op, std::vector<Any> &in,
                                    std::vector<Any> &out) {
   out[0] = any_cast<APInt>(in[0]).abs();
+  return success();
+}
+
+LogicalResult StdExecuter::execute(mlir::LLVM::BitReverseOp op,
+                                   std::vector<Any> &in,
+                                   std::vector<Any> &out) {
+  out[0] = any_cast<APInt>(in[0]).reverseBits();
   return success();
 }
 
@@ -803,6 +819,7 @@ StdExecuter::StdExecuter(mlir::func::FuncOp &toplevel,
                 math::SqrtOp,
                 math::AbsFOp,
                 math::AbsIOp,
+                LLVM::BitReverseOp,
                 memref::AllocOp,
                 memref::AllocaOp,
                 memref::LoadOp,

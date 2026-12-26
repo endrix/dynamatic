@@ -94,7 +94,8 @@ static std::string canonicalizeFilename(const Twine &directory,
   // separator and return it.
   // e.g. `directory` + `` -> `directory/`.
   auto separator = llvm::sys::path::get_separator();
-  if (nativeFilename.empty() && !nativeDirectory.ends_with(separator)) {
+  if (nativeFilename.empty() &&
+      !StringRef(nativeDirectory).ends_with(separator)) {
     nativeDirectory += separator;
     return std::string(nativeDirectory);
   }
@@ -207,6 +208,8 @@ void EnumFieldAttr::print(AsmPrinter &p) const {
 
 EnumFieldAttr EnumFieldAttr::get(Location loc, StringAttr value,
                                  mlir::Type type) {
+  // The cast member of attributes hides the free function
+  using llvm::cast;
   if (!hw::isHWEnumType(type))
     emitError(loc) << "expected enum type";
 

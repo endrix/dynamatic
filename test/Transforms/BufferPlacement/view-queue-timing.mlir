@@ -15,9 +15,9 @@
 // RUN: dynamatic-opt %s --handshake-place-buffers="algorithm=fpl22 solver=cbc timeout=30 target-period=4.0 timing-models=%dynamatic_src_root/data/components.json spec-timing-models=%dynamatic_src_root/data/spec-timing.json" --remove-operation-names 2>/dev/null | FileCheck %s --check-prefix=LOOSE
 
 // CHECK-LABEL: handshake.func @chain
-// CHECK:       %[[O:.*]], %{{.*}} = view_queue %arg0 take(%arg1)
+// CHECK:       %[[O:.*]], %{{.*}} = view_queue %x take(%t1)
 // CHECK:       %[[B:.*]] = buffer %[[O]]
-// CHECK:       view_queue %{{.*}} take(%arg2)
+// CHECK:       view_queue %{{.*}} take(%t2)
 
 // (`end %`: the function's own line names its result "end" too, and a
 // plain `end` would match there, leaving nothing for the NOT to look at.)

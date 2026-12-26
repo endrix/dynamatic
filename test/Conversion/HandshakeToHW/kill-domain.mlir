@@ -39,7 +39,7 @@ handshake.func @guard(%arg: !handshake.channel<i2>, %permit: !handshake.control<
   %inside = buffer %latch, bufferType = ONE_SLOT_BREAK_DV, numSlots = 1, dvLatency = 1 : <i2>
   %addr = extui %inside {handshake.kill_domain = 0 : ui32} : <i2> to <i2>
   %ldAddr, %ldData = load [%addr] %memData {handshake.bb = 0 : ui32, handshake.kill_domain = 0 : ui32} : <i2>, <i8>, <i2>, <i8>
-  %memData, %memEnd = mem_controller [%mem : memref<4xi8>] %memStart (%ldAddr) %ctrlEnd {connectedBlocks = [0 : i32]} : (!handshake.channel<i2>) -> !handshake.channel<i8>
+  %memData, %memEnd = mem_controller[%mem : memref<4xi8>] start(%memStart) groups(bb0: [load(%ldAddr)]) end(%ctrlEnd) : <i2>, <i8>
   sink %slot {handshake.kill_domain = 0 : ui32} : <>
   %c = trunci %ldData {handshake.kill_domain = 0 : ui32} : <i8> to <i1>
   %neighbour = buffer %other, bufferType = ONE_SLOT_BREAK_R, numSlots = 1, dvLatency = 0 : <i2>

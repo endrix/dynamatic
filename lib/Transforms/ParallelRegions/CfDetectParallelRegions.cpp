@@ -94,7 +94,7 @@ struct CfDetectParallelRegionsPass
           CfDetectParallelRegionsPass> {
   using CfDetectParallelRegionsBase::CfDetectParallelRegionsBase;
 
-  void runDynamaticPass() override;
+  void runOnOperation() override;
 
 private:
   void analyzeFunction(func::FuncOp funcOp);
@@ -591,7 +591,13 @@ void CfDetectParallelRegionsPass::analyzeFunction(func::FuncOp funcOp) {
     funcOp->setAttr(REGIONS_ATTR, builder.getArrayAttr(groups));
 }
 
-void CfDetectParallelRegionsPass::runDynamaticPass() {
+void CfDetectParallelRegionsPass::runOnOperation() {
+  // Make sure all operation names are unique and haven't changed from what is
+  // cached (if anything is cached)
+  NameAnalysis &namer = getAnalysis<NameAnalysis>();
+  if (!namer.isAnalysisValid())
+    return signalPassFailure();
+
   // Functions may sit inside another operation (a streamblocks actor holds
   // its actions' functions), so walk rather than list the module's own.
   SmallVector<func::FuncOp> funcOps;
@@ -601,4 +607,12 @@ void CfDetectParallelRegionsPass::runDynamaticPass() {
   });
   for (func::FuncOp funcOp : funcOps)
     analyzeFunction(funcOp);
+
+  // Make sure all operation names are still unique.
+  // Unnamed operations are left unnamed:
+  // only memory accesses need names at the cf level,
+  // and the cf-to-handshake lowering names everything else
+  if (failed(namer.walk(NameAnalysis::UnnamedBehavior::DO_NOTHING)))
+    return signalPassFailure();
+  markAnalysesPreserved<NameAnalysis>();
 }

@@ -18,8 +18,11 @@
 #include "dynamatic/Support/JSON/JSON.h"
 #include "mlir/Support/LogicalResult.h"
 #include "llvm/ADT/TypeSwitch.h"
+#include "llvm/Support/Debug.h"
 #include "llvm/Support/JSON.h"
 #include <fstream>
+
+#define DEBUG_TYPE "support-timing-models"
 
 using namespace llvm;
 using namespace mlir;
@@ -455,7 +458,9 @@ FailureOr<double> TimingDatabase::getLatency(Operation *op,
 
   const TimingModel *model = getModel(op);
   if (!model) {
-    op->emitWarning() << "TimingDatabase::getLatency: no timing model for op";
+    LLVM_DEBUG(llvm::dbgs()
+               << "TimingDatabase::getLatency: "
+               << "no timing model for op " << op->getName() << "\n");
     return failure();
   }
 
@@ -498,15 +503,15 @@ FailureOr<double> TimingDatabase::getLatency(Operation *op,
   }
   double latency = *latencyOrFail;
 
-  // FIXME: We compensante for the fact that the LSQ has roughly 3 extra cycles
+  // FIXME: We compensante for the fact that the LSQ has roughly 2 extra cycles
   // of latency on loads compared to an MC here because our timing models are
   // currenty unable to account for this. It's obviosuly very bad to
   // special-case this here so we should find a way to properly express this
   // information in our models.
   if (auto loadOp = dyn_cast<handshake::LoadOp>(op)) {
-    auto memOp = findMemInterface(loadOp.getAddressResult());
-    if (isa_and_present<handshake::LSQOp>(memOp))
-      latency += 3;
+    auto memOp = findMemInterface(loadOp);
+    if (memOp && isa<handshake::LSQOp>(*memOp))
+      latency += 2;
   }
   return latency;
 }

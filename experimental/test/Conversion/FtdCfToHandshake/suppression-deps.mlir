@@ -22,12 +22,12 @@
 //
 // CHECK-LABEL: handshake.func @exitx(
 // CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[SEL:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %[[CH:[0-9]+]] {ftd.skip
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X:[a-zA-Z0-9_]+]] = cond_br %[[SEL]], %arg2 {ftd.skip
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X:[a-zA-Z0-9_]+]] = cond_br %[[SEL]], %in2 {ftd.skip
 // CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[I2:[a-zA-Z0-9_]+]] = cond_br %[[CB:[0-9]+]], %{{[0-9]+}} {handshake.bb = 2
 // CHECK-DAG:     %[[CH]] = cmpi slt, %{{[a-zA-Z0-9_]+}}, %{{[a-zA-Z0-9_]+}} {handshake.bb = 1
 // CHECK-DAG:     %[[CB]] = cmpi slt, %{{[a-zA-Z0-9_]+}}, %{{[a-zA-Z0-9_]+}} {handshake.bb = 2
 // CHECK-DAG:     %[[J:[0-9]+]] = mux %[[SEL]] [%[[X]], %[[I2]]] {ftd.GAMMA
-// CHECK:         end {{.*}} %[[J]], %arg3
+// CHECK:         end {{.*}} %[[J]], %start
 func.func @exitx(%n: i32, %m: i32, %x: i32) -> i32 {
   %c0 = arith.constant 0 : i32
   %c1 = arith.constant 1 : i32
@@ -50,11 +50,11 @@ func.func @exitx(%n: i32, %m: i32, %x: i32) -> i32 {
 // while the in-loop input comes from the latch's own exit.
 //
 // CHECK-LABEL: handshake.func @mexit(
-// CHECK-DAG:     %[[XKEPT:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %[[SEL:[a-zA-Z0-9_]+]], %arg3 {handshake.bb = 0
+// CHECK-DAG:     %[[XKEPT:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %[[SEL:[a-zA-Z0-9_]+]], %in3 {handshake.bb = 0
 // CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[SEL]] = cond_br %{{[0-9]+}}, %{{[0-9]+}} {ftd.skip
 // CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[S:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %{{[0-9]+}} {handshake.bb = 1
 // CHECK-DAG:     %[[J:[0-9]+]] = mux %[[SEL]] [%[[S]], %[[XKEPT]]] {ftd.GAMMA, handshake.bb = 7
-// CHECK:         end {{.*}} %[[J]], %arg4
+// CHECK:         end {{.*}} %[[J]], %start
 func.func @mexit(%n: i32, %m: i32, %p: i1, %x: i32) -> i32 {
   %c0 = arith.constant 0 : i32
   %c1 = arith.constant 1 : i32

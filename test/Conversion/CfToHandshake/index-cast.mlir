@@ -7,7 +7,7 @@
 // this, an i4 through an index into an i32.
 
 // CHECK-LABEL: handshake.func @same_width(
-// CHECK-SAME:      %[[X:.*]]: !handshake.channel<i4>
+// CHECK-SAME:      %[[X:.*]]: <i4>
 // CHECK:         %[[WIDE:.*]] = extsi %[[X]] {{.*}}: <i4> to <i32>
 // CHECK-NOT:     trunci
 // CHECK:         end {{.*}}%[[WIDE]]

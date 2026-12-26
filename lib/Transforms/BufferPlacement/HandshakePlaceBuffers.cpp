@@ -279,24 +279,6 @@ LogicalResult HandshakePlaceBuffersPass::placeUsingMILP() {
     for (CFDFC &cf : cfdfcs)
       info.cfdfcs[&cf] = true;
 
-    // Create a new map for the cfdfc extraction
-    llvm::MapVector<size_t, std::vector<unsigned>> cfdfcResult;
-
-    // Iterate through all extracted cfdfc
-    for (auto [idx, cfAndOpt] : llvm::enumerate(info.cfdfcs)) {
-      auto &[cf, _] = cfAndOpt;
-      for (size_t i = 0, e = cf->cycle.size() - 1; i < e; ++i) {
-        // Add the bb to the corresponding in the cfdfc result map
-        cfdfcResult[idx].push_back(cf->cycle[i]);
-      }
-      cfdfcResult[idx].push_back(cf->cycle.back());
-    }
-
-    // Create and add the handshake.cfdfc attribute
-    auto cfdfcMap = handshake::CFDFCToBBListAttr::get(info.funcOp.getContext(),
-                                                      cfdfcResult);
-    setDialectAttr(info.funcOp, cfdfcMap);
-
     LLVM_DEBUG(logFuncInfo(info););
 
     // Solve the MILP to obtain a buffer placement
@@ -305,7 +287,7 @@ LogicalResult HandshakePlaceBuffersPass::placeUsingMILP() {
       return failure();
 
     instantiateBuffers(placement, cfdfcs);
-    cfdfcAnalysis.mapFuncOpToCFDFCs[info.funcOp] = cfdfcs;
+    cfdfcAnalysis.mapFuncOpToCFDFCs[info.funcOp] = std::move(cfdfcs);
   }
 
   markAnalysesPreserved<NameAnalysis, CFDFCAnalysis>();
@@ -417,9 +399,10 @@ static void logFuncInfo(FuncInfo &info) {
     os << cf->cycle.back() << "\n";
     os.indent();
     os << "- Number of executions: " << cf->numExecs << "\n";
-    os << "- Number of units: " << cf->units.size() << "\n";
-    os << "- Number of channels: " << cf->channels.size() << "\n";
-    os << "- Number of backedges: " << cf->backedges.size() << "\n\n";
+    os << "- Number of units: " << cf->getNumUnits() << "\n";
+    os << "- Number of channels: " << cf->getNumChannels() << "\n";
+    os << "- Number of backedges: "
+       << cf->getNumBackedges() + cf->getFTDBackedges().size() << "\n\n";
     os.unindent();
   }
 
@@ -547,7 +530,7 @@ findBackwardChannelPerCyclicRegion(handshake::FuncOp funcOp) {
     for (const CircuitEdge &edge : edges) {
       if (!sccNodes.contains(edge.src) || !sccNodes.contains(edge.dst))
         continue;
-      if (!isBackedge(edge.channel, /*endpoints=*/nullptr, /*ftd=*/true))
+      if (!isBackedge(edge.channel, /*ftd=*/true))
         continue;
       if (!isBackedgeSourceLike(edge.src))
         continue;
@@ -608,10 +591,43 @@ LogicalResult HandshakePlaceBuffersPass::getCFDFCs(FuncInfo &info,
       break;
 
     // Create the CFDFC from the set of selected archs and BBs
-    // If FTD has no backward channels, use the legacy CFDFC construction.
-    cfdfcs.emplace_back(info.funcOp, selectedArchs, numExecs,
-                        ftd && !backwardChannels.empty() ? &backwardChannels
-                                                         : nullptr);
+    CFDFC cf = ftd ? CFDFC::createFTD(info.funcOp, selectedArchs, numExecs,
+                                      backwardChannels)
+                   : CFDFC::create(info.funcOp, selectedArchs, numExecs);
+
+    // Collect all selects in the CFDFC
+    SmallVector<handshake::SelectOp> selects;
+    for (Operation *unit : cf.getUnits()) {
+      auto selOp = dyn_cast<handshake::SelectOp>(unit);
+      if (selOp && (cf.contains(selOp.getTrueValue()) ||
+                    cf.contains(selOp.getFalseValue())))
+        selects.push_back(selOp);
+    }
+
+    if (selects.empty()) {
+      cfdfcs.push_back(std::move(cf));
+    } else {
+      // "Duplicate" this CFDFC in two, leaving one untouched but with 0 impact
+      // on TP (`cfCopy`), the other with one input edge deleted (`cf`)
+      std::optional<CFDFC> cfNoTP;
+      cfNoTP = cf.clone();
+      // Set `numExecs` to 0 so the copy has no impact on TP
+      cfNoTP->numExecs = 0;
+
+      for (handshake::SelectOp selOp : selects)
+        /// TODO: The legacy implementation does not add any constraints here
+        /// for the input channel to select operations that is less frequently
+        /// executed. Temporarily, emulate the same behavior obtained from
+        /// passing our DOTs to the old buffer pass by assuming the "false"
+        /// input is always the least executed one
+        cf.removeChannel(selOp.getFalseValue());
+
+      // First we move `cf`, then the copy, such that the "complete" CFDFC has a
+      // lower index
+      cfdfcs.push_back(std::move(cf));
+      if (cfNoTP)
+        cfdfcs.push_back(std::move(*cfNoTP));
+    }
   } while (!firstCFDFC);
 
   return success();
@@ -688,9 +704,10 @@ LogicalResult HandshakePlaceBuffersPass::solveBufferPlacementMILP(
     }
     fpga20::FPGA20Buffers milp(solverKind, timeout, info, timingDB, targetCP,
                                writeTo, ftd);
-    return milp.solve(placement, calculatePathDelays);
-  }
-  if (algorithm == FPL22) {
+    if (failed(milp.solve(placement, calculatePathDelays)))
+      return failure();
+
+  } else if (algorithm == FPL22) {
     // Create disjoint block unions of all CFDFCs
     SmallVector<CFDFC *, 8> cfdfcs;
     std::vector<CFDFCUnion> disjointUnions;
@@ -720,25 +737,24 @@ LogicalResult HandshakePlaceBuffersPass::solveBufferPlacementMILP(
     // Solve last MILP on channels/units that are not part of any CFDFC
     fpl22::OutOfCycleBuffers milp(solverKind, timeout, info, timingDB, targetCP,
                                   writeTo);
-    return milp.solve(placement, calculatePathDelays);
-  }
+    if (failed(milp.solve(placement, calculatePathDelays)))
+      return failure();
 
-  if (algorithm == FPGA24) {
+  } else if (algorithm == FPGA24) {
     fpga24::FPGA24Buffers solver(solverKind, timeout, info, timingDB, targetCP);
     return solver.solve(placement);
-  }
 
-  if (algorithm == COST_AWARE) {
+  } else if (algorithm == COST_AWARE) {
     if (dumpMILPModels) {
       writeTo = dumpDir + sep + funcName + "-cost-aware";
     }
     // Create and solve the MILP
     costaware::CostAwareBuffers milp(solverKind, timeout, info, timingDB,
                                      targetCP, writeTo);
-    return milp.solve(placement, calculatePathDelays);
-  }
+    if (failed(milp.solve(placement, calculatePathDelays)))
+      return failure();
 
-  if (algorithm == MAPBUF) {
+  } else if (algorithm == MAPBUF) {
     if (dumpMILPModels) {
       writeTo = dumpDir + sep + funcName + "-mapbuf";
     }
@@ -746,16 +762,20 @@ LogicalResult HandshakePlaceBuffersPass::solveBufferPlacementMILP(
     mapbuf::MAPBUFBuffers milp(solverKind, timeout, info, timingDB, targetCP,
                                blifFiles, lutDelay, lutSize, acyclicType,
                                writeTo);
-    return milp.solve(placement, calculatePathDelays);
+    if (failed(milp.solve(placement, calculatePathDelays)))
+      return failure();
+
+  } else {
+    llvm_unreachable("unknown algorithm");
   }
 
-  llvm_unreachable("unknown algorithm");
+  return success();
 }
 
 LogicalResult HandshakePlaceBuffersPass::placeWithoutUsingMILP() {
-  // The only strategy at this point is to place buffers on the output channels
-  // of all merge-like operations. We still want to respect channel-specific
-  // buffering constraints
+  // The only strategy at this point is to place buffers on the output
+  // channels of all merge-like operations. We still want to respect
+  // channel-specific buffering constraints
 
   // Read the operations' timing models from disk
   TimingDatabase timingDB;
@@ -765,14 +785,14 @@ LogicalResult HandshakePlaceBuffersPass::placeWithoutUsingMILP() {
   auto modOp = llvm::dyn_cast<ModuleOp>(getOperation());
 
   for (handshake::FuncOp funcOp : modOp.getOps<handshake::FuncOp>()) {
-    // Map all channels in the function to their specific buffering properties,
-    // adjusting for internal buffers present inside the units
+    // Map all channels in the function to their specific buffering
+    // properties, adjusting for internal buffers present inside the units
     llvm::MapVector<Value, ChannelBufProps> channelProps;
     if (failed(mapChannelsToProperties(funcOp, timingDB, channelProps)))
       return failure();
 
-    // Make sure that the data output channels of all merge-like operations have
-    // at least one opaque and one transparent slot, unless a constraint
+    // Make sure that the data output channels of all merge-like operations
+    // have at least one opaque and one transparent slot, unless a constraint
     // explicitly prevents us from putting a buffer there
     for (auto mergeLikeOp : funcOp.getOps<MergeLikeOpInterface>()) {
       ChannelBufProps &resProps = channelProps[mergeLikeOp->getResult(0)];
@@ -781,7 +801,8 @@ LogicalResult HandshakePlaceBuffersPass::placeWithoutUsingMILP() {
       } else {
         mergeLikeOp->emitWarning()
             << "Cannot place transparent buffer on merge-like operation's "
-               "output due to channel-specific buffering constraints. This may "
+               "output due to channel-specific buffering constraints. This "
+               "may "
                "yield an invalid buffering.";
       }
       if (resProps.maxOpaque.value_or(1) >= 1) {
@@ -789,7 +810,8 @@ LogicalResult HandshakePlaceBuffersPass::placeWithoutUsingMILP() {
       } else {
         mergeLikeOp->emitWarning()
             << "Cannot place opaque buffer on merge-like operation's "
-               "output due to channel-specific buffering constraints. This may "
+               "output due to channel-specific buffering constraints. This "
+               "may "
                "yield an invalid buffering.";
       }
     }
@@ -802,7 +824,8 @@ LogicalResult HandshakePlaceBuffersPass::placeWithoutUsingMILP() {
       } else {
         initOp->emitWarning()
             << "Cannot place transparent buffer on init operation's output "
-               "due to channel-specific buffering constraints. This may yield "
+               "due to channel-specific buffering constraints. This may "
+               "yield "
                "an invalid buffering.";
       }
       if (resProps.maxOpaque.value_or(1) >= 1) {
@@ -834,8 +857,8 @@ LogicalResult HandshakePlaceBuffersPass::placeWithoutUsingMILP() {
       placement[channel] = result;
     }
 
-    // Since we are not using MILP, we do not need to access to CFDFC to get the
-    // throughput information.
+    // Since we are not using MILP, we do not need to access to CFDFC to get
+    // the throughput information.
     //
     // We cannot pass the reference of a temporary object to std::vector<..>&,
     // so we have to create this empty vector.
@@ -847,7 +870,7 @@ LogicalResult HandshakePlaceBuffersPass::placeWithoutUsingMILP() {
 }
 
 /// Adding a new buffer op changes the CFDFC graph. This function updates the
-/// cfdfc that contain the channel.
+/// cfdfc that contain the channel. The buffer must already be in the CFDFC.
 /// - bufOp: The buffer to be inserted into the CFDFC.
 /// - CFDFC: The CFDFC.
 /// - totalChannelLatency: The total number of sequential latency on DV path.
@@ -863,19 +886,13 @@ static void insertBufferOpAndOccupancyInCFDFC(
                                ? 1u
                                : bufOp.getNumSlots();
 
-  // When we add a new buffer op, the value remains the same object (now
-  // used by a different user). Therefore, we just need to add the newly
-  // added operation and channel.
-  cfdfc.units.insert(bufOp.getOperation());
-  cfdfc.channels.insert(bufOp.getResult());
-
   double tokensInBufOp;
   // The MILP solution returns the token occupancy per each channel in the
   // CFDFC.
   //
-  // The tokens in the CFDFC might be smaller than the total number slots of the
-  // channel. Therefore, we need to calculate the number of tokens per different
-  // buffer slots.
+  // The tokens in the CFDFC might be smaller than the total number slots of
+  // the channel. Therefore, we need to calculate the number of tokens per
+  // different buffer slots.
   if (totalChannelOccupancy < (double)totalChannelLatency) {
     // Case "#tokens in the channel" < "Total latency of the channel":
     // Distribute tokens among slots with latency (the tokens
@@ -913,9 +930,9 @@ static void insertBufferOpAndOccupancyInCFDFC(
         // Assign to the slot with DV latency >= 1
         latencyDV +
         // Assign to the slots DV latency = 1. We insert buffers into the
-        // CFDFC starting from the channel that is the closest to the receiver,
-        // so this function does not need to take care of the order between the
-        // slots without DV latency.
+        // CFDFC starting from the channel that is the closest to the
+        // receiver, so this function does not need to take care of the order
+        // between the slots without DV latency.
         fmin(nonLatencyCapacity, remainingTknsToDistribute);
     tokensInBufOp = fmin(tokensInBufOp, static_cast<double>(effectiveCapacity));
 
@@ -985,26 +1002,34 @@ void HandshakePlaceBuffersPass::instantiateBuffers(BufferPlacement &placement,
       totalChannelLatency += bufOp.getLatencyDV();
     }
 
-    // Insert the buffers and their token occupancy into the CFDFCs that contain
-    // them.
+    SmallVector<Operation *, 2> placedUnits;
+    for (handshake::BufferOp bufOp : placedBuffers)
+      placedUnits.push_back(bufOp);
+
+    // Insert the buffers and their token occupancy into the CFDFCs that
+    // contain them.
     for (auto &cfdfc : cfdfcs) {
       // Skipping the CFDFCs that do not contain the channel.
-      if (!cfdfc.channels.contains(channel))
+      if (!cfdfc.contains(channel))
         continue;
 
-      // How many tokens are distributed into the buffers placed on the channel?
-      // This variable is updated after every buffer placed.
+      // The buffers sit between the channel's producer and its original
+      // consumer
+      cfdfc.insertUnitsOnChannel(channel, placedUnits);
+
+      // How many tokens are distributed into the buffers placed on the
+      // channel? This variable is updated after every buffer placed.
       double currNumTokensOfChannelInCFDFC = cfdfc.channelOccupancy.at(channel);
       double totalChannelOccupancy = currNumTokensOfChannelInCFDFC;
       for (auto &bufOp : llvm::reverse(placedBuffers)) {
         // Insert the buffer ops into the CFDFC that contains the original
         // channel, and assign the token occupancy (i.e.,
         // numTokensOfChannelInCFDFC) to each buffer. We start from the end of
-        // the channel (e.g., the one closest to the receiver) to the beginning
-        // of the channel.
+        // the channel (e.g., the one closest to the receiver) to the
+        // beginning of the channel.
         //
-        // reverse(placedBuffers): the first inserted buffer is the one closest
-        // to the sender.
+        // reverse(placedBuffers): the first inserted buffer is the one
+        // closest to the sender.
         insertBufferOpAndOccupancyInCFDFC(bufOp, cfdfc, totalChannelLatency,
                                           totalChannelOccupancy,
                                           currNumTokensOfChannelInCFDFC);

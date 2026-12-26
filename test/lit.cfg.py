@@ -1,7 +1,9 @@
 # -*- Python -*-
 
 import os
+import platform
 import shutil
+import subprocess
 
 import lit.formats
 import lit.util
@@ -14,6 +16,10 @@ from lit.llvm.subst import ToolSubst
 # name: The name of this test suite.
 config.name = "Dynamatic"
 
+# Run the RUN lines with an external shell (i.e., bash): the tests that analyse
+# and simulate what the unit generators write loop over their parameters, which
+# lit's internal shell cannot do. lit deprecates the external shell as of LLVM
+# 23 and removes it in LLVM 24, so these tests must be rewritten before then.
 config.test_format = lit.formats.ShTest(not llvm_config.use_lit_shell)
 
 # suffixes: A list of file extensions to treat as test files.
@@ -32,6 +38,16 @@ config.substitutions.append(("%dynamatic_src_root", config.dynamatic_src_root))
 
 llvm_config.with_system_environment(["HOME", "INCLUDE", "LIB", "TMP", "TEMP"])
 
+# On macOS the C library's headers live in the SDK. Our clang and libclang only
+# find it through SDKROOT; without it, translate-llvm-to-std fails to include
+# <stdint.h> and silently reads a uint8_t argument as an int.
+if platform.system() == "Darwin":
+    sdkroot = os.environ.get("SDKROOT") or subprocess.run(
+        ["xcrun", "--show-sdk-path"], capture_output=True, text=True, check=False
+    ).stdout.strip()
+    if sdkroot:
+        config.environment["SDKROOT"] = sdkroot
+
 llvm_config.use_default_substitutions()
 
 # excludes: A list of directories to exclude from the testsuite.
@@ -41,6 +57,10 @@ config.excludes = ["CMakeLists.txt", "README.md"]
 # on PATH, since the pass runs the `cbc` executable.
 if getattr(config, "enable_cbc", False) and shutil.which("cbc"):
     config.available_features.add("cbc")
+# Banba's LSQ generator, which is only built when CIRCT is available. A test
+# that runs it needs `REQUIRES: circt`.
+if getattr(config, "enable_circt", False):
+    config.available_features.add("circt")
 # GHDL, for the tests that analyse and elaborate the VHDL a generator writes.
 # A GHDL installed outside its configured prefix needs GHDL_PREFIX.
 if shutil.which("ghdl"):
@@ -59,9 +79,6 @@ if shutil.which("yosys"):
     config.available_features.add("yosys")
 if shutil.which("verilator"):
     config.available_features.add("verilator")
-if config.cmake_build_type == "Release":
-    print("[WARNING] Skipping `invalid.mlir` in Release mode")
-    config.excludes.append("invalid.mlir")
 
 # Tweak the PATH to include the tools dir.
 llvm_config.with_environment("PATH", config.llvm_tools_dir, append_path=True)

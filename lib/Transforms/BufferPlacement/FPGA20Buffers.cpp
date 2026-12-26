@@ -84,19 +84,6 @@ void FPGA20Buffers::extractResult(BufferPlacement &placement) {
 
   LLVM_DEBUG(logResults(placement););
 
-  llvm::MapVector<size_t, double> cfdfcTPResult;
-  for (auto [idx, cfdfcWithVars] : llvm::enumerate(vars.cfdfcVars)) {
-    auto [cf, cfVars] = cfdfcWithVars;
-    double tmpThroughput = model->getValue(cfVars.throughput);
-
-    cfdfcTPResult[idx] = tmpThroughput;
-  }
-
-  // Create and add the handshake.tp attribute
-  auto cfdfcTPMap = handshake::CFDFCThroughputAttr::get(
-      funcInfo.funcOp.getContext(), cfdfcTPResult);
-  setDialectAttr(funcInfo.funcOp, cfdfcTPMap);
-
   populateCFDFCThroughputAndOccupancy();
 }
 
@@ -202,6 +189,7 @@ void FPGA20Buffers::setup() {
     addSteadyStateReachabilityConstraints(*cfdfc);
     addChannelThroughputConstraintsForBinaryLatencyChannel(*cfdfc);
     addUnitThroughputConstraints(*cfdfc);
+    addLSQAllocationConstraints(*cfdfc);
   }
 
   // Add the MILP objective and mark the MILP ready to be optimized

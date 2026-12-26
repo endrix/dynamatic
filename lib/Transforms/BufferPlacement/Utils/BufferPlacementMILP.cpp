@@ -14,13 +14,17 @@
 #include "dynamatic/Dialect/Handshake/HandshakeOps.h"
 #include "dynamatic/Support/Attribute.h"
 #include "dynamatic/Support/CFG.h"
+#include "dynamatic/Support/ConstraintProgramming/ConstraintProgramming.h"
+#include "dynamatic/Support/Utils/Utils.h"
 #include "dynamatic/Transforms/BufferPlacement/FPGA24Buffers.h"
 #include "dynamatic/Transforms/BufferPlacement/LatencyAndOccupancyBalancingSupport.h"
 #include "dynamatic/Transforms/BufferPlacement/Utils/BufferingSupport.h"
+#include "dynamatic/Transforms/BufferPlacement/Utils/CFDFC.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/OperationSupport.h"
 #include "mlir/IR/Value.h"
 #include "mlir/Support/IndentedOstream.h"
+#include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/ADT/TypeSwitch.h"
@@ -248,14 +252,14 @@ static bool hasVariableLatencyUnit(const DataflowGraphNode &node) {
     return false;
   Operation *unit = node.op;
   if (auto loadOp = dyn_cast<handshake::LoadOp>(unit)) {
-    auto memOp = findMemInterface(loadOp.getAddress());
-    if (isa_and_present<handshake::LSQOp>(memOp))
+    auto memOp = findMemInterface(loadOp);
+    if (memOp && isa<handshake::LSQOp>(*memOp))
       return true;
   }
 
   if (auto storeOp = dyn_cast<handshake::StoreOp>(unit)) {
-    auto memOp = findMemInterface(storeOp.getAddress());
-    if (isa_and_present<handshake::LSQOp>(memOp))
+    auto memOp = findMemInterface(storeOp);
+    if (memOp && isa<handshake::LSQOp>(*memOp))
       return true;
   }
 
@@ -268,6 +272,42 @@ static bool hasVariableLatencyPath(const SmallVector<NodeIdType> &nodeIds,
   return std::any_of(nodeIds.begin(), nodeIds.end(), [&](NodeIdType nodeId) {
     return hasVariableLatencyUnit(graph.nodes[nodeId]);
   });
+}
+
+/// [FPGA24] two reconvergent paths share nodes only at the fork
+/// and the join. Paths that share an intermediate unit are a nested pattern,
+/// not a pair (Paper: Section 4, Figure 2a).
+static bool areReconvergentPathPair(const SimplePath &p1, const SimplePath &p2,
+                                    NodeIdType forkId, NodeIdType joinId) {
+  std::set<NodeIdType> interior1;
+  for (NodeIdType nodeId : p1.nodes) {
+    if (nodeId != forkId && nodeId != joinId)
+      interior1.insert(nodeId);
+  }
+  for (NodeIdType nodeId : p2.nodes) {
+    if (nodeId != forkId && nodeId != joinId && interior1.count(nodeId))
+      return false;
+  }
+  return true;
+}
+
+/// [FPGA24] True if every regular unit and channel of the path sits in the
+/// CFC. Used by Equation 11, which only equates pairs p1, p2 in CFC.
+static bool pathBelongsToCFDFC(const SimplePath &path,
+                               const DataflowSubgraphBase &graph,
+                               const CFDFC &cfdfc) {
+  for (NodeIdType nodeId : path.nodes) {
+    const DataflowGraphNode &node = graph.nodes[nodeId];
+    if (node.type != DataflowGraphNode::REGULAR)
+      continue;
+    if (!cfdfc.contains(node.op))
+      return false;
+  }
+  for (EdgeIdType edgeId : path.edges) {
+    if (!cfdfc.contains(graph.edges[edgeId].channel))
+      return false;
+  }
+  return true;
 }
 
 /// [FPGA24] Computes cycle latency expression.
@@ -441,7 +481,7 @@ void BufferPlacementMILP::addCFDFCVars(CFDFC &cfdfc) {
   };
 
   // Create a set of variables for each unit in the CFDFC
-  for (Operation *unit : cfdfc.units) {
+  for (Operation *unit : cfdfc.getUnits()) {
     std::string suffix = "_" + getUniqueName(unit).str();
 
     // Construct UnitVars from the op
@@ -484,7 +524,7 @@ void BufferPlacementMILP::addCFDFCVars(CFDFC &cfdfc) {
   }
 
   // Create a variable to represent the throughput of each CFDFC channel
-  for (Value channel : cfdfc.channels) {
+  for (Value channel : cfdfc.getChannels()) {
     cfVars.channelThroughputs[channel] =
         createVar("throughput_" + getUniqueName(*channel.getUses().begin()));
   }
@@ -608,6 +648,20 @@ void BufferPlacementMILP::addUnitTimingConstraints(Operation *unit,
         return;
       }
 
+      // Checked here and not before the loop: a unit that gets no path
+      // constraint cannot make the model infeasible. `handshake.end` has no
+      // result, and the models give it a 1.397 ns delay, which would refuse
+      // every function at a shorter period.
+      if (delay > targetPeriod) {
+        std::string msg = llvm::formatv(
+            "Combinational delay of the {0} path of '{1}' ({2}) is {3:F3} ns, "
+            "which exceeds the target clock period of {4:F3} ns. Check the "
+            "unit's timing model or increase the target clock period.",
+            getSignalName(signalType), getUniqueName(unit), unit->getName(),
+            delay, targetPeriod);
+        llvm::report_fatal_error(llvm::Twine(msg), /*gen_crash_diag=*/false);
+      }
+
       // Flip channels on ready path which goes upstream
       if (signalType == SignalType::READY)
         std::swap(in, out);
@@ -728,7 +782,8 @@ void BufferPlacementMILP::addBufferingGroupConstraints(
 void BufferPlacementMILP::addSteadyStateReachabilityConstraints(CFDFC &cfdfc) {
 
   CFDFCVars &cfVars = vars.cfdfcVars[&cfdfc];
-  for (Value channel : cfdfc.channels) {
+  for (const CFChannel *cfChannel : cfdfc.getCFChannels()) {
+    Value channel = cfChannel->getValue();
     // Get the operations, operand number, and result number
     // of this channel
     Operation *srcOp = channel.getDefiningOp();
@@ -743,19 +798,10 @@ void BufferPlacementMILP::addSteadyStateReachabilityConstraints(CFDFC &cfdfc) {
     /// In the new implementation, we use the MemInterfaceAttr to determine
     /// whether the StoreOp is connected to the LSQ or not.
     if (auto storeOp = dyn_cast<handshake::StoreOp>(dstOp)) {
-      auto memOp = findMemInterface(storeOp.getAddressResult());
-      if (isa<handshake::LSQOp>(memOp))
+      auto memOp = findMemInterface(storeOp);
+      if (memOp && isa<handshake::LSQOp>(*memOp))
         continue;
     }
-
-    /// TODO: The legacy implementation does not add any constraints here for
-    /// the input channel to select operations that is less frequently
-    /// executed. Temporarily, emulate the same behavior obtained from passing
-    /// our DOTs to the old buffer pass by assuming the "true" input is always
-    /// the least executed one
-    if (auto selOp = dyn_cast<handshake::SelectOp>(dstOp))
-      if (channel == selOp.getTrueValue())
-        continue;
 
     // Retrieve the struct storing MILP variables
     // for the src op and dst op
@@ -771,7 +817,7 @@ void BufferPlacementMILP::addSteadyStateReachabilityConstraints(CFDFC &cfdfc) {
     CPVar &retDst = dstVars.getRetIn(dstOperandIdx);
 
     // get if the channel is a backedge as an integer
-    unsigned backedge = cfdfc.backedges.contains(channel) ? 1 : 0;
+    unsigned backedge = cfChannel->isBackedge() ? 1 : 0;
 
     // If the channel isn't a backedge, its steady-state occupancy
     // equals the difference between the fluid retiming variables
@@ -791,19 +837,7 @@ void BufferPlacementMILP::
     addChannelThroughputConstraintsForBinaryLatencyChannel(CFDFC &cfdfc) {
 
   CFDFCVars &cfVars = vars.cfdfcVars[&cfdfc];
-  for (Value channel : cfdfc.channels) {
-    // Get the ports the channels connect and their retiming MILP variables
-    Operation *dstOp = *channel.getUsers().begin();
-
-    /// TODO: The legacy implementation does not add any constraints here for
-    /// the input channel to select operations that is less frequently
-    /// executed. Temporarily, emulate the same behavior obtained from passing
-    /// our DOTs to the old buffer pass by assuming the "true" input is always
-    /// the least executed one
-    if (auto selOp = dyn_cast<handshake::SelectOp>(dstOp))
-      if (channel == selOp.getTrueValue())
-        continue;
-
+  for (Value channel : cfdfc.getChannels()) {
     // The channel must have variables for the data signal
     ChannelVars &chVars = vars.channelVars[channel];
     auto dataVars = chVars.signalVars.find(SignalType::DATA);
@@ -870,19 +904,7 @@ void BufferPlacementMILP::
     addChannelThroughputConstraintsForIntegerLatencyChannel(CFDFC &cfdfc) {
 
   CFDFCVars &cfVars = vars.cfdfcVars[&cfdfc];
-  for (Value channel : cfdfc.channels) {
-    // Get the ports the channels connect and their retiming MILP variables
-    Operation *dstOp = *channel.getUsers().begin();
-
-    /// TODO: The legacy implementation does not add any constraints here for
-    /// the input channel to select operations that is less frequently
-    /// executed. Temporarily, emulate the same behavior obtained from passing
-    /// our DOTs to the old buffer pass by assuming the "true" input is always
-    /// the least executed one
-    if (auto selOp = dyn_cast<handshake::SelectOp>(dstOp))
-      if (channel == selOp.getTrueValue())
-        continue;
-
+  for (Value channel : cfdfc.getChannels()) {
     // The channel must have variables for the data and ready signals
     ChannelVars &chVars = vars.channelVars[channel];
     auto dataVars = chVars.signalVars.find(SignalType::DATA);
@@ -950,7 +972,7 @@ void BufferPlacementMILP::addUnitThroughputConstraints(CFDFC &cfdfc) {
   // get the MILP variables for the cfdfc
   CFDFCVars &cfVars = vars.cfdfcVars[&cfdfc];
   // for each unit
-  for (Operation *unit : cfdfc.units) {
+  for (Operation *unit : cfdfc.getUnits()) {
     // get the MILP variables for that unit in this cfdfc
     UnitVars &unitVars = cfVars.getUnitVarsFor(unit);
 
@@ -992,6 +1014,89 @@ void BufferPlacementMILP::addUnitThroughputConstraints(CFDFC &cfdfc) {
                            *retPath.retOut - *retPath.retIn,
                        "through_unitRetiming");
     }
+  }
+}
+
+/// If a load or store (memory access) goes through an LSQ,
+/// return the channel carrying the allocation token
+/// into the LSQ group that the memory access belongs to.
+/// Otherwise, return nothing.
+static std::optional<OpResult> getLSQGroupLazyForkOutput(Operation *memAccess) {
+  std::optional<handshake::MemoryOpInterface> memOp =
+      findMemInterface(memAccess);
+  assert(memOp && "memory access is connected to no memory interface");
+
+  // An address cannot enter an LSQ until one cycle
+  // after the allocation token of its group enters the LSQ.
+  // This does not apply to an MC, so we return nothing.
+  if (!isa<handshake::LSQOp>(*memOp))
+    return std::nullopt;
+
+  auto lsqOp = cast<handshake::LSQOp>(*memOp);
+
+  // the ports of the LSQ, sorted into its groups
+  LSQPorts ports = lsqOp.getPorts();
+
+  // find the LSQ group that the memory access belongs to
+  LSQGroup memAccessGroup = [&]() -> LSQGroup {
+    // each group lists its loads and stores as access ports
+    for (LSQGroup &group : ports.getGroups()) {
+      for (MemoryPort &port : group->accessPorts) {
+        // if the memory access is one of the loads and stores of this group
+        if (port.portOp == memAccess)
+          return group;
+      }
+    }
+    llvm_unreachable("memory access connected to an LSQ is in no LSQ group");
+  }();
+
+  // get which operand is the group allocation input, by index
+  assert(memAccessGroup->ctrlPort && "LSQ group has no control port");
+  unsigned opIndex = memAccessGroup->ctrlPort->getCtrlInputIndex();
+
+  // get the OpResult
+  return cast<OpResult>(lsqOp->getOperand(opIndex));
+}
+
+void BufferPlacementMILP::addLSQAllocationConstraints(CFDFC &cfdfc) {
+  CFDFCVars &cfVars = vars.cfdfcVars[&cfdfc];
+  for (Operation *unit : cfdfc.getUnits()) {
+    // iterate loads and stores in the cfdfc
+    auto memPort = dyn_cast<handshake::MemPortOpInterface>(unit);
+    if (!memPort)
+      continue;
+
+    // get the LSQ group allocator control input for this memory access,
+    // which returns nothing if the memory access does not go through an LSQ
+    std::optional<OpResult> gaControl = getLSQGroupLazyForkOutput(unit);
+    if (!gaControl)
+      continue;
+
+    Operation *gaControlProducer = gaControl->getOwner();
+    assert(cfdfc.contains(gaControlProducer) &&
+           "producer of an LSQ group allocator control input is not in the "
+           "CFDFC of its loads and stores");
+
+    // the address is the first operand of every load and store
+    unsigned addressOperandIdx = 0;
+    assert(unit->getOperand(addressOperandIdx) == memPort.getAddressInput() &&
+           "address is not the first operand of the load or store");
+
+    // get the retiming variable for when the group allocator control
+    // enters the LSQ
+    CPVar &retLSQGaAlloc = cfVars.getUnitVarsFor(gaControlProducer)
+                               .getRetOut(gaControl->getResultNumber());
+
+    // get the retiming variable for when the address
+    // enters the memory access
+    CPVar &retAddress = cfVars.getUnitVarsFor(unit).getRetIn(addressOperandIdx);
+
+    // the address enters the memory access at least one cycle
+    // after the group allocator control enters the LSQ:
+    // at steady state, the occupancy of this edge is an upper bound
+    // on the throughput
+    model->addConstr(retAddress - retLSQGaAlloc >= cfVars.throughput,
+                     "throughput_lsqAllocation_" + getUniqueName(unit).str());
   }
 }
 
@@ -1316,12 +1421,9 @@ unsigned BufferPlacementMILP::getChannelNumExecs(Value channel) {
   // represents. A raw signal read in more than one place (an unbundled data
   // wire bundled again in two blocks) is no channel the placer can cut and has
   // no single edge to be a backedge of: it counts as a forward edge.
-  unsigned numExec =
-      channel.hasOneUse() && isBackedge(channel, /*endpoints=*/nullptr, ftd)
-          ? 0
-          : 1;
+  unsigned numExec = channel.hasOneUse() && isBackedge(channel, ftd) ? 0 : 1;
   for (auto &[cfdfc, _] : funcInfo.cfdfcs)
-    if (cfdfc->channels.contains(channel))
+    if (cfdfc->contains(channel))
       numExec += cfdfc->numExecs;
   return numExec;
 }
@@ -1344,7 +1446,7 @@ void BufferPlacementMILP::addMaxThroughputObjective(ValueRange channels,
   double fTotalExecs = static_cast<double>(totalExecs);
   if (totalExecs != 0) {
     for (CFDFC *cfdfc : cfdfcs) {
-      double coef = (cfdfc->channels.size() * cfdfc->numExecs) / fTotalExecs;
+      double coef = (cfdfc->getNumChannels() * cfdfc->numExecs) / fTotalExecs;
       objective += coef * vars.cfdfcVars[cfdfc].throughput;
       maxCoefCFDFC = std::max(coef, maxCoefCFDFC);
     }
@@ -1387,7 +1489,7 @@ void BufferPlacementMILP::addBufferAreaAwareObjective(
   double fTotalExecs = static_cast<double>(totalExecs);
   if (totalExecs != 0) {
     for (CFDFC *cfdfc : cfdfcs) {
-      double coef = (cfdfc->channels.size() * cfdfc->numExecs) / fTotalExecs;
+      double coef = (cfdfc->getNumChannels() * cfdfc->numExecs) / fTotalExecs;
       objective += coef * vars.cfdfcVars[cfdfc].throughput;
       maxCoefCFDFC = std::max(coef, maxCoefCFDFC);
     }
@@ -1497,47 +1599,288 @@ void BufferPlacementMILP::addSyncCycleVars(
 }
 
 void BufferPlacementMILP::addOccupancyVars(
-    ValueRange channels, llvm::MapVector<Value, CPVar> &channelOccupancy,
-    double maxOccupancy) {
-  for (Value channel : channels) {
+    ArrayRef<Value> allChannels, ArrayRef<CFDFC *> cfdfcs,
+    llvm::MapVector<CFDFC *, llvm::MapVector<Value, CPVar>>
+        &cfdfcChannelOccupancy,
+    llvm::MapVector<CFDFC *, llvm::MapVector<Operation *, CPVar>>
+        &cfdfcUnitOccupancy,
+    llvm::MapVector<Value, CPVar> &maxChannelOccupancy, double maxOccupancy) {
+  for (Value channel : allChannels) {
     std::string name = getUniqueName(*channel.getUses().begin());
-    channelOccupancy[channel] =
-        model->addVar("n_" + name, REAL, 0.0, maxOccupancy);
+    maxChannelOccupancy[channel] =
+        model->addVar("nMax_" + name, REAL, 0.0, maxOccupancy);
+  }
+
+  // Add the per-CFC channel occupancy variables N^c_{CFC_i}.
+  for (auto [i, cfdfc] : llvm::enumerate(cfdfcs)) {
+    for (Value channel : cfdfc->getChannels()) {
+      // Skip the memref channels that have no N_max.
+      if (!maxChannelOccupancy.count(channel))
+        continue;
+
+      std::string name = getUniqueName(*channel.getUses().begin());
+      cfdfcChannelOccupancy[cfdfc][channel] = model->addVar(
+          "n_" + name + "_cfdfc" + std::to_string(i), REAL, 0.0, maxOccupancy);
+    }
+  }
+
+  // Add the per-CFC unit occupancy variables N^u_{CFC_i}.
+  for (auto [i, cfdfc] : llvm::enumerate(cfdfcs)) {
+    for (Operation *unit : cfdfc->getUnits()) {
+      std::string name = getUniqueName(unit).str();
+      cfdfcUnitOccupancy[cfdfc][unit] = model->addVar(
+          "nU_" + name + "_cfdfc" + std::to_string(i), REAL, 0.0, maxOccupancy);
+    }
+  }
+}
+
+void BufferPlacementMILP::addUnitOccupancyConstraints(
+    ArrayRef<CFDFC *> cfdfcs, const llvm::MapVector<CFDFC *, double> &cfdfcIIs,
+    llvm::MapVector<CFDFC *, llvm::MapVector<Operation *, CPVar>>
+        &cfdfcUnitOccupancy) {
+  // For each CFC...
+  for (auto [i, cfdfc] : llvm::enumerate(cfdfcs)) {
+
+    // ...skip if the CFC's II is less than 1...
+    double ii = cfdfcIIs.lookup(cfdfc);
+    if (ii < 1.0)
+      continue;
+
+    auto *occIt = cfdfcUnitOccupancy.find(cfdfc);
+    if (occIt == cfdfcUnitOccupancy.end())
+      continue;
+
+    // ...add the occupancy constraints for each unit in the CFC.
+    for (auto &[unit, nU] : occIt->second) {
+      double d = 0.0;
+      auto lat = timingDB.getLatency(unit, SignalType::DATA, targetPeriod);
+      if (succeeded(lat) && *lat > 0.0)
+        d = *lat;
+
+      std::string name = getUniqueName(unit).str();
+
+      // The lower bound is the latency divided by the CFC's II.
+      model->addConstr(nU >= d / ii,
+                       "eq9_lo_" + name + "_cfdfc" + std::to_string(i));
+      // The upper bound is the unit's latency. (Denoted as Capacity in the
+      // paper)
+      model->addConstr(nU <= d,
+                       "eq9_hi_" + name + "_cfdfc" + std::to_string(i));
+    }
   }
 }
 
 void BufferPlacementMILP::setOccupancyBalancingObjective(
-    llvm::MapVector<Value, CPVar> &channelOccupancy) {
-  /// (Paper: Section 5, Equation 14): Minimize sum(B_c * N_c)
+    llvm::MapVector<Value, CPVar> &maxChannelOccupancy) {
+  /// (Paper: Section 5, Equation 14): Minimize sum(B_c * N^c_max)
   LinExpr objective;
-  for (auto &[channel, occupancy] : channelOccupancy) {
+  for (auto &[channel, maxOccupancy] : maxChannelOccupancy) {
     unsigned bitwidth = handshake::getHandshakeTypeBitWidth(channel.getType());
     // Control channels may have bitwidth 0, weight them with 1.
-    objective += (bitwidth == 0 ? 1 : bitwidth) * occupancy;
+    objective += (bitwidth == 0 ? 1 : bitwidth) * maxOccupancy;
   }
   model->setMaximizeObjective(-objective);
 }
 
 void BufferPlacementMILP::addMinOccupancyConstraints(
-    const llvm::MapVector<Value, double> &requiredOccupancy,
-    llvm::MapVector<Value, CPVar> &channelOccupancy) {
-  for (auto const &[channel, minOccupancy] : requiredOccupancy) {
-    model->addConstr(channelOccupancy[channel] >= minOccupancy,
-                     "n_c>=(L_c/II)" +
-                         getUniqueName(*channel.getUses().begin()));
+    ArrayRef<CFDFC *> cfdfcs, const llvm::MapVector<CFDFC *, double> &cfdfcIIs,
+    const llvm::MapVector<Value, unsigned> &channelExtraLatency,
+    llvm::MapVector<CFDFC *, llvm::MapVector<Value, CPVar>>
+        &cfdfcChannelOccupancy) {
+
+  for (auto [i, cfdfc] : llvm::enumerate(cfdfcs)) {
+    double cfdfcII = cfdfcIIs.lookup(cfdfc);
+    if (cfdfcII < 1.0)
+      continue;
+
+    auto *occIt = cfdfcChannelOccupancy.find(cfdfc);
+    if (occIt == cfdfcChannelOccupancy.end())
+      continue;
+
+    for (auto &[channel, nCfc] : occIt->second) {
+      double lat = channelExtraLatency.lookup(channel);
+      std::string name = getUniqueName(*channel.getUses().begin());
+      model->addConstr(nCfc >= lat / cfdfcII, "nCfc>=(L_c/II): " + name +
+                                                  "_cfdfc" + std::to_string(i));
+    }
+  }
+}
+
+void BufferPlacementMILP::addMaxOccupancyConstraints(
+    llvm::MapVector<CFDFC *, llvm::MapVector<Value, CPVar>>
+        &cfdfcChannelOccupancy,
+    llvm::MapVector<Value, CPVar> &maxChannelOccupancy) {
+  for (auto [i, cfdfcAndOcc] : llvm::enumerate(cfdfcChannelOccupancy)) {
+    auto &[cfdfc, occMap] = cfdfcAndOcc;
+    for (auto &[channel, nCfc] : occMap) {
+      auto *maxOccIt = maxChannelOccupancy.find(channel);
+      if (maxOccIt == maxChannelOccupancy.end())
+        continue;
+
+      std::string name = getUniqueName(*channel.getUses().begin());
+      model->addConstr(maxOccIt->second >= nCfc,
+                       "N_max>=N_c: " + name + "_cfdfc" + std::to_string(i));
+    }
+  }
+}
+
+void BufferPlacementMILP::addCycleOccupancyConstraints(
+    ArrayRef<CFDFC *> cfdfcs,
+    llvm::MapVector<CFDFC *, llvm::MapVector<Value, CPVar>>
+        &cfdfcChannelOccupancy,
+    llvm::MapVector<CFDFC *, llvm::MapVector<Operation *, CPVar>>
+        &cfdfcUnitOccupancy) {
+  // Sequential loops: at most one token in the ring.
+  // This is supposedd to be B in (Paper: Section 5, Equation 12)
+  constexpr double maxTokensInCycle = 1.0;
+
+  for (auto [i, cfdfc] : llvm::enumerate(cfdfcs)) {
+    auto *chOccIt = cfdfcChannelOccupancy.find(cfdfc);
+    if (chOccIt == cfdfcChannelOccupancy.end())
+      continue;
+    auto *unitOccIt = cfdfcUnitOccupancy.find(cfdfc);
+
+    SynchronizingCyclesFinderGraph graph(funcInfo.funcOp, *cfdfc);
+
+    for (auto [cycleIdx, cycle] : llvm::enumerate(graph.findAllCycles())) {
+      LinExpr occupancy;
+
+      // Tokens sitting in units (N^u_{CFC_i}).
+      if (unitOccIt != cfdfcUnitOccupancy.end()) {
+        for (NodeIdType nodeId : cycle.nodes) {
+          const DataflowGraphNode &node = graph.nodes[nodeId];
+          if (node.type != DataflowGraphNode::REGULAR)
+            continue;
+          auto *uIt = unitOccIt->second.find(node.op);
+          if (uIt != unitOccIt->second.end())
+            occupancy += uIt->second;
+        }
+      }
+
+      auto findChannel = [&](NodeIdType src, NodeIdType dst) {
+        for (EdgeIdType edgeId : graph.adjList[src])
+          if (graph.edges[edgeId].dstId == dst)
+            return graph.edges[edgeId].channel;
+        llvm_unreachable("Edge not found");
+        return Value();
+      };
+
+      // Tokens sitting on the channels around the cycle.
+      for (size_t n = 0; n < cycle.nodes.size(); ++n) {
+        Value channel = findChannel(cycle.nodes[n],
+                                    cycle.nodes[(n + 1) % cycle.nodes.size()]);
+        auto *chIt = chOccIt->second.find(channel);
+        if (chIt != chOccIt->second.end())
+          occupancy += chIt->second;
+      }
+
+      model->addConstr(
+          occupancy <= maxTokensInCycle,
+          llvm::formatv("eq12_cfdfc{0}_cycle{1}", i, cycleIdx).str());
+    }
   }
 }
 
 void BufferPlacementMILP::addBackedgeConstraints(
     ArrayRef<CFDFC *> cfdfcs, llvm::MapVector<Value, CPVar> &channelOccupancy) {
-  size_t cycleConstraints = 0;
   for (size_t i = 0; i < cfdfcs.size(); ++i) {
     CFDFC *cfdfc = cfdfcs[i];
-    for (Value channel : cfdfc->backedges) {
+    auto addBackedgeConstraint = [&](Value channel) {
       if (channelOccupancy.count(channel)) {
         model->addConstr(channelOccupancy[channel] >= 1.0,
                          "backedge_" + std::to_string(i));
-        cycleConstraints++;
+      }
+    };
+    for (Value channel : cfdfc->getBackedges())
+      addBackedgeConstraint(channel);
+    for (Value channel : cfdfc->getFTDBackedges())
+      addBackedgeConstraint(channel);
+  }
+}
+
+void BufferPlacementMILP::addPathOccupancyEqualityConstraints(
+    ArrayRef<fpga24::ReconvergentPathWithGraph> reconvergentPaths,
+    ArrayRef<CFDFC *> cfdfcs,
+    llvm::MapVector<CFDFC *, llvm::MapVector<Value, CPVar>>
+        &cfdfcChannelOccupancy,
+    llvm::MapVector<CFDFC *, llvm::MapVector<Operation *, CPVar>>
+        &cfdfcUnitOccupancy) {
+
+  auto unitOccupancy = [&](const SimplePath &path, const ReconvergentPath &rp,
+                           const CFGTransitionSequenceSubgraph &graph,
+                           const llvm::MapVector<Operation *, CPVar> &occ) {
+    LinExpr sum;
+    for (NodeIdType nodeId : path.nodes) {
+      if (nodeId == rp.forkNodeId || nodeId == rp.joinNodeId)
+        continue;
+      const DataflowGraphNode &node = graph.nodes[nodeId];
+      if (node.type != DataflowGraphNode::REGULAR)
+        continue;
+      auto *uIt = occ.find(node.op);
+      if (uIt != occ.end())
+        sum += uIt->second;
+    }
+    return sum;
+  };
+
+  auto channelOccupancy = [&](const SimplePath &path,
+                              const CFGTransitionSequenceSubgraph &graph,
+                              const llvm::MapVector<Value, CPVar> &occ) {
+    LinExpr sum;
+    for (EdgeIdType edgeId : path.edges) {
+      auto *chIt = occ.find(graph.edges[edgeId].channel);
+      if (chIt != occ.end())
+        sum += chIt->second;
+    }
+    return sum;
+  };
+
+  // We loop through all reconvergent paths.
+  for (auto [pathIdx, pathWithGraph] : llvm::enumerate(reconvergentPaths)) {
+    const ReconvergentPath &rp = pathWithGraph.path;
+    const auto *graph = pathWithGraph.graph;
+
+    // Get all simple paths between the fork and join nodes.
+    std::vector<SimplePath> routes =
+        enumerateSimplePaths(*graph, rp.forkNodeId, rp.joinNodeId, rp.nodeIds);
+
+    // If there are less than 2 simple paths, we skip. (It can't be a
+    // reconvergent path.)
+    if (routes.size() < 2)
+      continue;
+
+    // We loop through all CFDFCs and add the occupancy constraints.
+    for (auto [cfdfcIdx, cfdfc] : llvm::enumerate(cfdfcs)) {
+      auto *occIt = cfdfcChannelOccupancy.find(cfdfc);
+      if (occIt == cfdfcChannelOccupancy.end())
+        continue;
+
+      static const llvm::MapVector<Operation *, CPVar> emptyUnits;
+      const llvm::MapVector<Operation *, CPVar> *unitOcc = &emptyUnits;
+      auto *unitOccIt = cfdfcUnitOccupancy.find(cfdfc);
+      if (unitOccIt != cfdfcUnitOccupancy.end())
+        unitOcc = &unitOccIt->second;
+
+      // Paper Section 5, Equation 11: Occupancy_CFC(p1) = Occupancy_CFC(p2)
+      // for each pair that lies entirely in this CFC.
+      for (size_t i = 0; i < routes.size(); ++i) {
+        if (!pathBelongsToCFDFC(routes[i], *graph, *cfdfc))
+          continue;
+        LinExpr occI = channelOccupancy(routes[i], *graph, occIt->second) +
+                       unitOccupancy(routes[i], rp, *graph, *unitOcc);
+        for (size_t j = i + 1; j < routes.size(); ++j) {
+          if (!areReconvergentPathPair(routes[i], routes[j], rp.forkNodeId,
+                                       rp.joinNodeId))
+            continue;
+          if (!pathBelongsToCFDFC(routes[j], *graph, *cfdfc))
+            continue;
+          LinExpr occJ = channelOccupancy(routes[j], *graph, occIt->second) +
+                         unitOccupancy(routes[j], rp, *graph, *unitOcc);
+          model->addConstr(occI == occJ,
+                           llvm::formatv("pathOccEq_{0}_cfdfc{1}_{2}_{3}",
+                                         pathIdx, cfdfcIdx, i, j)
+                               .str());
+        }
       }
     }
   }
@@ -1595,8 +1938,12 @@ void BufferPlacementMILP::addReconvergentPathConstraints(
     if (pathLatencies.empty())
       continue;
 
-    for (size_t i = 0; i < pathLatencies.size(); ++i) {
-      for (size_t j = i + 1; j < pathLatencies.size(); ++j) {
+    // Paper Section 4, Equation 2: only Definition 1 pairs (paths that share
+    // nodes only at the fork and the join) define pattern imbalance.
+    for (size_t i = 0; i < allPaths.size(); ++i) {
+      for (size_t j = i + 1; j < allPaths.size(); ++j) {
+        if (!areReconvergentPathPair(allPaths[i], allPaths[j], forkId, joinId))
+          continue;
         std::string baseName =
             llvm::formatv("imbalance_rp_{0}_{1}_{2}", pathIdx, i, j).str();
         model->addConstr(pathLatencies[i] - pathLatencies[j] <=
@@ -1725,11 +2072,10 @@ void BufferPlacementMILP::addCycleTimeConstraints(
     // CFDFC. The iteration cannot come round faster than the unit takes a
     // new set of operands, so the II is at least that interval (Paper:
     // Section 5, Equation 8 reads the II back as the occupancy each channel
-    // needs). The equality below then holds every cycle of the CFDFC to
-    // that II, so a cycle the unit is not on is padded to it as well (a
-    // counter buffer's latency on its back edge).
+    // needs). It also raises the bound that Equation 5 below puts on the
+    // latency of every cycle of the CFDFC.
     double maxUnitInterval = 1.0;
-    for (Operation *unit : cfdfc->units) {
+    for (Operation *unit : cfdfc->getUnits()) {
       double interval = timingDB.getInitiationInterval(unit);
       if (interval <= 1.0)
         continue;
@@ -1751,7 +2097,8 @@ void BufferPlacementMILP::addCycleTimeConstraints(
       std::string baseName =
           llvm::formatv("cycleTime_cfdfc{0}_cycle{1}", cfdfcIdx, cycleIdx)
               .str();
-      model->addConstr(cycleLatency >= iiCFC, baseName + "_min");
+      // Paper Section 4, Equation 5: 1 <= Latency(l) <= II_CFC.
+      model->addConstr(cycleLatency >= 1.0, baseName + "_min");
       model->addConstr(cycleLatency <= iiCFC, baseName + "_max");
     }
   }
@@ -1854,7 +2201,7 @@ void BufferPlacementMILP::logResults(BufferPlacement &placement) {
     auto [cf, cfVars] = cfdfcWithVars;
     os << "Unit retimings of CFDFC #" << idx << ":\n";
     os.indent();
-    for (Operation *op : cf->units) {
+    for (Operation *op : cf->getUnits()) {
       UnitVars &unitVars = cfVars.getUnitVarsFor(op);
       os << getUniqueName(op) << ":\n";
       os.indent();

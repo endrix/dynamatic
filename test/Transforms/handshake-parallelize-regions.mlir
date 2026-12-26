@@ -10,8 +10,8 @@
 
 // CHECK-LABEL:   handshake.func @two_loops(
 // CHECK-SAME:      handshake.frequencies = {{\[}}[0, 1, 1, 0], [1, 1, 9, 1], [2, 2, 9, 1], [2, 3, 1, 0], [0, 2, 1, 0], [1, 3, 1, 0]]
-// CHECK:           %[[K:.*]] = br %arg0 {handshake.bb = 0 : ui32, handshake.name = "br_k"}
-// CHECK:           %[[CTRL:.*]] = br %arg1 {handshake.bb = 0 : ui32, handshake.name = "br_ctrl"}
+// CHECK:           %[[K:.*]] = br %k {handshake.bb = 0 : ui32, handshake.name = "br_k"}
+// CHECK:           %[[CTRL:.*]] = br %start {handshake.bb = 0 : ui32, handshake.name = "br_ctrl"}
 // CHECK:           %[[ZERO:.*]] = constant %[[CTRL]] {handshake.bb = 0 : ui32, {{.*}}value = 0 : i32}
 // CHECK:           control_merge [%[[CTRL]], %{{.*}}] {handshake.bb = 1 : ui32, handshake.name = "merge1"}
 // CHECK:           %{{.*}}, %[[EXIT1:.*]] = cond_br %{{.*}}, %{{.*}} {handshake.bb = 1 : ui32, handshake.name = "exit1"}
@@ -100,7 +100,7 @@ handshake.func @live_out(%arg0: !handshake.control<>, ...) -> !handshake.control
 // CHECK-NOT:       join
 // expected-warning @below {{the regions of group 0 of 'handshake.parallel_regions' run one after the other: a memory dependence with 'store0' crosses from region 0 to region 1}}
 handshake.func @dependence(%arg0: memref<8xi32>, %arg1: !handshake.control<>, %arg2: !handshake.control<>, ...) -> (!handshake.control<>, !handshake.control<>) attributes {argNames = ["a", "a_start", "start"], resNames = ["a_end", "end"], handshake.parallel_regions = [{entry = 0 : ui32, regions = [[1], [2]], successor = 3 : ui32}]} {
-  %0:2 = lsq[%arg0 : memref<8xi32>] (%arg1, %result, %addressResult, %result_2, %addressResult_4, %dataResult_5, %arg2)  {groupSizes = [1 : i32, 1 : i32], handshake.name = "lsq0"} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>)
+  %0:2 = lsq[%arg0 : memref<8xi32>] start(%arg1) groups(%result: [load(%addressResult)], %result_2: [store(%addressResult_4, %dataResult_5)]) end(%arg2) {handshake.name = "lsq0", loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
   %1 = constant %arg2 {handshake.bb = 0 : ui32, handshake.name = "zero", value = 0 : i32} : <>, <i32>
   %2 = br %1 {handshake.bb = 0 : ui32, handshake.name = "br_zero"} : <i32>
   %3 = br %arg2 {handshake.bb = 0 : ui32, handshake.name = "br_ctrl"} : <>
@@ -140,7 +140,7 @@ handshake.func @dependence(%arg0: memref<8xi32>, %arg1: !handshake.control<>, %a
 // expected-warning @below {{the regions of group 0 of 'handshake.parallel_regions' run one after the other: this LSQ serves both region 0 and region 1}}
 handshake.func @shared_lsq(%arg0: memref<8xi32>, %arg1: !handshake.control<>, %arg2: !handshake.control<>, ...) -> (!handshake.control<>, !handshake.control<>) attributes {argNames = ["a", "a_start", "start"], resNames = ["a_end", "end"], handshake.parallel_regions = [{entry = 0 : ui32, regions = [[1], [2]], successor = 3 : ui32}]} {
   // expected-note @below {{here}}
-  %0:2 = lsq[%arg0 : memref<8xi32>] (%arg1, %result, %addressResult, %result_2, %addressResult_4, %dataResult_5, %arg2)  {groupSizes = [1 : i32, 1 : i32], handshake.name = "lsq0"} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>)
+  %0:2 = lsq[%arg0 : memref<8xi32>] start(%arg1) groups(%result: [load(%addressResult)], %result_2: [store(%addressResult_4, %dataResult_5)]) end(%arg2) {handshake.name = "lsq0", loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
   %1 = constant %arg2 {handshake.bb = 0 : ui32, handshake.name = "zero", value = 0 : i32} : <>, <i32>
   %2 = br %1 {handshake.bb = 0 : ui32, handshake.name = "br_zero"} : <i32>
   %3 = br %arg2 {handshake.bb = 0 : ui32, handshake.name = "br_ctrl"} : <>
@@ -176,7 +176,7 @@ handshake.func @shared_lsq(%arg0: memref<8xi32>, %arg1: !handshake.control<>, %a
 // it (the parser copies a block into two arrays in one loop, then pushes
 // each in its own) -- and the group lowers.
 // CHECK-LABEL:   handshake.func @before_the_group(
-// CHECK:           %[[K:.*]] = constant %arg0 {handshake.bb = 0 : ui32, handshake.name = "k", value = 7 : i32}
+// CHECK:           %[[K:.*]] = constant %start {handshake.bb = 0 : ui32, handshake.name = "k", value = 7 : i32}
 // CHECK:           %[[BK:.*]] = br %[[K]] {handshake.bb = 0 : ui32, handshake.name = "br_k"}
 // CHECK:           control_merge [%{{.*}}, %{{.*}}] {handshake.bb = 2 : ui32, handshake.name = "merge2"}
 // CHECK:           control_merge [%{{.*}}, %{{.*}}] {handshake.bb = 3 : ui32, handshake.name = "merge3"}
@@ -270,7 +270,7 @@ handshake.func @updated_in_the_loop(%arg0: !handshake.control<>, ...) -> (!hands
 // to mux_k1 and to mux_k2 itself: k is carried unchanged, and region 1
 // reads it from the entry.
 // CHECK-LABEL:   handshake.func @carried_through_an_inner_loop(
-// CHECK:           %[[K:.*]] = br %arg0 {handshake.bb = 0 : ui32, handshake.name = "br_k"}
+// CHECK:           %[[K:.*]] = br %k {handshake.bb = 0 : ui32, handshake.name = "br_k"}
 // CHECK:           mux %{{.*}} [%[[K]], %{{.*}}] {handshake.bb = 3 : ui32, handshake.name = "mux_k3"}
 // CHECK:           join %{{.*}}, %{{.*}} {handshake.bb = 4 : ui32
 handshake.func @carried_through_an_inner_loop(%arg0: !handshake.channel<i32>, %arg1: !handshake.control<>, ...) -> (!handshake.channel<i32>, !handshake.control<>) attributes {argNames = ["k", "start"], resNames = ["out", "end"], handshake.parallel_regions = [{entry = 0 : ui32, regions = [[1, 2], [3]], successor = 4 : ui32}]} {
@@ -326,7 +326,7 @@ handshake.func @carried_through_an_inner_loop(%arg0: !handshake.channel<i32>, %a
 // together again (held) and the arrival fork are wires: mux_k1's back edge
 // still leads back to it, and the group lowers.
 // CHECK-LABEL:   handshake.func @blocker_on_the_back_edge(
-// CHECK:           %[[K:.*]] = br %arg0 {handshake.bb = 0 : ui32, handshake.name = "br_k"}
+// CHECK:           %[[K:.*]] = br %k {handshake.bb = 0 : ui32, handshake.name = "br_k"}
 // CHECK:           mux %{{.*}} [%[[K]], %{{.*}}] {handshake.bb = 3 : ui32, handshake.name = "mux_k3"}
 // CHECK:           join %{{.*}}, %{{.*}} {handshake.bb = 4 : ui32
 handshake.func @blocker_on_the_back_edge(%arg0: !handshake.channel<i32>, %arg1: !handshake.control<>, ...) -> (!handshake.channel<i32>, !handshake.control<>) attributes {argNames = ["k", "start"], resNames = ["out", "end"], handshake.parallel_regions = [{entry = 0 : ui32, regions = [[1, 2], [3]], successor = 4 : ui32}]} {
@@ -389,7 +389,7 @@ handshake.func @blocker_on_the_back_edge(%arg0: !handshake.channel<i32>, %arg1: 
 // x like mux_h's: one value on every path, and block 2 reads it from the
 // entry.
 // CHECK-LABEL:   handshake.func @two_rings_one_value(
-// CHECK:           %[[H:.*]] = br %arg0 {handshake.bb = 0 : ui32, handshake.name = "br_h"}
+// CHECK:           %[[H:.*]] = br %x {handshake.bb = 0 : ui32, handshake.name = "br_h"}
 // CHECK:           mux %{{.*}} [%[[H]], %{{.*}}] {handshake.bb = 2 : ui32, handshake.name = "mux_h2"}
 // CHECK:           join %{{.*}}, %{{.*}} {handshake.bb = 3 : ui32
 handshake.func @two_rings_one_value(%arg0: !handshake.channel<i32>, %arg1: !handshake.control<>, ...) -> (!handshake.channel<i32>, !handshake.control<>) attributes {argNames = ["x", "start"], resNames = ["out", "end"], handshake.parallel_regions = [{entry = 0 : ui32, regions = [[1], [2]], successor = 3 : ui32}]} {
@@ -516,7 +516,7 @@ handshake.func @reset_to_another_constant(%arg0: !handshake.control<>, ...) -> (
 // re-made in the entry, and the branch and the constant, unused, are erased
 // once.
 // CHECK-LABEL:   handshake.func @one_branch_two_crossings(
-// CHECK:           %[[CTRL:.*]] = br %arg0 {handshake.bb = 0 : ui32, handshake.name = "br_ctrl"}
+// CHECK:           %[[CTRL:.*]] = br %start {handshake.bb = 0 : ui32, handshake.name = "br_ctrl"}
 // CHECK:           %[[ZERO:.*]] = constant %[[CTRL]] {handshake.bb = 0 : ui32, {{.*}}value = 0 : i32}
 // CHECK-NOT:       loop_zero
 // CHECK:           mux %{{.*}} [%[[ZERO]], %{{.*}}] {handshake.bb = 2 : ui32, handshake.name = "mux_j"}
@@ -1240,7 +1240,7 @@ handshake.func @ftd_constant_through_the_loop_exit(%arg0: !handshake.channel<i32
 // still taken from the entry: k reaches block 2 from br_k, and the group
 // lowers.
 // CHECK-LABEL:   handshake.func @ftd_exit_of_the_carrier(
-// CHECK:           %[[K:.*]] = br %arg0 {handshake.bb = 0 : ui32, handshake.name = "br_k"}
+// CHECK:           %[[K:.*]] = br %k {handshake.bb = 0 : ui32, handshake.name = "br_k"}
 // CHECK:           mux %{{.*}} [%[[K]], %{{.*}}] {handshake.bb = 2 : ui32, handshake.name = "mux_k2"}
 // CHECK:           join %{{.*}}, %{{.*}} {handshake.bb = 3 : ui32
 handshake.func @ftd_exit_of_the_carrier(%arg0: !handshake.channel<i32>, %arg1: !handshake.control<>, ...) -> !handshake.control<> attributes {argNames = ["k", "start"], resNames = ["end"], handshake.parallel_regions = [{entry = 0 : ui32, regions = [[1], [2]], successor = 3 : ui32}], cfg.edges = "[0,1][1,1,2,cmp1][2,2,3,cmp2]"} {

@@ -585,10 +585,14 @@ operator<<(llvm::raw_ostream &os,
            const ScalarAssignmentStatement &scalarAssignmentStatement);
 
 class StructuredForStatement;
+class IfElseStatement;
+class LocalVariableDeclarationStatement;
 
 class Statement {
-  using Variant = std::variant<ArrayAssignmentStatement, StructuredForStatement,
-                               ScalarAssignmentStatement>;
+  using Variant =
+      std::variant<ArrayAssignmentStatement, StructuredForStatement,
+                   IfElseStatement, LocalVariableDeclarationStatement,
+                   ScalarAssignmentStatement>;
 
 public:
   Statement() = default;
@@ -700,6 +704,79 @@ private:
 
 llvm::raw_ostream &operator<<(llvm::raw_ostream &os,
                               const StructuredForStatement &forStatement);
+
+/// ASTNode representing an if-else statement.
+class IfElseStatement {
+public:
+  IfElseStatement(Expression condition, StatementList ifClause,
+                  StatementList elseClause)
+      : condition(std::move(condition)), ifClause(std::move(ifClause)),
+        elseClause(std::move(elseClause)) {}
+
+  /// Returns the conditional expression.
+  const Expression &getCondition() const { return condition; }
+
+  /// Returns the body of the if-clause.
+  const StatementList &getIfClause() const { return ifClause; }
+
+  /// Returns the body of the else-clause.
+  const StatementList &getElseClause() const { return elseClause; }
+
+  struct Tag {
+    friend bool operator<(const Tag &, const Tag &) { return false; }
+  };
+
+  using SubElements = std::tuple<Expression, StatementList, StatementList>;
+  constexpr static std::size_t CONDITION = 0;
+  constexpr static std::size_t IF = 1;
+  constexpr static std::size_t ELSE = 2;
+
+private:
+  Expression condition;
+  StatementList ifClause;
+  StatementList elseClause;
+};
+
+llvm::raw_ostream &operator<<(llvm::raw_ostream &os,
+                              const IfElseStatement &ifElse);
+
+/// ASTNode representing a local variable declaration statement.
+/// Currently, each local variable decl statement has its own initializer to
+/// avoid use before definition bugs
+class LocalVariableDeclarationStatement {
+public:
+  LocalVariableDeclarationStatement(ScalarType dataType, std::string name,
+                                    Expression initializer)
+      : dataType(std::move(dataType)), name(std::move(name)),
+        initializer(std::move(initializer)) {}
+
+  /// Returns the type of the local variable.
+  ScalarType getDataType() const { return dataType; }
+
+  /// Returns the name of the local variable.
+  llvm::StringRef getName() const { return name; }
+
+  /// Returns the initializer expression.
+  const Expression &getInitializer() const { return initializer; }
+
+  struct Tag {
+    friend bool operator<(const Tag &, const Tag &) { return false; }
+  };
+
+  using SubElements = std::tuple<ScalarType, std::string, Expression>;
+  constexpr static std::size_t TYPE = 0;
+  constexpr static std::size_t NAME = 1;
+  constexpr static std::size_t INITIALIZER = 2;
+
+private:
+  ScalarType dataType;
+  std::string name;
+  Expression initializer;
+};
+
+llvm::raw_ostream &
+operator<<(llvm::raw_ostream &os,
+           const LocalVariableDeclarationStatement &localVariable);
 
 /// AST-Node representing a scalar function parameter in C.
 class ScalarParameter {

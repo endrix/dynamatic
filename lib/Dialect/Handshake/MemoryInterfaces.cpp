@@ -88,7 +88,9 @@ LogicalResult MemoryInterfaceBuilder::instantiateInterfaces(
   InterfaceInputs inputs;
   if (failed(determineInterfaceInputs(inputs, builder)))
     return failure();
-  if (inputs.mcInputs.empty() && inputs.lsqInputs.empty())
+  bool needsMC = !inputs.mcGroups.empty();
+  bool needsLSQ = !inputs.lsqGroups.empty();
+  if (!needsMC && !needsLSQ)
     return success();
 
   mcOp = nullptr;
@@ -97,16 +99,21 @@ LogicalResult MemoryInterfaceBuilder::instantiateInterfaces(
   builder.setInsertionPointToStart(&funcOp.front());
   Location loc = memref.getLoc();
 
-  if (!inputs.mcInputs.empty() && inputs.lsqInputs.empty()) {
+  ArrayAttr mcGroups =
+      builder.getArrayAttr(to_vector_of<Attribute>(inputs.mcGroups));
+  ArrayAttr lsqGroups =
+      builder.getArrayAttr(to_vector_of<Attribute>(inputs.lsqGroups));
+  if (needsMC && !needsLSQ) {
     // We only need a memory controller
-    mcOp = handshake::MemoryControllerOp::create(builder, loc, memref, memStart,
-                                                 inputs.mcInputs, ctrlEnd,
-                                                 inputs.mcBlocks, mcNumLoads);
-  } else if (inputs.mcInputs.empty() && !inputs.lsqInputs.empty()) {
+    mcOp = handshake::MemoryControllerOp::create(
+        builder, loc, memref, memStart, inputs.mcCtrl, inputs.mcLdAddr,
+        inputs.mcStAddr, inputs.mcStData, /*lsqLdAddr=*/nullptr,
+        /*lsqStAddr=*/nullptr, /*lsqStData=*/nullptr, ctrlEnd, mcGroups);
+  } else if (!needsMC && needsLSQ) {
     // We only need an LSQ
-    lsqOp = handshake::LSQOp::create(builder, loc, memref, memStart,
-                                     inputs.lsqInputs, ctrlEnd,
-                                     inputs.lsqGroupSizes, lsqNumLoads);
+    lsqOp = handshake::LSQOp::create(
+        builder, loc, memref, memStart, inputs.lsqCtrl, inputs.lsqLdAddr,
+        inputs.lsqStAddr, inputs.lsqStData, ctrlEnd, lsqGroups);
   } else {
     // We need a MC and an LSQ. They need to be connected with 4 new channels
     // so that the LSQ can forward its loads and stores to the MC. We need
@@ -122,28 +129,23 @@ LogicalResult MemoryInterfaceBuilder::instantiateInterfaces(
     Backedge stAddr = edgeBuilder.get(addrType);
     Backedge stData = edgeBuilder.get(
         handshake::ChannelType::get(memrefType.getElementType()));
-    inputs.mcInputs.push_back(ldAddr);
-    inputs.mcInputs.push_back(stAddr);
-    inputs.mcInputs.push_back(stData);
-
-    // Create the memory controller, adding 1 to its load count so that it
-    // generates a load data result for the LSQ
+    // Create the memory controller, with the ports that forward the LSQ's
+    // accesses to the memory
     mcOp = handshake::MemoryControllerOp::create(
-        builder, loc, memref, memStart, inputs.mcInputs, ctrlEnd,
-        inputs.mcBlocks, mcNumLoads + 1);
+        builder, loc, memref, memStart, inputs.mcCtrl, inputs.mcLdAddr,
+        inputs.mcStAddr, inputs.mcStData, ldAddr, stAddr, stData, ctrlEnd,
+        mcGroups);
 
-    // Add the MC's load data result to the LSQ's inputs and create the LSQ,
-    // passing a flag to the builder so that it generates the necessary
-    // outputs that will go to the MC
-    inputs.lsqInputs.push_back(mcOp.getOutputs().back());
-    lsqOp = handshake::LSQOp::create(builder, loc, mcOp, inputs.lsqInputs,
-                                     inputs.lsqGroupSizes, lsqNumLoads);
+    // Create the LSQ, which forwards its accesses to the MC and gets the
+    // loaded data back from it
+    lsqOp = handshake::LSQOp::create(builder, loc, mcOp, inputs.lsqCtrl,
+                                     inputs.lsqLdAddr, inputs.lsqStAddr,
+                                     inputs.lsqStData, lsqGroups);
 
     // Resolve the backedges to fully connect the MC and LSQ
-    ValueRange lsqMemResults = lsqOp.getOutputs().take_back(3);
-    ldAddr.setValue(lsqMemResults[0]);
-    stAddr.setValue(lsqMemResults[1]);
-    stData.setValue(lsqMemResults[2]);
+    ldAddr.setValue(lsqOp.getLdAddrToMC());
+    stAddr.setValue(lsqOp.getStAddrToMC());
+    stData.setValue(lsqOp.getStDataToMC());
   }
 
   // At this point, all load ports are missing their second operand which is the
@@ -197,16 +199,25 @@ MemoryInterfaceBuilder::determineInterfaceInputs(InterfaceInputs &inputs,
     Value groupCtrl = getCtrl(*block);
     if (!groupCtrl)
       return failure();
-    inputs.lsqInputs.push_back(groupCtrl);
+    inputs.lsqCtrl.push_back(groupCtrl);
 
-    // Then, add all memory port results that go the interface to the list of
-    // LSQ inputs
+    // Then, add all memory port results that go the interface to the LSQ
+    // inputs of their kind
+    SmallVector<MemAccessKind> accesses;
     for (Operation *lsqOp : lsqGroupOps) {
-      llvm::copy(getMemResultsToInterface(lsqOp),
-                 std::back_inserter(inputs.lsqInputs));
+      if (auto loadOp = dyn_cast<handshake::LoadOp>(lsqOp)) {
+        inputs.lsqLdAddr.push_back(loadOp.getAddressResult());
+        accesses.push_back(MemAccessKind::Load);
+      } else {
+        auto storeOp = cast<handshake::StoreOp>(lsqOp);
+        inputs.lsqStAddr.push_back(storeOp.getAddressResult());
+        inputs.lsqStData.push_back(storeOp.getDataResult());
+        accesses.push_back(MemAccessKind::Store);
+      }
     }
-    // Add the size of the group to our list
-    inputs.lsqGroupSizes.push_back(lsqGroupOps.size());
+    inputs.lsqGroups.push_back(MemGroupAttr::get(builder.getContext(),
+                                                 /*block=*/std::nullopt,
+                                                 /*hasCtrl=*/true, accesses));
   }
 
   if (mcPorts.empty())
@@ -244,17 +255,26 @@ MemoryInterfaceBuilder::determineInterfaceInputs(InterfaceInputs &inputs,
       Value blockCtrl = getCtrl(block);
       if (!blockCtrl)
         return failure();
-      inputs.mcInputs.push_back(
+      inputs.mcCtrl.push_back(
           getMCControl(blockCtrl, numStoresInBlock, builder));
     }
 
     // Traverse the list of memory operations in the block once more and
-    // accumulate memory inputs coming from the block
-    for (Operation *mcOp : mcBlockOps)
-      llvm::copy(getMemResultsToInterface(mcOp),
-                 std::back_inserter(inputs.mcInputs));
-
-    inputs.mcBlocks.push_back(block);
+    // accumulate memory inputs coming from the block, by kind
+    SmallVector<MemAccessKind> accesses;
+    for (Operation *mcOp : mcBlockOps) {
+      if (auto loadOp = dyn_cast<handshake::LoadOp>(mcOp)) {
+        inputs.mcLdAddr.push_back(loadOp.getAddressResult());
+        accesses.push_back(MemAccessKind::Load);
+      } else {
+        auto storeOp = cast<handshake::StoreOp>(mcOp);
+        inputs.mcStAddr.push_back(storeOp.getAddressResult());
+        inputs.mcStData.push_back(storeOp.getDataResult());
+        accesses.push_back(MemAccessKind::Store);
+      }
+    }
+    inputs.mcGroups.push_back(MemGroupAttr::get(
+        builder.getContext(), block, numStoresInBlock > 0, accesses));
   }
 
   // Control ports from blocks which do not have memory ports directly
@@ -270,9 +290,12 @@ MemoryInterfaceBuilder::determineInterfaceInputs(InterfaceInputs &inputs,
     Value blockCtrl = getCtrl(lsqBlock);
     if (!blockCtrl)
       return failure();
-    inputs.mcInputs.push_back(getMCControl(blockCtrl, numStores, builder));
+    inputs.mcCtrl.push_back(getMCControl(blockCtrl, numStores, builder));
 
-    inputs.mcBlocks.push_back(lsqBlock);
+    // The block has no access of its own to the MC
+    inputs.mcGroups.push_back(MemGroupAttr::get(builder.getContext(), lsqBlock,
+                                                /*hasCtrl=*/true,
+                                                /*accesses=*/{}));
   }
 
   return success();
@@ -296,143 +319,4 @@ void MemoryInterfaceBuilder::reconnectLoads(InterfacePorts &ports,
       if (auto loadOp = dyn_cast<handshake::LoadOp>(memOp))
         connect(loadOp, memIfaceOp->getResult(resIdx++));
   }
-}
-
-//===----------------------------------------------------------------------===//
-// LSQGenerationInfo
-//===----------------------------------------------------------------------===//
-
-LSQGenerationInfo::LSQGenerationInfo(handshake::LSQOp lsqOp, StringRef name)
-    : lsqOp(lsqOp), name(name) {
-  FuncMemoryPorts lsqPorts = getMemoryPorts(lsqOp);
-  fromPorts(lsqPorts);
-}
-
-LSQGenerationInfo::LSQGenerationInfo(FuncMemoryPorts &ports, StringRef name)
-    : lsqOp(cast<handshake::LSQOp>(ports.memOp)), name(name) {
-  fromPorts(ports);
-}
-
-void LSQGenerationInfo::fromPorts(FuncMemoryPorts &ports) {
-  dataWidth = ports.dataWidth;
-  addrWidth = ports.addrWidth;
-
-  numGroups = ports.getNumGroups();
-  numLoads = ports.getNumPorts<LoadPort>();
-  numStores = ports.getNumPorts<StorePort>();
-
-  unsigned loadIdx = 0, storeIdx = 0;
-  for (GroupMemoryPorts &groupPorts : ports.groups) {
-    // Number of load and store ports per block
-    unsigned numLoadsInGroup = groupPorts.getNumPorts<LoadPort>();
-    unsigned numStoresInGroup = groupPorts.getNumPorts<StorePort>();
-    loadsPerGroup.push_back(numLoadsInGroup);
-    storesPerGroup.push_back(numStoresInGroup);
-
-    // Track the numebr of stores and ld idx within a group
-    unsigned numStoresCount = 0, ldIdx = 0;
-
-    // Compute the offset of first load/store in the group and indices of
-    // each load/store port
-    std::optional<unsigned> firstLoadOffset, firstStoreOffset;
-    SmallVector<unsigned> groupLoadPorts, groupStorePorts;
-
-    // ldOrderOfOneGroup: the ldOrder of all the loads in one group
-    // Example: ldOrder = [
-    //    [1, 2], <--- for the first group: ldOrderOfOneGroup prepares this
-    //    vector [1]
-    // ]
-    SmallVector<unsigned> ldOrderOfOneGroup(numLoadsInGroup, 0);
-
-    // This for loop has two purposes:
-    // 1. It iterates through all the LDs/STs in a group, for each LD/ST:
-    //   If it is an LD, then it saves how many STs have to
-    //   complete before it
-    // 2. It records the IDs of the LDs/STs in a group.
-    for (auto [portIdx, accessPort] : llvm::enumerate(groupPorts.accessPorts)) {
-      if (isa<LoadPort>(accessPort)) {
-        if (!firstLoadOffset)
-          firstLoadOffset = portIdx;
-
-        // Sets "the number of stores before load[ldIdx]" = numStoresCount
-        ldOrderOfOneGroup[ldIdx++] = numStoresCount;
-
-        groupLoadPorts.push_back(loadIdx++);
-      } else {
-        assert(isa<StorePort>(accessPort) && "port must be load or store");
-        if (!firstStoreOffset)
-          firstStoreOffset = portIdx;
-
-        numStoresCount++;
-        groupStorePorts.push_back(storeIdx++);
-      }
-    }
-
-    // If there are no loads or no stores in the block, set the corresponding
-    // offset to 0
-    loadOffsets.push_back(SmallVector<unsigned>{firstLoadOffset.value_or(0)});
-    storeOffsets.push_back(SmallVector<unsigned>{firstStoreOffset.value_or(0)});
-
-    loadPorts.push_back(groupLoadPorts);
-    storePorts.push_back(groupStorePorts);
-    ldPortIdx.push_back(groupLoadPorts);
-    stPortIdx.push_back(groupStorePorts);
-
-    // Push back the new ldOrder Info
-    ldOrder.push_back(ldOrderOfOneGroup);
-  }
-
-  unsigned maxLoadsPerGroup =
-      *std::max_element(loadsPerGroup.begin(), loadsPerGroup.end());
-  unsigned maxStoresPerGroup =
-      *std::max_element(storesPerGroup.begin(), storesPerGroup.end());
-
-  /// Determine load and store queue sizes
-  handshake::LSQDepthAttr lsqDepthAttr =
-      getDialectAttr<handshake::LSQDepthAttr>(lsqOp);
-  if (lsqDepthAttr) {
-    depthLoad = lsqDepthAttr.getLoadQueueDepth();
-    depthStore = lsqDepthAttr.getStoreQueueDepth();
-  } else {
-    // Use default depth of 16.
-    depthLoad = 16;
-    depthStore = 16;
-  }
-
-  // If the load/store queues are not large enough to hold a single group at
-  // once, increase their sizes to the minimum valid depth (i.e., the maximum
-  // number of loads/stores in a group + 1)
-  if (maxLoadsPerGroup >= depthLoad)
-    depthLoad = maxLoadsPerGroup + 1;
-  if (maxStoresPerGroup >= depthStore)
-    depthStore = maxStoresPerGroup + 1;
-
-  // "depth" Parameter is theoretically unused, but still needed by the
-  // current LSQGenerator
-  depth = std::max(depthLoad, depthStore);
-
-  /// Adds as many 0s as necessary to the array so that its size equals the
-  /// depth. Asserts if the array size is larger than the depth.
-  auto capArray = [&](SmallVector<unsigned> &array, unsigned depth) -> void {
-    assert(array.size() <= depth && "array larger than LSQ depth");
-    for (size_t i = 0, e = array.size(); i < depth - e; ++i)
-      array.push_back(0);
-  };
-
-  /// Adds as many 0s as necessary to each nested array so that their size
-  /// equals the depth.
-  auto capBiArray = [&](SmallVector<SmallVector<unsigned>> &biArray,
-                        unsigned depth) -> void {
-    for (SmallVector<unsigned> &array : biArray)
-      capArray(array, depth);
-  };
-
-  // Port offsets and index arrays must have length equal to the depth
-  capBiArray(loadOffsets, depthLoad);
-  capBiArray(storeOffsets, depthStore);
-  capBiArray(loadPorts, depthLoad);
-  capBiArray(storePorts, depthStore);
-
-  // Update the index width
-  indexWidth = llvm::Log2_64_Ceil(depthLoad);
 }

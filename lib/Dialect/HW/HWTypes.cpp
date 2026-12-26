@@ -198,6 +198,8 @@ static void printHWElementType(Type element, AsmPrinter &p) {
 //===----------------------------------------------------------------------===//
 
 Type IntType::get(mlir::TypedAttr width) {
+  // The dyn_cast member of types hides the free function
+  using llvm::dyn_cast;
   // The width expression must always be a 32-bit wide integer type itself.
   auto widthWidth = dyn_cast<IntegerType>(width.getType());
   assert(widthWidth && widthWidth.getWidth() == 32 &&
@@ -524,6 +526,8 @@ Type EnumType::parse(AsmParser &p) {
 }
 
 void EnumType::print(AsmPrinter &p) const {
+  // The cast member of types hides the free function
+  using llvm::cast;
   p << '<';
   llvm::interleaveComma(getFields(), p, [&](Attribute enumerator) {
     p << cast<StringAttr>(enumerator).getValue();
@@ -536,6 +540,8 @@ bool EnumType::contains(mlir::StringRef field) {
 }
 
 std::optional<size_t> EnumType::indexOf(mlir::StringRef field) {
+  // The cast member of types hides the free function
+  using llvm::cast;
   for (auto it : llvm::enumerate(getFields()))
     if (cast<StringAttr>(it.value()).getValue() == field)
       return it.index();
@@ -600,6 +606,8 @@ void ArrayType::print(AsmPrinter &p) const {
 }
 
 size_t ArrayType::getNumElements() const {
+  // The dyn_cast member of types hides the free function
+  using llvm::dyn_cast;
   if (auto intAttr = dyn_cast<IntegerAttr>(getSizeAttr()))
     return intAttr.getInt();
   return -1;
@@ -685,6 +693,8 @@ UnpackedArrayType::verify(function_ref<InFlightDiagnostic()> emitError,
 }
 
 size_t UnpackedArrayType::getNumElements() const {
+  // The dyn_cast member of types hides the free function
+  using llvm::dyn_cast;
   if (auto intAttr = dyn_cast<IntegerAttr>(getSizeAttr()))
     return intAttr.getInt();
   return -1;

@@ -64,3 +64,6 @@ cbc_solution_*.sol
 # The characterization writes its scratch here: generated HDL, synthesis
 # scripts, logs and reports, thousands of files with absolute paths in them.
 tools/backend/synth-characterization/tmp/
+
+# Local Python virtual environment (e.g., for clang-format and autopep8)
+/.venv

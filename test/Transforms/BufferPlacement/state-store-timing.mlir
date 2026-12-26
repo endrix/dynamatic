@@ -26,9 +26,9 @@
 // RUN: dynamatic-opt %s --handshake-place-buffers="algorithm=fpga20 solver=cbc timeout=30 target-period=2.0 timing-models=%dynamatic_src_root/data/components.json spec-timing-models=%dynamatic_src_root/data/spec-timing.json" --remove-operation-names 2>/dev/null | FileCheck %s --check-prefix=DATA
 
 // CHECK-LABEL: handshake.func @stores
-// CHECK:       %{{.*}}, %[[K:.*]] = state_store ask(%arg0) go(%arg1)
+// CHECK:       %{{.*}}, %[[K:.*]] = state_store ask(%a) go(%g)
 // CHECK:       %[[B:.*]] = buffer %[[K]]
-// CHECK:       state_store ask(%arg2) go(%[[B]])
+// CHECK:       state_store ask(%b) go(%[[B]])
 
 // (`end %`: the function's own line names its result "end" too, and a
 // plain `end` would match there, leaving nothing for the NOT to look at.)
@@ -40,9 +40,9 @@
 // DATA-NOT:    buffer
 // DATA:        end %
 // DATA-LABEL:  handshake.func @views
-// DATA:        %[[O:.*]], %{{.*}} = view_queue %arg0 take(%arg1)
+// DATA:        %[[O:.*]], %{{.*}} = view_queue %x take(%t1)
 // DATA:        %[[B:.*]] = buffer %[[O]]
-// DATA:        view_queue %[[B]] take(%arg2)
+// DATA:        view_queue %[[B]] take(%t2)
 // DATA-LABEL:  handshake.func @queues
 // DATA-NOT:    buffer
 // DATA:        end %

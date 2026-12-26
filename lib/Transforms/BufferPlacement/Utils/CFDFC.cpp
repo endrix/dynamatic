@@ -20,6 +20,8 @@
 #include "mlir/IR/OperationSupport.h"
 #include "mlir/Support/IndentedOstream.h"
 #include "mlir/Support/LogicalResult.h"
+#include "llvm/ADT/SCCIterator.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetOperations.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -155,9 +157,24 @@ static void setBBConstraints(std::unique_ptr<CPSolver> &model, MILPVars &vars) {
   }
 }
 
-CFDFC::CFDFC(handshake::FuncOp funcOp, ArchSet &archs, unsigned numExec,
-             const DenseSet<Value> *backwardChannels)
-    : numExecs(numExec) {
+CFDFC CFDFC::create(handshake::FuncOp funcOp, ArchSet &archs,
+                    unsigned numExec) {
+  CFDFC cfdfc(funcOp, archs, numExec);
+  cfdfc.collectChannels();
+  return cfdfc;
+}
+
+CFDFC CFDFC::createFTD(handshake::FuncOp funcOp, ArchSet &archs,
+                       unsigned numExec,
+                       const DenseSet<Value> &backwardChannels) {
+  CFDFC cfdfc(funcOp, archs, numExec);
+  cfdfc.collectChannelsFTD(backwardChannels);
+  return cfdfc;
+}
+
+CFDFC::CFDFC(handshake::FuncOp funcOp, ArchSet &archs, unsigned numExec)
+    : CFDFC() {
+  numExecs = numExec;
 
   // Identify the block that starts the CFDFC; it's the only one that is both
   // the source of an arch and the destination of another
@@ -201,62 +218,91 @@ CFDFC::CFDFC(handshake::FuncOp funcOp, ArchSet &archs, unsigned numExec,
     if (!cycle.contains(srcBB))
       continue;
 
-    // Add the unit and valid outgoing channels to the CFDFC
-    units.insert(&op);
-    for (OpResult res : op.getResults()) {
+    // Add the unit to the CFDFC
+    addUnit(&op);
+  }
+}
+
+void CFDFC::collectChannels() {
+  // Iterate over the pre-collected units which have been filtered to just
+  // this CFDFC
+  for (Operation *op : getUnits()) {
+    unsigned srcBB = *getLogicBB(op);
+
+    // Add each handshake channel to the CFDFC, and additionally to backedges
+    // if the handshake channel is part of a backedge
+    for (OpResult res : op->getResults()) {
       assert(std::distance(res.getUsers().begin(), res.getUsers().end()) == 1 &&
              "value must have unique user");
 
       // Get the value's unique user and its basic block
       Operation *user = *res.getUsers().begin();
-      unsigned dstBB;
-      if (std::optional<unsigned> optBB = getLogicBB(user); !optBB.has_value())
-        continue;
-      else
-        dstBB = *optBB;
+      std::optional<unsigned> optDstBB = getLogicBB(user);
 
-      if (backwardChannels) {
-        if (!cycle.contains(dstBB))
-          continue;
+      // Channels to users without a basic block are not added to the CFDFC
+      if (optDstBB.has_value()) {
+        unsigned dstBB = *optDstBB;
 
-        // FTD circuits may contain channels between blocks without a matching
-        // CFG edge. Include every non-backward channel whose endpoints belong
-        // to the cycle. Include backward channels only when they correspond to
-        // an edge in the CFG cycle currently being modeled.
-        if (!backwardChannels->contains(res))
-          channels.insert(res);
-        else {
-          // Record all identified backward channels as backedges, but include
-          // them as CFDFC channels only if they are compliant with the CFG.
-          backedges.insert(res);
-          if (isCFGCompliant(srcBB, dstBB))
-            channels.insert(res);
+        if (srcBB != dstBB) {
+          // The channel is in the CFDFC if it belongs belong to a selected arch
+          // between two basic blocks
+
+          // check each arch in the CFDFC
+          for (size_t i = 0; i < cycle.size(); ++i) {
+            unsigned nextBB = i == cycle.size() - 1 ? 0 : i + 1;
+
+            // check if a matching arch is found
+            if (srcBB == cycle[i] && dstBB == cycle[nextBB]) {
+              addChannel(res, isCFDFCBackedge(res));
+
+              // stop if a matching arch is found
+              break;
+            }
+          }
+        } else if (cycle.size() == 1) {
+          // The channel is in the CFDFC if its producer/consumer belong to the
+          // same basic block and the CFDFC is just a block looping to itself
+          addChannel(res, isCFDFCBackedge(res));
+        } else if (!dynamatic::isBackedge(res)) {
+          // The channel is in the CFDFC if its producer/consumer belong to the
+          // same basic block and the channel is not a backedge
+          addChannel(res, /*isBackedge=*/false);
         }
-        continue;
       }
+    }
+  }
+}
 
-      if (srcBB != dstBB) {
-        // The channel is in the CFDFC if it belongs belong to a selected arch
-        // between two basic blocks
-        for (size_t i = 0; i < cycle.size(); ++i) {
-          unsigned nextBB = i == cycle.size() - 1 ? 0 : i + 1;
-          if (srcBB == cycle[i] && dstBB == cycle[nextBB]) {
-            channels.insert(res);
-            if (isCFDFCBackedge(res))
-              backedges.insert(res);
-            break;
+void CFDFC::collectChannelsFTD(const DenseSet<Value> &backwardChannels) {
+  for (Operation *op : getUnits()) {
+    unsigned srcBB = *getLogicBB(op);
+
+    // Add each handshake channel to the CFDFC, and additionally to backedges
+    // if the handshake channel is part of a backedge
+    for (OpResult res : op->getResults()) {
+      assert(std::distance(res.getUsers().begin(), res.getUsers().end()) == 1 &&
+             "value must have unique user");
+      Operation *user = *res.getUsers().begin();
+      std::optional<unsigned> optDstBB = getLogicBB(user);
+      if (optDstBB.has_value()) {
+        unsigned dstBB = *optDstBB;
+        if (cycle.contains(dstBB)) {
+          // FTD circuits may contain channels between blocks without a matching
+          // CFG edge. Include every non-backward channel whose endpoints belong
+          // to the cycle. Include backward channels only when they correspond
+          // to an edge in the CFG cycle currently being modeled.
+          if (!backwardChannels.contains(res)) {
+            addChannel(res, /*isBackedge=*/false);
+          } else if (isCFGCompliant(srcBB, dstBB)) {
+            // Backward channels that are compliant with the CFG are CFDFC
+            // channels and backedges
+            addChannel(res, /*isBackedge=*/true);
+          } else {
+            // Other backward channels are recorded as FTD backedges, but are
+            // not CFDFC channels
+            ftdBackedges.push_back(res);
           }
         }
-      } else if (cycle.size() == 1) {
-        // The channel is in the CFDFC if its producer/consumer belong to the
-        // same basic block and the CFDFC is just a block looping to itself
-        channels.insert(res);
-        if (isCFDFCBackedge(res))
-          backedges.insert(res);
-      } else if (!isBackedge(res)) {
-        // The channel is in the CFDFC if its producer/consumer belong to the
-        // same basic block and the channel is not a backedge
-        channels.insert(res);
       }
     }
   }
@@ -273,7 +319,7 @@ bool CFDFC::isCFGCompliant(unsigned srcBB, unsigned dstBB) const {
 
 bool CFDFC::isCFDFCBackedge(Value val) {
   // A CFDFC backedge is a backedge
-  if (!isBackedge(val))
+  if (!dynamatic::isBackedge(val))
     return false;
 
   Operation *defOp = val.getDefiningOp();
@@ -285,9 +331,129 @@ bool CFDFC::isCFDFCBackedge(Value val) {
   if (srcBB.has_value() && dstBB.has_value() && *srcBB == *dstBB)
     return isa<handshake::ConditionalBranchOp>(defOp);
 
-  // Otherwise the edge must be between different blocks, where the destination
-  // can be out of all blocks
+  // Otherwise the edge must be between different blocks, where the
+  // destination can be out of all blocks
   return srcBB.has_value() && (!dstBB.has_value() || *srcBB != *dstBB);
+}
+
+CFDFC::CFDFC() : entry(new CFUnit(/*op=*/nullptr)) {}
+
+CFDFC CFDFC::clone() const {
+  CFDFC copy;
+  static_cast<CFDFCInfo &>(copy) = *this;
+  for (Operation *op : getUnits())
+    copy.addUnit(op);
+  for (const CFChannel *channel : getCFChannels())
+    copy.addChannel(channel->getValue(), channel->isBackedge());
+  copy.ftdBackedges = ftdBackedges;
+  return copy;
+}
+
+CFUnit *CFDFC::addUnit(Operation *op) {
+  auto [it, inserted] =
+      units.try_emplace(op, std::unique_ptr<CFUnit>(new CFUnit(op)));
+  assert(inserted && "unit added twice to the CFDFC");
+  CFUnit *unit = it->second.get();
+  entry->succs.push_back(unit);
+  return unit;
+}
+
+void CFDFC::addChannel(Value value, bool isBackedge) {
+  auto srcIt = units.find(value.getDefiningOp());
+  auto dstIt = units.find(*value.getUsers().begin());
+  assert(srcIt != units.end() && dstIt != units.end() &&
+         "channel endpoints must be units of the CFDFC");
+  CFUnit *src = srcIt->second.get();
+  CFUnit *dst = dstIt->second.get();
+
+  auto [it, inserted] = channels.try_emplace(
+      value,
+      std::unique_ptr<CFChannel>(new CFChannel(value, src, dst, isBackedge)));
+  assert(inserted && "channel added twice to the CFDFC");
+  CFChannel *channel = it->second.get();
+  src->outChannels.push_back(channel);
+  src->succs.push_back(dst);
+  dst->inChannels.push_back(channel);
+  dst->preds.push_back(src);
+}
+
+size_t CFDFC::getNumBackedges() const {
+  return llvm::count_if(getCFChannels(), [](const CFChannel *channel) {
+    return channel->isBackedge();
+  });
+}
+
+const CFUnit *CFDFC::lookup(Operation *op) const {
+  auto it = units.find(op);
+  return it == units.end() ? nullptr : it->second.get();
+}
+
+const CFChannel *CFDFC::lookup(Value value) const {
+  auto it = channels.find(value);
+  return it == channels.end() ? nullptr : it->second.get();
+}
+
+bool CFDFC::isBackedge(Value value) const {
+  const CFChannel *channel = lookup(value);
+  return channel && channel->isBackedge();
+}
+
+std::vector<SmallVector<Operation *>> CFDFC::getSCCs() const {
+  std::vector<SmallVector<Operation *>> sccs;
+  for (auto it = llvm::scc_begin(this); !it.isAtEnd(); ++it) {
+    if (it->front() == getEntryNode())
+      continue;
+    SmallVector<Operation *> &scc = sccs.emplace_back();
+    for (const CFUnit *unit : *it)
+      scc.push_back(unit->getOp());
+  }
+  return sccs;
+}
+
+/// Removes `channel` from `channels`, and the unit at the same position from
+/// `units`, which lists the other endpoint of each of the channels.
+static void unlink(SmallVectorImpl<CFChannel *> &channels,
+                   SmallVectorImpl<CFUnit *> &units, CFChannel *channel) {
+  auto *it = llvm::find(channels, channel);
+  assert(it != channels.end() && "channel not linked to the unit");
+  units.erase(units.begin() + (it - channels.begin()));
+  channels.erase(it);
+}
+
+void CFDFC::insertUnitsOnChannel(Value value, ArrayRef<Operation *> newOps) {
+  if (newOps.empty())
+    return;
+  auto channelIt = channels.find(value);
+  assert(channelIt != channels.end() && "channel must be in the CFDFC");
+  assert(*value.getUsers().begin() == newOps.front() &&
+         "the IR must already be rewired through the new units");
+  CFChannel *channel = channelIt->second.get();
+  CFUnit *src = channel->src;
+  CFUnit *originalDst = channel->dst;
+
+  CFUnit *first = addUnit(newOps.front());
+  for (Operation *op : newOps.drop_front())
+    addUnit(op);
+
+  auto *outIt = llvm::find(src->outChannels, channel);
+  src->succs[outIt - src->outChannels.begin()] = first;
+  unlink(originalDst->inChannels, originalDst->preds, channel);
+  channel->dst = first;
+  first->inChannels.push_back(channel);
+  first->preds.push_back(src);
+
+  for (Operation *op : newOps)
+    addChannel(op->getResult(0), /*isBackedge=*/false);
+}
+
+void CFDFC::removeChannel(Value value) {
+  auto it = channels.find(value);
+  assert(it != channels.end() && "channel must be in the CFDFC");
+  CFChannel *channel = it->second.get();
+
+  unlink(channel->src->outChannels, channel->src->succs, channel);
+  unlink(channel->dst->inChannels, channel->dst->preds, channel);
+  channels.erase(it);
 }
 
 CFDFCUnion::CFDFCUnion(ArrayRef<CFDFC *> cfdfcs) {
@@ -297,13 +463,15 @@ CFDFCUnion::CFDFCUnion(ArrayRef<CFDFC *> cfdfcs) {
     for (unsigned bb : cf->cycle)
       blocks.insert(bb);
     // Units
-    for (Operation *op : cf->units)
+    for (Operation *op : cf->getUnits())
       units.insert(op);
     // Channels
-    for (Value val : cf->channels)
+    for (Value val : cf->getChannels())
       channels.insert(val);
     // Backedges
-    for (Value val : cf->backedges)
+    for (Value val : cf->getBackedges())
+      backedges.insert(val);
+    for (Value val : cf->getFTDBackedges())
       backedges.insert(val);
 
     this->cfdfcs.push_back(cf);

@@ -8,14 +8,14 @@
 
 // CHECK-LABEL: handshake.func @slots
 // One slot of any kind: a transparent one.
-// CHECK:       %[[A:.*]] = buffer %arg0, bufferType = ONE_SLOT_BREAK_R, numSlots = 1
+// CHECK:       %[[A:.*]] = buffer %a, bufferType = ONE_SLOT_BREAK_R, numSlots = 1
 // CHECK:       addi %[[A]], %
 // One opaque slot and two slots in total: both.
-// CHECK:       %[[B1:.*]] = buffer %arg1, bufferType = ONE_SLOT_BREAK_DV, numSlots = 1
+// CHECK:       %[[B1:.*]] = buffer %b, bufferType = ONE_SLOT_BREAK_DV, numSlots = 1
 // CHECK-NEXT:  %[[B2:.*]] = buffer %[[B1]], bufferType = ONE_SLOT_BREAK_R, numSlots = 1
 // CHECK:       addi %[[B2]], %
 // An opaque minimum that already meets the total: nothing extra.
-// CHECK:       %[[C:.*]] = buffer %arg2, bufferType = ONE_SLOT_BREAK_DV, numSlots = 1
+// CHECK:       %[[C:.*]] = buffer %c, bufferType = ONE_SLOT_BREAK_DV, numSlots = 1
 // CHECK-NEXT:  addi %[[C]], %
 handshake.func @slots(%arg0: !handshake.channel<i32>, %arg1: !handshake.channel<i32>, %arg2: !handshake.channel<i32>, %arg3: !handshake.control<>, ...) -> (!handshake.channel<i32>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>) attributes {argNames = ["a", "b", "c", "start"], resNames = ["a1", "b1", "c1", "end"]} {
   %s = source : <>

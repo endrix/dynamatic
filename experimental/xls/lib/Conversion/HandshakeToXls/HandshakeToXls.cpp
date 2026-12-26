@@ -73,11 +73,11 @@ xls::SprocOp createSprocSkeleton(ImplicitLocOpBuilder &builder,
 
   OpBuilder::InsertionGuard guard(builder);
 
-  auto sproc = xls::SprocOp::create(builder, name,
-                                    /*is_top=*/false,
-                                    /*boundary_channel_names=*/
-                                    nullptr,
-                                    /*zeroinitializer=*/true);
+  auto sproc =
+      xls::SprocOp::create(builder, StringRef(name),
+                           /*sym_visibility=*/StringAttr(), /*is_top=*/false,
+                           /*boundary_channels=*/ArrayAttr(),
+                           /*min_pipeline_stages=*/IntegerAttr());
 
   Block &spawns = sproc.getSpawns().emplaceBlock();
   Block &next = sproc.getNext().emplaceBlock();
@@ -146,7 +146,7 @@ public:
 class NopProc : public HandshakeProc {
 public:
   NopProc(unsigned int width) : width(width) {}
-  std ::string name() const override { return "nop_" + std ::to_string(width); }
+  std::string name() const override { return "nop_" + std::to_string(width); }
   void build(OpBuilder builder) const override;
 
 private:
@@ -159,7 +159,7 @@ void NopProc::build(OpBuilder builder) const {
 
   auto ty = b.getIntegerType(width);
 
-  TypeRange inputs{ty};
+  llvm::SmallVector<Type> inputs{ty};
   llvm::SmallVector<Type> outputs{ty};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
@@ -184,8 +184,8 @@ class ForkProc : public HandshakeProc {
 public:
   ForkProc(unsigned int width, unsigned int fanout)
       : width(width), fanout(fanout) {}
-  std ::string name() const override {
-    return "fork_" + std ::to_string(width) + "_x" + std ::to_string(fanout);
+  std::string name() const override {
+    return "fork_" + std::to_string(width) + "_x" + std::to_string(fanout);
   }
   void build(OpBuilder builder) const override;
   static std::shared_ptr<HandshakeProc> get(ForkOp op);
@@ -199,7 +199,7 @@ void ForkProc::build(OpBuilder builder) const {
   OpBuilder::InsertionGuard guard(builder);
   auto b = ImplicitLocOpBuilder(builder.getUnknownLoc(), builder);
 
-  TypeRange inputs{b.getIntegerType(width)};
+  llvm::SmallVector<Type> inputs{b.getIntegerType(width)};
   llvm::SmallVector<Type> outputs{};
   for (size_t i = 0; i < fanout; i++) {
     outputs.push_back(b.getIntegerType(width));
@@ -235,8 +235,8 @@ std::shared_ptr<HandshakeProc> ForkProc::get(ForkOp op) {
 class JoinProc : public HandshakeProc {
 public:
   JoinProc(unsigned int numDataOperands) : numDataOperands(numDataOperands) {}
-  std ::string name() const override {
-    return "join_x" + std ::to_string(numDataOperands);
+  std::string name() const override {
+    return "join_x" + std::to_string(numDataOperands);
   }
   void build(OpBuilder builder) const override;
   static std::shared_ptr<HandshakeProc> get(JoinOp op);
@@ -257,7 +257,7 @@ void JoinProc::build(OpBuilder builder) const {
   for (size_t i = 0; i < numDataOperands; i++) {
     inputs.push_back(typeCtrl);
   }
-  TypeRange outputs{typeCtrl};
+  llvm::SmallVector<Type> outputs{typeCtrl};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
 
@@ -313,8 +313,8 @@ std::shared_ptr<HandshakeProc> JoinProc::get(JoinOp op) {
 class SelectProc : public HandshakeProc {
 public:
   SelectProc(unsigned int width) : width(width) {}
-  std ::string name() const override {
-    return "select_" + std ::to_string(width);
+  std::string name() const override {
+    return "select_" + std::to_string(width);
   }
   void build(OpBuilder builder) const override;
   static std::shared_ptr<HandshakeProc> get(SelectOp op);
@@ -331,7 +331,7 @@ void SelectProc::build(OpBuilder builder) const {
   auto typeBool = b.getI1Type();
 
   llvm::SmallVector<Type> inputs{typeBool, typeVal, typeVal};
-  TypeRange outputs{typeVal};
+  llvm::SmallVector<Type> outputs{typeVal};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
 
@@ -377,8 +377,8 @@ public:
           unsigned selectWidth)
       : width(width), numDataOperands(numDataOperands),
         selectWidth(selectWidth) {}
-  std ::string name() const override {
-    return "mux_" + std ::to_string(width) + "_sel" +
+  std::string name() const override {
+    return "mux_" + std::to_string(width) + "_sel" +
            std::to_string(selectWidth) + "_x" + std::to_string(numDataOperands);
   }
   void build(OpBuilder builder) const override;
@@ -403,7 +403,7 @@ void MuxProc::build(OpBuilder builder) const {
   for (unsigned int i = 0; i < numDataOperands; i++) {
     inputs.push_back(typeVal);
   }
-  TypeRange outputs{typeVal};
+  llvm::SmallVector<Type> outputs{typeVal};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
 
@@ -451,8 +451,8 @@ public:
   CMergeProc(unsigned int width, unsigned int numDataOperands,
              unsigned idxWidth)
       : width(width), numDataOperands(numDataOperands), idxWidth(idxWidth) {}
-  std ::string name() const override {
-    return "cmerge_" + std ::to_string(width) + "_idx" +
+  std::string name() const override {
+    return "cmerge_" + std::to_string(width) + "_idx" +
            std::to_string(idxWidth) + "_x" + std::to_string(numDataOperands);
   }
   void build(OpBuilder builder) const override;
@@ -477,7 +477,7 @@ void CMergeProc::build(OpBuilder builder) const {
   for (unsigned int i = 0; i < numDataOperands; i++) {
     inputs.push_back(typeVal);
   }
-  TypeRange outputs{typeVal, typeIdx};
+  llvm::SmallVector<Type> outputs{typeVal, typeIdx};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
 
@@ -549,8 +549,8 @@ std::shared_ptr<HandshakeProc> CMergeProc::get(ControlMergeOp op) {
 class CBranchProc : public HandshakeProc {
 public:
   CBranchProc(unsigned int width) : width(width) {}
-  std ::string name() const override {
-    return "cbranch_" + std ::to_string(width);
+  std::string name() const override {
+    return "cbranch_" + std::to_string(width);
   }
   void build(OpBuilder builder) const override;
   static std::shared_ptr<HandshakeProc> get(ConditionalBranchOp op);
@@ -567,7 +567,7 @@ void CBranchProc::build(OpBuilder builder) const {
   auto typeBool = b.getI1Type();
 
   llvm::SmallVector<Type> inputs{typeBool, typeVal};
-  TypeRange outputs{typeVal, typeVal};
+  llvm::SmallVector<Type> outputs{typeVal, typeVal};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
 
@@ -605,7 +605,7 @@ std::shared_ptr<HandshakeProc> CBranchProc::get(ConditionalBranchOp op) {
 class SourceProc : public HandshakeProc {
 public:
   SourceProc() = default;
-  std ::string name() const override { return "source"; }
+  std::string name() const override { return "source"; }
   void build(OpBuilder builder) const override;
   static std::shared_ptr<HandshakeProc> get(SourceOp op);
 };
@@ -642,7 +642,7 @@ std::shared_ptr<HandshakeProc> SourceProc::get(SourceOp op) {
 class ConstantProc : public HandshakeProc {
 public:
   ConstantProc(APInt &value) : value(value) {}
-  std ::string name() const override {
+  std::string name() const override {
     llvm::SmallString<16> valString;
     value.toString(valString, /*radix=*/16, /*signed=*/false,
                    /*formatAsCLiteral=*/true, /*UpperCase=*/false);
@@ -663,7 +663,7 @@ void ConstantProc::build(OpBuilder builder) const {
   auto type = b.getIntegerType(value.getBitWidth());
   auto valueAttr = b.getIntegerAttr(type, value);
 
-  TypeRange inputs{b.getIntegerType(0)};
+  llvm::SmallVector<Type> inputs{b.getIntegerType(0)};
   llvm::SmallVector<Type> outputs{type};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
@@ -702,7 +702,7 @@ std::shared_ptr<HandshakeProc> ConstantProc::get(ConstantOp op) {
 class SinkProc : public HandshakeProc {
 public:
   SinkProc(unsigned int width) : width(width) {}
-  std ::string name() const override { return "sink_" + std::to_string(width); }
+  std::string name() const override { return "sink_" + std::to_string(width); }
   void build(OpBuilder builder) const override;
   static std::shared_ptr<HandshakeProc> get(SinkOp op);
 
@@ -714,7 +714,7 @@ void SinkProc::build(OpBuilder builder) const {
   OpBuilder::InsertionGuard guard(builder);
   auto b = ImplicitLocOpBuilder(builder.getUnknownLoc(), builder);
 
-  TypeRange inputs{b.getIntegerType(width)};
+  llvm::SmallVector<Type> inputs{b.getIntegerType(width)};
   llvm::SmallVector<Type> outputs{};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
@@ -756,7 +756,7 @@ public:
   BinaryIOpProc(BinaryIOpKind kind, unsigned int width)
       : kind(kind), width(width) {}
 
-  std ::string name() const override {
+  std::string name() const override {
     std::string_view name;
     // clang-format off
     switch (kind) {
@@ -773,7 +773,7 @@ public:
     case BinaryIOpKind::SUBI: { name = "subi"; break; }
     }
     // clang-format on
-    return std::string(name) + "_" + std ::to_string(width);
+    return std::string(name) + "_" + std::to_string(width);
   }
 
   void build(OpBuilder builder) const override;
@@ -790,7 +790,7 @@ void BinaryIOpProc::build(OpBuilder builder) const {
   auto b = ImplicitLocOpBuilder(builder.getUnknownLoc(), builder);
 
   auto type = b.getIntegerType(width);
-  TypeRange inputs{type, type};
+  llvm::SmallVector<Type> inputs{type, type};
   llvm::SmallVector<Type> outputs{type};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
@@ -860,11 +860,11 @@ class NotOpProc : public HandshakeProc {
 public:
   NotOpProc(unsigned int width) : width(width) {}
 
-  std ::string name() const override { return "not_" + std ::to_string(width); }
+  std::string name() const override { return "not_" + std::to_string(width); }
 
   void build(OpBuilder builder) const override;
 
-  static std::shared_ptr<HandshakeProc> get(NotOp op);
+  static std::shared_ptr<HandshakeProc> get(NotIOp op);
 
 private:
   unsigned int width;
@@ -875,7 +875,7 @@ void NotOpProc::build(OpBuilder builder) const {
   auto b = ImplicitLocOpBuilder(builder.getUnknownLoc(), builder);
 
   auto type = b.getIntegerType(width);
-  TypeRange inputs{type};
+  llvm::SmallVector<Type> inputs{type};
   llvm::SmallVector<Type> outputs{type};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
@@ -895,7 +895,7 @@ void NotOpProc::build(OpBuilder builder) const {
   xls::SSendOp::create(b, tok1, result, nextArgs[1]);
 }
 
-std::shared_ptr<HandshakeProc> NotOpProc::get(NotOp op) {
+std::shared_ptr<HandshakeProc> NotOpProc::get(NotIOp op) {
   auto width = getHandshakeTypeBitWidth(op.getResult().getType());
   return std::make_shared<NotOpProc>(NotOpProc(width));
 }
@@ -908,7 +908,7 @@ class CmpIProc : public HandshakeProc {
 public:
   CmpIProc(CmpIPredicate kind, unsigned int width) : kind(kind), width(width) {}
 
-  std ::string name() const override {
+  std::string name() const override {
     std::string_view name;
     // clang-format off
     switch (kind) {
@@ -924,7 +924,7 @@ public:
     case CmpIPredicate::uge: { name = "uge"; break; }
     }
     // clang-format on
-    return "cmpi_" + std::string(name) + "_" + std ::to_string(width);
+    return "cmpi_" + std::string(name) + "_" + std::to_string(width);
   }
 
   void build(OpBuilder builder) const override;
@@ -942,7 +942,7 @@ void CmpIProc::build(OpBuilder builder) const {
 
   auto type = b.getIntegerType(width);
   auto boolType = b.getI1Type();
-  TypeRange inputs{type, type};
+  llvm::SmallVector<Type> inputs{type, type};
   llvm::SmallVector<Type> outputs{boolType};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
@@ -995,7 +995,7 @@ public:
   IntCastProc(unsigned int from, unsigned int to, IntCastOpKind kind)
       : fromWidth(from), toWidth(to), kind(kind) {};
 
-  std ::string name() const override {
+  std::string name() const override {
 
     std::string_view name;
     // clang-format off
@@ -1024,7 +1024,7 @@ void IntCastProc::build(OpBuilder builder) const {
   auto typeIn = b.getIntegerType(fromWidth);
   auto typeOut = b.getIntegerType(toWidth);
 
-  TypeRange inputs{typeIn};
+  llvm::SmallVector<Type> inputs{typeIn};
   llvm::SmallVector<Type> outputs{typeOut};
 
   auto sproc = createSprocSkeleton(b, inputs, outputs, name());
@@ -1143,7 +1143,7 @@ public:
             .Case<AndIOp, AddIOp, DivSIOp, DivUIOp, MulIOp, OrIOp, XOrIOp,
                   ShLIOp, ShRSIOp, ShRUIOp, SubIOp>(
                 [&](auto op) { return BinaryIOpProc::get(op); })
-            .Case<NotOp>([&](NotOp op) { return NotOpProc::get(op); })
+            .Case<NotIOp>([&](NotIOp op) { return NotOpProc::get(op); })
             .Case<handshake::CmpIOp>(
                 [&](CmpIOp op) { return CmpIProc::get(op); })
             .Case<handshake::ExtSIOp, handshake::ExtUIOp, handshake::TruncIOp>(
@@ -1221,10 +1221,10 @@ LogicalResult ConvertToXlsSpawn<T>::matchAndRewrite(
     xls::SchanOp ch = xls::SchanOp::create(
         rewriter, // TODO BROKEN BUILD
         op.getLoc(), returnType, "ssa", innerType,
-        xls::FifoConfigAttr::get(ctx, /*fifo_depth=*/0,
-                                 /*bypass=*/true,
-                                 /*register_push_outputs=*/false,
-                                 /*register_pop_outputs=*/false),
+        xls::FifoConfig::get(ctx, /*fifo_depth=*/0,
+                             /*bypass=*/true,
+                             /*register_push_outputs=*/false,
+                             /*register_pop_outputs=*/false),
         /*input_flop_kind=*/xls::FlopKindAttr::get(ctx, xls::FlopKind::kNone),
         /*output_flop_kind=*/xls::FlopKindAttr::get(ctx, xls::FlopKind::kNone));
     resultChannels.push_back(ch);
@@ -1282,19 +1282,23 @@ ConvertFunc::matchAndRewrite(handshake::FuncOp funcOp, OpAdaptor adaptor,
   assert(funcType.getInputs().size() == funcOp.getArgNames().size());
   for (auto [input, name] : zip(funcType.getInputs(), funcOp.getArgNames())) {
     inputTypes.push_back(convertInnerType(rewriter, input));
-    boundaryChs.push_back(name);
+    boundaryChs.push_back(xls::BoundaryChannelAttr::get(
+        rewriter.getContext(), cast<StringAttr>(name), /*fifo_config=*/{},
+        /*input_flop_kind=*/{}, /*output_flop_kind=*/{}));
   }
 
   assert(funcType.getResults().size() == funcOp.getResNames().size());
   for (auto [output, name] : zip(funcType.getResults(), funcOp.getResNames())) {
     outputTypes.push_back(convertInnerType(rewriter, output));
-    boundaryChs.push_back(name);
+    boundaryChs.push_back(xls::BoundaryChannelAttr::get(
+        rewriter.getContext(), cast<StringAttr>(name), /*fifo_config=*/{},
+        /*input_flop_kind=*/{}, /*output_flop_kind=*/{}));
   }
 
   auto boundaryChsAttr = rewriter.getArrayAttr(ArrayRef(boundaryChs));
-  auto sproc = xls::SprocOp::create(rewriter, funcOp->getLoc(), name,
-                                    /*is_top=*/true, boundaryChsAttr,
-                                    /*zeroinitializer=*/true);
+  auto sproc = xls::SprocOp::create(
+      rewriter, funcOp->getLoc(), name, /*sym_visibility=*/StringAttr(),
+      /*is_top=*/true, boundaryChsAttr, /*min_pipeline_stages=*/IntegerAttr());
 
   Block &spawns = sproc.getSpawns().emplaceBlock();
   Block &next = sproc.getNext().emplaceBlock();
@@ -1422,7 +1426,7 @@ ConvertBuffer::matchAndRewrite(handshake::BufferOp bufOp, OpAdaptor adaptor,
 
   uint64_t depth = bufOp.getNumSlots();
 
-  switch (bufferOp.getBufferType()) {
+  switch (bufOp.getBufferType()) {
   case BufferType::ONE_SLOT_BREAK_DV:
   case BufferType::ONE_SLOT_BREAK_DVR:
   case BufferType::ONE_SLOT_BREAK_R:
@@ -1435,10 +1439,10 @@ ConvertBuffer::matchAndRewrite(handshake::BufferOp bufOp, OpAdaptor adaptor,
   }
 
   auto newFifoConfig =
-      xls::FifoConfigAttr::get(rewriter.getContext(), /*fifo_depth=*/depth,
-                               /*bypass=*/bufferOp.isBypassDV(),
-                               /*register_push_outputs=*/false,
-                               /*register_pop_outputs=*/false);
+      xls::FifoConfig::get(rewriter.getContext(), /*fifo_depth=*/depth,
+                           /*bypass=*/bufOp.isBypassDV(),
+                           /*register_push_outputs=*/false,
+                           /*register_pop_outputs=*/false);
   ch.setFifoConfigAttr(newFifoConfig);
 
   rewriter.replaceOp(bufOp, inp);
@@ -1466,7 +1470,13 @@ class HandshakeToXlsPass
     : public dynamatic::experimental::xls::impl::HandshakeToXlsBase<
           HandshakeToXlsPass> {
 public:
-  void runDynamaticPass() override {
+  void runOnOperation() override {
+    // Make sure all operation names are unique and haven't changed from what is
+    // cached (if anything is cached)
+    NameAnalysis &namer = getAnalysis<NameAnalysis>();
+    if (!namer.isAnalysisValid())
+      return signalPassFailure();
+
     mlir::ModuleOp modOp = getOperation();
     MLIRContext *ctx = &getContext();
 
@@ -1508,7 +1518,7 @@ public:
     patterns.insert<ConvertToXlsSpawn<SourceOp>>(ctx, procs);
     patterns.insert<ConvertToXlsSpawn<SinkOp>>(ctx, procs);
     patterns.insert<ConvertToXlsSpawn<ConstantOp>>(ctx, procs);
-    patterns.insert<ConvertToXlsSpawn<NotOp>>(ctx, procs);
+    patterns.insert<ConvertToXlsSpawn<NotIOp>>(ctx, procs);
 
     // BinaryIOp:
     patterns.insert<ConvertToXlsSpawn<AndIOp>>(ctx, procs);
@@ -1548,14 +1558,17 @@ public:
     builder.setInsertionPointToStart(modOp.getBody(0));
     procs.buildRequiredProcs(builder);
 
-    // XLS does not care about dynamatic's naming scheme:
-    doNotNameOperations();
+    // At this level, operations do not need to follow our naming scheme, so
+    // only verify existing names instead of naming unnamed operations
+    if (failed(namer.walk(NameAnalysis::UnnamedBehavior::DO_NOTHING)))
+      return signalPassFailure();
+    markAnalysesPreserved<NameAnalysis>();
   }
 };
 
 } // end anonymous namespace
 
-std::unique_ptr<dynamatic::DynamaticPass>
+std::unique_ptr<mlir::Pass>
 dynamatic::experimental::xls::createHandshakeToXlsPass() {
   return std::make_unique<HandshakeToXlsPass>();
 }

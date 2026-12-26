@@ -25,7 +25,7 @@ module {
                         %start: !handshake.control<>, ...) -> (!handshake.channel<i1>, !handshake.control<>)
       attributes {argNames = ["sa", "sd", "la", "start"], resNames = ["out0", "end"]} {
     %s:3 = fork [3] %start : <>
-    %ld, %done = mem_controller[%mem : memref<4xi1>] %s#0 (%cnt, %sa, %sd, %la) %s#1 {connectedBlocks = [0 : i32], handshake.name = "dcr_addressing_mem_mc"} : (!handshake.channel<i32>, !handshake.channel<i2>, !handshake.channel<i1>, !handshake.channel<i2>) -> !handshake.channel<i1>
+    %ld, %done = mem_controller[%mem : memref<4xi1>] start(%s#0) groups(bb0 %cnt: [store(%sa, %sd), load(%la)]) end(%s#1) {handshake.name = "dcr_addressing_mem_mc"} : <i2>, <i1>, <i32>
     %mem = "handshake.ram"() <{initialValue = dense<false> : tensor<4xi1>}> {handshake.name = "dcr_addressing_mem_ram"} : () -> memref<4xi1>
     %cnt = constant %s#2 {value = 1 : i32, handshake.bb = 0 : ui32} : <>, <i32>
     %sa, %sd = store[%a] %d {handshake.bb = 0 : ui32} : <i2>, <i1>, <i2>, <i1>

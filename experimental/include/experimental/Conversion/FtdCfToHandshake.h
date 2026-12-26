@@ -7,8 +7,16 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file declares the --ftd-lower-cf-to-handshake conversion pass
-// along with a helper class for performing the lowering.
+// This file declares dialect conversion patterns lowering func and cf to
+// handshake with fast token delivery.
+//
+// The passes do not use these patterns: --lower-cf-to-handshake and
+// --ftd-lower-cf-to-handshake run the translators in lib/Conversion/Utils.
+// They are kept, unregistered, as a library for lowerings outside of this
+// repository that derive from them (StreamBlocks' EsaToHandshake overrides
+// `LowerFuncToHandshake`'s steps for functions whose signature and state are
+// not a kernel's, which the translators have no hooks for). Delete them once
+// that lowering is ported to the translators.
 //
 //===----------------------------------------------------------------------===//
 
@@ -20,6 +28,7 @@
 #include "dynamatic/Support/DynamaticPass.h"
 #include "dynamatic/Support/LLVM.h"
 #include "experimental/Analysis/GSAAnalysis.h"
+#include "experimental/Support/FtdImplementation.h" // branchExitMergeOperands
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "llvm/ADT/DenseMap.h"
@@ -41,21 +50,6 @@ public:
 
   LogicalResult
   matchAndRewrite(mlir::func::FuncOp funcOp, OpAdaptor adaptor,
-                  ConversionPatternRewriter &rewriter) const override;
-};
-
-template <typename SrcOp, typename DstOp>
-struct FtdOneToOneConversion : public OneToOneConversion<SrcOp, DstOp> {
-public:
-  using OpAdaptor = typename SrcOp::Adaptor;
-
-  FtdOneToOneConversion(NameAnalysis &namer, const TypeConverter &typeConverter,
-                        MLIRContext *ctx)
-      : dynamatic::OneToOneConversion<SrcOp, DstOp>(namer, typeConverter, ctx) {
-  }
-
-  LogicalResult
-  matchAndRewrite(SrcOp srcOp, OpAdaptor adaptor,
                   ConversionPatternRewriter &rewriter) const override;
 };
 
@@ -119,19 +113,6 @@ captureAllCFGTopologies(mlir::ModuleOp moduleOp);
 /// makes (branchExitMergeOperands).
 mlir::LogicalResult completeFastTokenDelivery(handshake::FuncOp funcOp,
                                               const OriginalCFGInfo &info);
-
-/// Passes each operand of the function's exit merges (the merges the lowering
-/// made for the results of several returns, which feed the end: the end's
-/// first `numResults` operands) through a branch tagged with the operand's
-/// return block, `returnBlocks[i]` for operand i, so that the suppression
-/// delivers it only when that block ran. Every path reaches the exit block,
-/// and without the branches the merges received every return's value. An end
-/// result that is not a merge of one operand per return is an error: left as
-/// it is, the function would return one value per return again.
-mlir::LogicalResult
-branchExitMergeOperands(handshake::FuncOp funcOp, mlir::OpBuilder &builder,
-                        unsigned numResults,
-                        llvm::ArrayRef<unsigned> returnBlocks);
 
 } // namespace ftd
 } // namespace experimental

@@ -11,7 +11,7 @@
 // return block; the end-control merge after the results is left as it is.
 
 // CHECK-LABEL:   handshake.func @twoReturns(
-// CHECK-SAME:      %[[A:[a-z0-9_]+]]: !handshake.channel<i32>, %[[B:[a-z0-9_]+]]: !handshake.channel<i32>, %[[S:[a-z0-9_]+]]: !handshake.control<>
+// CHECK-SAME:      %[[A:[a-z0-9_]+]]: <i32>, %[[B:[a-z0-9_]+]]: <i32>, %[[S:[a-z0-9_]+]]: <>
 // CHECK:           %[[X:.*]] = br %[[A]] {handshake.bb = 1 : ui32} : <i32>
 // CHECK:           %[[Y:.*]] = br %[[B]] {handshake.bb = 2 : ui32} : <i32>
 // CHECK:           %[[R:.*]] = merge %[[X]], %[[Y]] {handshake.bb = 3 : ui32} : <i32>
@@ -29,7 +29,7 @@ handshake.func @twoReturns(%a: !handshake.channel<i32>, %b: !handshake.channel<i
 // Two results that share one merge: its operands are branched once.
 
 // CHECK-LABEL:   handshake.func @sharedMerge(
-// CHECK-SAME:      %[[A:[a-z0-9_]+]]: !handshake.channel<i32>, %[[B:[a-z0-9_]+]]: !handshake.channel<i32>
+// CHECK-SAME:      %[[A:[a-z0-9_]+]]: <i32>, %[[B:[a-z0-9_]+]]: <i32>
 // CHECK:           %[[X:.*]] = br %[[A]] {handshake.bb = 1 : ui32} : <i32>
 // CHECK:           %[[Y:.*]] = br %[[B]] {handshake.bb = 2 : ui32} : <i32>
 // CHECK:           %[[R:.*]] = merge %[[X]], %[[Y]] {handshake.bb = 3 : ui32} : <i32>

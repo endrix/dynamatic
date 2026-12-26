@@ -1,4 +1,4 @@
-// RUN: dynamatic-opt %s --cf-detect-parallel-regions --lower-cf-to-handshake --handshake-deactivate-mem-dependencies --handshake-replace-memory-interfaces --handshake-parallelize-regions --split-input-file --verify-diagnostics | FileCheck %s
+// RUN: dynamatic-opt %s --cf-detect-parallel-regions --func-maximize-ssa --lower-cf-to-handshake --handshake-deactivate-mem-dependencies --handshake-replace-memory-interfaces --handshake-parallelize-regions --split-input-file --verify-diagnostics | FileCheck %s
 
 // Two groups in one chain, from the cf level to the rewired circuit (the
 // order compile.sh runs the passes in). The third loop is the first group's

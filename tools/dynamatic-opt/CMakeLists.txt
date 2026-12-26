@@ -2,6 +2,12 @@
 include_directories(${DYNAMATIC_SOURCE_DIR}/tutorials/CreatingPasses/include)
 include_directories(${DYNAMATIC_BINARY_DIR}/tutorials/CreatingPasses/include)
 
+# Include headers from the test passes
+include_directories(${DYNAMATIC_SOURCE_DIR}/test/include)
+include_directories(${DYNAMATIC_BINARY_DIR}/test/include)
+include_directories(${DYNAMATIC_SOURCE_DIR}/experimental/test/include)
+include_directories(${DYNAMATIC_BINARY_DIR}/experimental/test/include)
+
 set(LLVM_LINK_COMPONENTS
   Support
 )
@@ -23,6 +29,7 @@ target_link_libraries(dynamatic-opt
   DynamaticResourceSharing
   DynamaticParallelRegions
   DynamaticCfToHandshake
+  DynamaticFtdCfToHandshake
   DynamaticHandshake
   DynamaticHandshakeToHW
   DynamaticHandshakeToSynth
@@ -32,7 +39,6 @@ target_link_libraries(dynamatic-opt
   DynamaticTransforms
   DynamaticFrontend
   DynamaticTutorialsCreatingPasses
-  DynamaticExperimentalConversion 
   DynamaticExperimentalTestTransforms
   DynamaticExperimentalSupport
   DynamaticExperimentalTransforms

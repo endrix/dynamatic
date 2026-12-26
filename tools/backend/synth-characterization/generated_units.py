@@ -49,6 +49,10 @@ NO_EXTRA_SIGNALS = "'{}'"
 #              (utils.impl_variants), and an entry that asks for IMPL
 #              "sequential" is theirs.
 #   STEP       unused by a pipelined multiplier.
+#   ANTITOKEN_DEPTH  a select's default, one antitoken. (The generator's
+#              select counts antitokens in a state machine; without extra
+#              signals this depth is the generic entity handshake_select, two
+#              registers, which the generator's logic stands for here.)
 #   KILL_DROP  a load with and without the count of the words it drops on a
 #              kill: another circuit (HandshakeToHW sets it on a load in a
 #              kill domain), an entry of its own (VARIANT_KEYS), not reduced
@@ -65,6 +69,7 @@ ATTRIBUTE_VALUES = {
     "TEHB": [0, 1],
     "IMPL": ["pipelined"],
     "STEP": [1],
+    "ANTITOKEN_DEPTH": [1],
     "KILL_DROP": [0, 1],
     "KILL_AT_VALID": [0, 1],
 }

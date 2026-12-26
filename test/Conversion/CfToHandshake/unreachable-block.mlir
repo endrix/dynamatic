@@ -1,4 +1,4 @@
-// RUN: dynamatic-opt --lower-cf-to-handshake --remove-operation-names %s | FileCheck %s
+// RUN: dynamatic-opt --func-maximize-ssa --lower-cf-to-handshake --remove-operation-names %s | FileCheck %s
 
 // A block no path reaches is erased before the lowering looks at the CFG. It
 // has no control token and no predecessor to merge its arguments from, and

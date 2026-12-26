@@ -25,8 +25,10 @@ include "mlir/IR/SymbolInterfaces.td"
 // Declaration operations
 //===----------------------------------------------------------------------===//
 
-def TypeScopeOp : HWOp<"type_scope",
-      [Symbol, SymbolTable, SingleBlock, NoTerminator, NoRegionArguments]> {
+def TypeScopeOp : HWOp<"type_scope", [
+    // Newer LLVMs also need the traits SymbolName and SymbolVisibility here
+    Symbol, SymbolTable, SingleBlock,
+    NoTerminator, NoRegionArguments]> {
   let summary = "Type declaration wrapper.";
   let description = [{
     An operation whose one body block contains type declarations. This op
@@ -36,7 +38,9 @@ def TypeScopeOp : HWOp<"type_scope",
   }];
 
   let regions = (region SizedRegion<1>:$body);
-  let arguments = (ins SymbolNameAttr:$sym_name);
+  let arguments = (ins
+    SymbolNameAttr:$sym_name,
+    OptionalAttr<StrAttr>:$sym_visibility);
 
   let assemblyFormat = "$sym_name $body attr-dict";
 
@@ -45,12 +49,15 @@ def TypeScopeOp : HWOp<"type_scope",
   }];
 }
 
-def TypedeclOp : HWOp<"typedecl", [Symbol, HasParent<"TypeScopeOp">]> {
+def TypedeclOp : HWOp<"typedecl", [
+    // Newer LLVMs also need the traits SymbolName and SymbolVisibility here
+    Symbol, HasParent<"TypeScopeOp">]> {
   let summary = "Type declaration.";
   let description = "Associate a symbolic name with a type.";
 
   let arguments = (ins
     SymbolNameAttr:$sym_name,
+    OptionalAttr<StrAttr>:$sym_visibility,
     TypeAttr:$type,
     OptionalAttr<StrAttr>:$verilogName
   );

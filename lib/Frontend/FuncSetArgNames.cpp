@@ -76,7 +76,13 @@ struct FuncSetArgNamesPass
 
   using FuncSetArgNamesBase::FuncSetArgNamesBase;
 
-  void runDynamaticPass() override {
+  void runOnOperation() override {
+    // Make sure all operation names are unique and haven't changed from what is
+    // cached (if anything is cached)
+    NameAnalysis &namer = getAnalysis<NameAnalysis>();
+    if (!namer.isAnalysisValid())
+      return signalPassFailure();
+
     // Open the source file with clang
     CXIndex index = clang_createIndex(0, 0);
     CXTranslationUnit unit = clang_parseTranslationUnit(
@@ -116,6 +122,15 @@ struct FuncSetArgNamesPass
         return signalPassFailure();
       }
     }
+
+    // Make sure all operation names are still unique.
+    // Unnamed operations are left unnamed:
+    // only memory accesses need names at the cf level,
+    // and the cf-to-handshake lowering names everything else
+    if (failed(namer.walk(NameAnalysis::UnnamedBehavior::DO_NOTHING))) {
+      return signalPassFailure();
+    }
+    markAnalysesPreserved<NameAnalysis>();
   };
 };
 

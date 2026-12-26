@@ -7,6 +7,11 @@ def generate_ram(name, params):
     addr_width = params["addr_width"]
     size = params["size"]
     values = params["values"]
+    # May occur if only single element is contained in RAM module -> only int instead of list[int]
+    if isinstance(values, int):
+        values = [values]
+    elif isinstance(values, tuple):
+        values = list(values)
     # SRAM macros: a memory of at least `sram_threshold` words (0: none)
     # with no initial content also gets a synthesis view under sram/, the
     # same entity wrapping a macro. `sram_interface` says which macro family

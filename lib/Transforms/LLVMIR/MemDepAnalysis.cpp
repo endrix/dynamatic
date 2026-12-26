@@ -33,13 +33,6 @@
 #include "polly/ScopDetection.h"
 #include "polly/ScopInfo.h"
 
-#include "llvm/Analysis/AssumptionCache.h"
-#include "llvm/Analysis/OptimizationRemarkEmitter.h"
-#include "llvm/Analysis/RegionInfo.h"
-#include "llvm/Analysis/ScalarEvolution.h"
-#include "llvm/IR/Dominators.h"
-#include <deque>
-
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/CFG.h"
@@ -49,9 +42,17 @@
 #include "llvm/Plugins/PassPlugin.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/LoopInfo.h"
+#include "llvm/Analysis/OptimizationRemarkEmitter.h"
+#include "llvm/Analysis/RegionInfo.h"
+#include "llvm/Analysis/ScalarEvolution.h"
+#include "llvm/IR/Dominators.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/IntrinsicInst.h"
+#include <deque>
 #include <stdlib.h>
 #include <utility>
 
@@ -510,7 +511,7 @@ public:
     // }
     // clang-format on
 
-    auto *bb = scop.begin()->getBasicBlock();
+    auto *bb = scop.begin()->getEntryBlock();
     auto *loop = loopInfo->getLoopFor(bb);
     scopMinDepth = loopInfo->getLoopDepth(bb) - scop.getRelativeLoopDepth(loop);
     assert(scopMinDepth > 0);
@@ -521,7 +522,7 @@ public:
   /// \brief: Use addScopStmt() to add all ScopStmt's in a Scop. Then,
   /// computeIntersections() and finally getIntersectionList()
   void addScopStmt(ScopStmt &stmt) {
-    int depth = loopInfo->getLoopDepth(stmt.getBasicBlock());
+    int depth = loopInfo->getLoopDepth(stmt.getEntryBlock());
 
     for (auto *inst : stmt.getInstructions())
       // NOTE (@Jiahui17): the call `memcpy` (or any other function that may
@@ -703,7 +704,9 @@ const Value *findBaseInternal(Value *addr) {
           << "The index value is calculated from multiple base addresses!\n";
       llvm::errs() << "List of addresses:\n";
       for (const auto *addr : baseArray) {
-        addr->dump();
+        // Use print() since dump() is unavailable in release builds of LLVM
+        addr->print(llvm::errs());
+        llvm::errs() << "\n";
       }
     });
     llvm::report_fatal_error(
@@ -829,7 +832,7 @@ void MemDepAnalysisPass::processScop(Scop &scop,
   auto meta = ScopAnalysisInfo(scop);
 
   for (auto &stmt : scop) {
-    auto *bb = stmt.getBasicBlock();
+    auto *bb = stmt.getEntryBlock();
     indexAnalysis.bbList.insert(bb);
     indexAnalysis.bbToScopMap[bb] = scopMeta.size();
 
@@ -897,8 +900,8 @@ MemDepAnalysisPass::getDependencyPairs(Function &llvmFunction,
             llvm::dbgs() << "The following memory access instruction pair "
                             "proven to be independent according to polyhedral "
                             "analysis:\n";
-            loadInst->dump();
-            storeInst->dump();
+            // Use print() since dump() is unavailable in release builds of LLVM
+            llvm::dbgs() << *loadInst << "\n" << *storeInst << "\n";
           }
         });
         continue;
@@ -1169,44 +1172,29 @@ PreservedAnalyses MemDepAnalysisPass::runPollyBasedInLegacyDynamatic(
     Function &llvmFunction, FunctionAnalysisManager &fam) {
   llvm::LLVMContext &ctx = llvmFunction.getContext();
 
-  aliasAnalysis = &fam.getResult<AAManager>(llvmFunction);
+  auto &regionInfoAnalysis = fam.getResult<RegionInfoAnalysis>(llvmFunction);
 
-  // Polly removed its `ScopPass`/`ScopInfoAnalysis` infrastructure in LLVM 22;
-  // SCoP detection and construction are now driven explicitly. `ScopDetection`
-  // mutates the `RegionInfo` it is handed, so a private copy is computed
-  // instead of using the one cached by the analysis manager (this mirrors what
-  // Polly's own `PhaseManager` does).
-  //
-  // These objects own the SCoPs, and hence the `isl` context the analysis
-  // results below refer to. They are declared first on purpose so that they
-  // outlive every consumer of those results: `ScopInfoAnalysis` used to keep
-  // the SCoPs alive in the analysis manager, well past the end of this
-  // function.
-  DominatorTree &domTree = fam.getResult<DominatorTreeAnalysis>(llvmFunction);
-  LoopInfo &loopInfo = fam.getResult<LoopAnalysis>(llvmFunction);
-  ScalarEvolution &scalarEvolution =
-      fam.getResult<ScalarEvolutionAnalysis>(llvmFunction);
-  AssumptionCache &assumptionCache =
-      fam.getResult<AssumptionAnalysis>(llvmFunction);
-  OptimizationRemarkEmitter &remarkEmitter =
-      fam.getResult<OptimizationRemarkEmitterAnalysis>(llvmFunction);
-
-  RegionInfo regionInfo = RegionInfoAnalysis().run(llvmFunction, fam);
-  ScopDetection scopDetection(domTree, scalarEvolution, loopInfo, regionInfo,
-                              *aliasAnalysis, remarkEmitter);
-  scopDetection.detect(llvmFunction);
-  ScopInfo scopInfo(llvmFunction.getDataLayout(), scopDetection,
-                    scalarEvolution, loopInfo, *aliasAnalysis, domTree,
-                    assumptionCache, remarkEmitter);
+  // Polly builds the scop of a region on demand, from its scop detection
+  ScopInfo scopInfoAnalysis(
+      llvmFunction.getDataLayout(), fam.getResult<ScopAnalysis>(llvmFunction),
+      fam.getResult<ScalarEvolutionAnalysis>(llvmFunction),
+      fam.getResult<LoopAnalysis>(llvmFunction),
+      fam.getResult<AAManager>(llvmFunction),
+      fam.getResult<DominatorTreeAnalysis>(llvmFunction),
+      fam.getResult<AssumptionAnalysis>(llvmFunction),
+      fam.getResult<OptimizationRemarkEmitterAnalysis>(llvmFunction));
 
   std::vector<ScopAnalysisInfo> scopMetaInfos;
 
+  aliasAnalysis = &fam.getResult<AAManager>(llvmFunction);
+
   std::deque<Region *> regionQueue;
-  getAllRegions(*regionInfo.getTopLevelRegion(), regionQueue);
+  getAllRegions(*regionInfoAnalysis.getTopLevelRegion(), regionQueue);
 
   Scop *scop;
   for (Region *region : regionQueue) {
-    if ((scop = scopInfo.getScop(region)))
+    // Polly builds scops on demand, including scops without any statement
+    if ((scop = scopInfoAnalysis.getScop(region)) && !scop->isEmpty())
       processScop(*scop, scopMetaInfos);
   }
 
@@ -1277,6 +1265,25 @@ PreservedAnalyses MemDepAnalysisPass::runPollyBasedInLegacyDynamatic(
 
 PreservedAnalyses MemDepAnalysisPass::run(Function &llvmFunction,
                                           FunctionAnalysisManager &fam) {
+  // The analysis only computes the dependencies of loads and stores. A memory
+  // intrinsic (memset, memcpy, or memmove) accesses memory as well, so the
+  // accesses that depend on it would silently miss a dependency. The test bench
+  // ("main") is not synthesized, and clang initializes its arrays with memory
+  // intrinsics.
+  //
+  // NOTE: "test_bench" is exempted specifically for hls-fuzzer, whose programs
+  // put the test bench in a function of that name instead of in "main".
+  StringRef functionName = llvmFunction.getName();
+  if (functionName != "main" && functionName != "test_bench") {
+    for (Instruction &inst : instructions(llvmFunction)) {
+      if (isa<MemIntrinsic>(inst)) {
+        llvm::errs() << "Unsupported instruction in function '"
+                     << llvmFunction.getName() << "': " << inst << "\n";
+        llvm::report_fatal_error(
+            "memory dependency analysis does not support memory intrinsics");
+      }
+    }
+  }
 
   if (useDependenceAnalysis) {
     return this->runDependenceAnalysisBased(llvmFunction, fam);
@@ -1293,6 +1300,11 @@ extern "C" ::llvm::PassPluginLibraryInfo LLVM_ATTRIBUTE_WEAK
 llvmGetPassPluginInfo() {
   return {LLVM_PLUGIN_API_VERSION, "MemDepAnalysis", LLVM_VERSION_STRING,
           [](PassBuilder &pb) {
+            // The pass builds Polly's scop information from its scop detection
+            pb.registerAnalysisRegistrationCallback(
+                [](FunctionAnalysisManager &fam) {
+                  fam.registerPass([] { return ScopAnalysis(); });
+                });
             pb.registerPipelineParsingCallback(
                 [](StringRef name, FunctionPassManager &fpm,
                    ArrayRef<PassBuilder::PipelineElement>) {

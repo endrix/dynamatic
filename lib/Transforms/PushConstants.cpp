@@ -122,7 +122,13 @@ struct PushConstantsPass
     : public dynamatic::impl::PushConstantsBase<PushConstantsPass> {
 
   using PushConstantsBase::PushConstantsBase;
-  void runDynamaticPass() override {
+  void runOnOperation() override {
+    // Make sure all operation names are unique and haven't changed from what is
+    // cached (if anything is cached)
+    NameAnalysis &namer = getAnalysis<NameAnalysis>();
+    if (!namer.isAnalysisValid())
+      return signalPassFailure();
+
     ModuleOp m = getOperation();
     // Process every function individually, at any depth: a function nested in
     // another operation's region (an actor's actions, say) is a function all
@@ -135,6 +141,15 @@ struct PushConstantsPass
     });
     if (result.wasInterrupted())
       return signalPassFailure();
+
+    // Make sure all operation names are still unique.
+    // Unnamed operations are left unnamed:
+    // only memory accesses need names at the cf level,
+    // and the cf-to-handshake lowering names everything else
+    if (failed(namer.walk(NameAnalysis::UnnamedBehavior::DO_NOTHING))) {
+      return signalPassFailure();
+    }
+    markAnalysesPreserved<NameAnalysis>();
   };
 };
 } // namespace

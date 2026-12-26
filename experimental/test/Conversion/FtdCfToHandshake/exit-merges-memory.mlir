@@ -8,7 +8,7 @@
 // not values to steer.
 
 // CHECK-LABEL:   handshake.func @twoReturnsMemory(
-// CHECK:           mem_controller{{.*}} %[[CTRL:[a-z0-9_]+]] {connectedBlocks
+// CHECK:           mem_controller{{.*}} end(%[[CTRL:[a-z0-9_]+]])
 // CHECK-NOT:       br %{{.*}} : <>
 // CHECK:           %[[CTRL]] = merge %{{.*}}, %{{.*}} {handshake.bb = 3 : ui32{{.*}} : <>
 // CHECK:           %[[X:.*]] = br %{{.*}} {handshake.bb = 1 : ui32{{.*}} : <i32>

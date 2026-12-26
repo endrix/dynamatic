@@ -4,6 +4,7 @@ add_dynamatic_library(DynamaticTransforms
   FlattenMemRefRowMajor.cpp
   ForceMemoryInterface.cpp
   FuncMaximizeSSA.cpp
+  FuncMergeReturns.cpp
   ConsumeProducerOutputAttrMarker.cpp
   HandshakeCanonicalize.cpp
   HandshakeDeactivateMemDependencies.cpp
@@ -21,17 +22,23 @@ add_dynamatic_library(DynamaticTransforms
   RemovePolygeistAttributes.cpp
   ScfRotateForLoops.cpp
   ScfSimpleIfToSelect.cpp
+  SortBlocksRPO.cpp
+  HandshakeSizeSelectDepth.cpp
   DropUnlistedFunctions.cpp
   HandshakeTreeHeightReduction.cpp
   HandshakeSetUnitImplAttributes.cpp
+  HandshakeSetBanbaArch.cpp
 
   DEPENDS
   DynamaticTransformsPassIncGen
 
   LINK_LIBS PUBLIC
+  MLIRAsmParser
   MLIRIR
+  MLIRControlFlowTransforms
   MLIRMemRefDialect
   MLIRFuncDialect
+  MLIRControlFlowDialect
   MLIRSupport
   MLIRTransformUtils
   DynamaticSupport

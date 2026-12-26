@@ -7,7 +7,6 @@
 // reached on paths over 25 conditions, and the pass fails with an error on the
 // argument before any table is built (2^25 rows).
 
-// expected-error @+1 {{failed to legalize operation 'func.func'}}
 func.func @and25(%c0: i1, %c1: i1, %c2: i1, %c3: i1, %c4: i1, %c5: i1, %c6: i1, %c7: i1, %c8: i1, %c9: i1, %c10: i1, %c11: i1, %c12: i1, %c13: i1, %c14: i1, %c15: i1, %c16: i1, %c17: i1, %c18: i1, %c19: i1, %c20: i1, %c21: i1, %c22: i1, %c23: i1, %c24: i1, %x: i64, %y: i64) -> i64 {
   cf.cond_br %c0, ^b1, ^z
 ^b1:

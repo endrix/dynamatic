@@ -12,7 +12,7 @@
 // and the head: the readers' tokens, their acknowledgments, and the view
 // (2 bits of count, then a token of 8).
 // CHECK-LABEL: handshake.func @readers
-// CHECK: %outs:2, %took:2, %view = view_queue %arg0 take(%arg1, %arg2) ask(%arg3) {numSlots = 2 : i64, peek = 1 : i64, rates = array<i64: 1, 1>} : <i8>
+// CHECK: %outs:2, %took:2, %view = view_queue %in take(%t0, %t1) ask(%a) {numSlots = 2 : i64, peek = 1 : i64, rates = array<i64: 1, 1>} : <i8>
 // CHECK: end %outs#0, %outs#1, %took#0, %took#1, %view : <i8>, <i8>, <>, <>, <i10>
 handshake.func @readers(%in: !handshake.channel<i8>, %t0: !handshake.control<>,
                         %t1: !handshake.control<>, %a: !handshake.control<>, ...)
@@ -29,7 +29,7 @@ handshake.func @readers(%in: !handshake.channel<i8>, %t0: !handshake.control<>,
 // are there, waited on rather than asked (no view): its tokens come on a
 // channel of the token's type.
 // CHECK-LABEL: handshake.func @serial
-// CHECK: %outs, %took = view_queue %arg0 take(%arg1) {numSlots = 128 : i64, rates = array<i64: 64>, serial = array<i64: 0>, waitWhole = array<i64: 0>} : <i32>
+// CHECK: %outs, %took = view_queue %in take(%t) {numSlots = 128 : i64, rates = array<i64: 64>, serial = array<i64: 0>, waitWhole = array<i64: 0>} : <i32>
 // CHECK: end %outs, %took : <i32>, <>
 handshake.func @serial(%in: !handshake.channel<i32>, %t: !handshake.control<>, ...)
     -> (!handshake.channel<i32>, !handshake.control<>)
@@ -41,7 +41,7 @@ handshake.func @serial(%in: !handshake.channel<i32>, %t: !handshake.control<>, .
 
 // A reader of two tokens in one transfer: both side by side, 16 bits.
 // CHECK-LABEL: handshake.func @wide
-// CHECK: %outs, %took = view_queue %arg0 take(%arg1) {numSlots = 4 : i64, rates = array<i64: 2>} : <i8>
+// CHECK: %outs, %took = view_queue %in take(%t) {numSlots = 4 : i64, rates = array<i64: 2>} : <i8>
 // CHECK: end %outs, %took : <i16>, <>
 handshake.func @wide(%in: !handshake.channel<i8>, %t: !handshake.control<>, ...)
     -> (!handshake.channel<i16>, !handshake.control<>)
@@ -53,7 +53,7 @@ handshake.func @wide(%in: !handshake.channel<i8>, %t: !handshake.control<>, ...)
 // A reader asked about with no token shown: the view is the count alone, 3
 // bits for 0 to 4.
 // CHECK-LABEL: handshake.func @count
-// CHECK: %outs, %took, %view = view_queue %arg0 take(%arg1) ask(%arg2) {numSlots = 4 : i64, rates = array<i64: 1>} : <i8>
+// CHECK: %outs, %took, %view = view_queue %x take(%t) ask(%a) {numSlots = 4 : i64, rates = array<i64: 1>} : <i8>
 // CHECK: end %outs, %took, %view : <i8>, <>, <i3>
 handshake.func @count(%x: !handshake.channel<i8>, %t: !handshake.control<>,
                       %a: !handshake.control<>, ...)
@@ -68,7 +68,7 @@ handshake.func @count(%x: !handshake.channel<i8>, %t: !handshake.control<>,
 // token, asked about with the token shown. The count is one bit (0 or 1
 // token on `ins`), then the token: 9 bits.
 // CHECK-LABEL: handshake.func @noSlot
-// CHECK: %outs:2, %took:2, %view = view_queue %arg0 take(%arg1, %arg2) ask(%arg3) {numSlots = 0 : i64, peek = 1 : i64, rates = array<i64: 1, 1>} : <i8>
+// CHECK: %outs:2, %took:2, %view = view_queue %in take(%t0, %t1) ask(%a) {numSlots = 0 : i64, peek = 1 : i64, rates = array<i64: 1, 1>} : <i8>
 // CHECK: end %outs#0, %outs#1, %took#0, %took#1, %view : <i8>, <i8>, <>, <>, <i9>
 handshake.func @noSlot(%in: !handshake.channel<i8>, %t0: !handshake.control<>,
                        %t1: !handshake.control<>, %a: !handshake.control<>, ...)
@@ -84,8 +84,8 @@ handshake.func @noSlot(%in: !handshake.channel<i8>, %t0: !handshake.control<>,
 // With no slot and an ask with no token shown, the view is the count's bit;
 // with no ask, a reader alone.
 // CHECK-LABEL: handshake.func @noSlotCount
-// CHECK: %outs, %took, %view = view_queue %arg0 take(%arg1) ask(%arg2) {numSlots = 0 : i64, rates = array<i64: 1>} : <i32>
-// CHECK: %outs_0, %took_1 = view_queue %arg3 take(%arg4) {numSlots = 0 : i64, rates = array<i64: 1>} : <i32>
+// CHECK: %outs, %took, %view = view_queue %x take(%t) ask(%a) {numSlots = 0 : i64, rates = array<i64: 1>} : <i32>
+// CHECK: %outs_0, %took_1 = view_queue %y take(%u) {numSlots = 0 : i64, rates = array<i64: 1>} : <i32>
 // CHECK: end %outs, %took, %view, %outs_0, %took_1 : <i32>, <>, <i1>, <i32>, <>
 handshake.func @noSlotCount(%x: !handshake.channel<i32>, %t: !handshake.control<>,
                             %a: !handshake.control<>, %y: !handshake.channel<i32>,
@@ -100,7 +100,7 @@ handshake.func @noSlotCount(%x: !handshake.channel<i32>, %t: !handshake.control<
 
 // The generic form, with every segment and type written out, is the same op.
 // CHECK-LABEL: handshake.func @generic
-// CHECK: %outs, %took = view_queue %arg0 take(%arg1) {numSlots = 2 : i64, rates = array<i64: 1>} : <i8>
+// CHECK: %outs, %took = view_queue %in take(%t) {numSlots = 2 : i64, rates = array<i64: 1>} : <i8>
 // CHECK: end %outs, %took : <i8>, <>
 handshake.func @generic(%in: !handshake.channel<i8>, %t: !handshake.control<>, ...)
     -> (!handshake.channel<i8>, !handshake.control<>)

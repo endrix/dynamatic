@@ -3,7 +3,7 @@
 // A priority of two one-hot vectors prints and parses back as itself.
 
 // CHECK-LABEL: handshake.func @prio
-// CHECK: %[[P:.*]] = priority %arg0, %arg1 : <i4>
+// CHECK: %[[P:.*]] = priority %hi, %lo : <i4>
 // CHECK: end %[[P]] : <i4>
 handshake.func @prio(%hi: !handshake.channel<i4>, %lo: !handshake.channel<i4>, ...)
     -> !handshake.channel<i4>

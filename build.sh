@@ -42,6 +42,9 @@ List of options:
                                          install directory instead of building LLVM
                                          (the directory must contain lib/cmake/llvm,
                                          lib/cmake/mlir and lib/cmake/clang)
+  --enable-circt                       : build the circt submodule, for the Banba LSQ
+                                         generator (its commit must be one that builds
+                                         against the LLVM in use)
   --enable-cbc                         : enable the CBC milp solver
   --enable-abc                         : enable the ABC logic synthesis tool
   --build-legacy-lsq                   : build the legacy chisel-based lsq
@@ -74,6 +77,18 @@ exit_on_fail() {
         echo_subsection "Build failed!"
         exit 1
     fi
+}
+
+# Downloads a file. The progress bar is only shown on a terminal: elsewhere
+# (e.g., in CI), every update of the bar would be a new line of the log
+# $1: Path of the downloaded file
+# $2: URL of the file
+download() {
+    local progress=()
+    if [[ -t 2 ]]; then
+        progress=(--show-progress)
+    fi
+    wget --no-verbose "${progress[@]}" -O "$1" "$2"
 }
 
 # Prepares to build a particular part of the project by creating a "build"
@@ -128,13 +143,15 @@ should_run_cmake() {
   return 0
 }
 
-# Run ninja using the number of threads provided as argument, if any. Otherwise,
-# let ninja pick the number of threads to use
+# Run ninja using the number of threads provided as argument, if any.
+# Otherwise, let ninja pick the number of threads to use.
+# Arguments given to this function are passed to ninja as the targets to build.
+# Without any, everything is built.
 run_ninja() {
   if [[ $NUM_THREADS -eq 0 ]]; then
-    ninja
+    ninja "$@"
   else
-    ninja -j "$NUM_THREADS"
+    ninja -j "$NUM_THREADS" "$@"
   fi
 }
 
@@ -155,13 +172,25 @@ GODOT_PATH=""
 ENABLE_XLS_INTEGRATION=0
 PREBUILT_LLVM=0
 EXTERNAL_LLVM=0
+ENABLE_CIRCT=0
 BUILD_CHIESEL_LSQ=0
 ENABLE_CBC=0
 CMAKE_DYNAMATIC_ENABLE_CBC=""
 CMAKE_DYNAMATIC_ENABLE_ABC=""
 CMAKE_DYNAMATIC_ENABLE_POLLY=""
+CMAKE_DYNAMATIC_ENABLE_CIRCT=""
 CMAKE_LLVM_ENABLE_ASSERTIONS=""
 LLVM_DIR="$PWD/build/llvm-project"
+# Version of the prebuilt LLVM (release tag prebuilt-llvm-$PREBUILT_LLVM_VERSION
+# of this fork): the install tree of llvmorg-22.1.7 with mlir, clang and polly
+# for the host, Release with assertions, built on ubuntu-latest by
+# .github/workflows/prebuilt-llvm.yml. It has no CIRCT. One archive serves both
+# build types of Dynamatic. The version must match the llvm-project submodule
+# (the workflow checks this before it publishes), and the hash must be updated
+# whenever the workflow publishes the archive again
+PREBUILT_LLVM_VERSION="22.1.7"
+PREBUILT_LLVM_URL="https://github.com/endrix/dynamatic/releases/download/prebuilt-llvm-$PREBUILT_LLVM_VERSION"
+PREBUILT_LLVM_SHA256="d0e4e096d58cf763a7f6de5ac50dd0effd1ecc64bfa16ef022464ae91a3ee9ca"
 
 
 # Loop over command line arguments and update script variables
@@ -229,6 +258,9 @@ do
           "--llvm-dir")
               PARSE_ARG="llvm-dir"
               ;;
+          "--enable-circt")
+              ENABLE_CIRCT=1
+              ;;
           "--linker")
               PARSE_ARG="linker"
               ;;
@@ -295,40 +327,95 @@ elif [[ $PREBUILT_LLVM -eq 1 ]]; then
   fi
 
 
-  # The archive is the install tree of the submodule's LLVM (llvmorg-22.1.7:
-  # mlir, clang and polly for the host, Release with assertions), built on
-  # ubuntu-latest by .github/workflows/prebuilt-llvm.yml and published as a
-  # release asset of this fork. One archive serves both build types of
-  # Dynamatic. The version here must follow the submodule; the workflow
-  # checks the two agree before it publishes.
-  PREBUILT_LLVM_VERSION="22.1.7"
-  PREBUILT_LLVM_NAME="llvm-$PREBUILT_LLVM_VERSION-x86_64-linux-Release.tar.gz"
-  URL="https://github.com/endrix/dynamatic/releases/download/prebuilt-llvm-$PREBUILT_LLVM_VERSION/$PREBUILT_LLVM_NAME"
-  PREBUILT_LLVM_TARBALL=$(realpath "./$PREBUILT_LLVM_NAME")
+  PREBUILT_LLVM_NAME="llvm-$PREBUILT_LLVM_VERSION-x86_64-linux-Release"
+  PREBUILT_LLVM_TARBALL=$(realpath "./$PREBUILT_LLVM_NAME.tar.gz")
   # Download only if the file doesn't exist
   if [ ! -f "$PREBUILT_LLVM_TARBALL" ]; then
-    echo "Downloading $PREBUILT_LLVM_TARBALL..."
-    wget --no-verbose --show-progress -O "$PREBUILT_LLVM_TARBALL" "$URL"
-    exit_on_fail "Failed to download the prebuilt llvm-project!"
+      echo "Downloading $PREBUILT_LLVM_TARBALL..."
+      download "$PREBUILT_LLVM_TARBALL" \
+        "$PREBUILT_LLVM_URL/$PREBUILT_LLVM_NAME.tar.gz"
+      exit_on_fail "Failed to download the prebuilt llvm-project!"
+      echo "$PREBUILT_LLVM_SHA256  $PREBUILT_LLVM_TARBALL" | sha256sum --check --status || { rm -f "$PREBUILT_LLVM_TARBALL"; false; }
+      exit_on_fail "Hash mismatch for the prebuilt llvm-project!"
   fi
 
-  # untar the file 
-  if [ ! -f "$LLVM_DIR/lib/cmake/llvm/AddLLVM.cmake" ]; then
+  # Untar the file, unless the same prebuilt LLVM was already extracted. A
+  # stamp file records which one was extracted, so that a different version
+  # (e.g., after switching branches) replaces it
+  PREBUILT_LLVM_STAMP="$LLVM_DIR/.prebuilt-llvm"
+  if [ -f "$LLVM_DIR/lib/cmake/llvm/AddLLVM.cmake" ] && \
+     [ "$(cat "$PREBUILT_LLVM_STAMP" 2> /dev/null)" == "$PREBUILT_LLVM_NAME" ]; then
+    echo "Found Prebuilt LLVM ($PREBUILT_LLVM_NAME)! Skipping untaring the llvm-project!"
+  else
+    rm -rf "$LLVM_DIR"
     mkdir -p "$LLVM_DIR"
-    echo "Prebuilt LLVM directory not found. Unzipping the prebuilt llvm-project!"
+    echo "Prebuilt LLVM ($PREBUILT_LLVM_NAME) not found. Unzipping the prebuilt llvm-project!"
     tar -xf "$PREBUILT_LLVM_TARBALL" -C "$LLVM_DIR"
     exit_on_fail "Failed to untar the prebuilt llvm-project!"
-  else
-    echo "Found Prebuilt LLVM! Skipping untaring the llvm-project!"
+    echo "$PREBUILT_LLVM_NAME" > "$PREBUILT_LLVM_STAMP"
   fi
 
+else
+  #### llvm-project (from source) ####
+  # Do not build on top of a prebuilt LLVM extracted here earlier
+  if [ -f "$LLVM_DIR/.prebuilt-llvm" ]; then
+    rm -rf "$LLVM_DIR"
+  fi
+  prepare_to_build_project "LLVM" "build/llvm-project"
+
+  # CMake
+  if should_run_cmake ; then
+    cmake -G Ninja ../../llvm-project/llvm \
+        -DLLVM_ENABLE_PROJECTS="mlir;clang;polly" \
+        -DLLVM_TARGETS_TO_BUILD="host" \
+        -DLLVM_ENABLE_RTTI=ON \
+        -DLLVM_PARALLEL_LINK_JOBS=$LLVM_PARALLEL_LINK_JOBS \
+        -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
+        $CMAKE_COMPILERS \
+        $CMAKE_LLVM_BUILD_OPTIMIZATIONS \
+        $CMAKE_LLVM_ENABLE_ASSERTIONS
+    exit_on_fail "Failed to cmake llvm"
+  fi
+
+  # Build
+  run_ninja
+  exit_on_fail "Failed to build llvm"
+fi
+
+if [[ $ENABLE_CIRCT -eq 1 ]]; then
+  #### circt (from source) ####
+  if [ ! -f "$SCRIPT_CWD/circt/CMakeLists.txt" ]; then
+    echo "The circt submodule is not checked out. Run"
+    echo "  git submodule update --init --depth 1 circt"
+    exit 1
+  fi
+  prepare_to_build_project "CIRCT" "build/circt"
+
+  # CMake
+  if should_run_cmake ; then
+    # VERILATOR_DISABLE allows the build to succeed even if a version of
+    # Verilator incompatible with CIRCT is installed:
+    # CIRCT's Verilator-based tests are then skipped,
+    # but Dynamatic does not run CIRCT's tests
+    cmake -G Ninja ../../circt \
+        -DMLIR_DIR="$LLVM_DIR/lib/cmake/mlir" \
+        -DLLVM_DIR="$LLVM_DIR/lib/cmake/llvm" \
+        -DVERILATOR_DISABLE=ON \
+        -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
+        $CMAKE_COMPILERS
+    exit_on_fail "Failed to cmake circt"
+  fi
+
+  # Build only the CIRCT libraries that Dynamatic uses
+  run_ninja CIRCTHW CIRCTComb CIRCTSeq CIRCTSV CIRCTSeqToSV CIRCTExportVerilog
+  exit_on_fail "Failed to build circt"
 fi
 
 #### XLS ####
 
 XLS_DIR="$SCRIPT_CWD/xls"
-XLS_UPSTREAM="https://github.com/ETHZ-DYNAMO/xls.git"
-XLS_COMMIT="939eb43c307005caf4af75ed9b8a0dbc6c905386"
+XLS_UPSTREAM="https://github.com/google/xls.git"
+XLS_COMMIT="25714cebaf6150c30a53914e34fb94306cab373b"
 
 if [[ ENABLE_XLS_INTEGRATION -eq 1 || -d "$XLS_DIR" ]]; then
     echo_section "Preparing XLS"
@@ -386,11 +473,7 @@ else
   POLLY_CMAKE_DIR=""
 fi
 
-if [[ $PREBUILT_LLVM -eq 0 && $EXTERNAL_LLVM -eq 0 ]]; then
-  # LLVM is built as part of Dynamatic, with Polly enabled.
-  POLLY_CMAKE_DIR="$LLVM_DIR/tools/polly/lib/cmake/polly"
-  CMAKE_DYNAMATIC_ENABLE_POLLY="-DDYNAMATIC_ENABLE_POLLY=ON"
-elif [ -n "$POLLY_CMAKE_DIR" ]; then
+if [ -n "$POLLY_CMAKE_DIR" ]; then
   CMAKE_DYNAMATIC_ENABLE_POLLY="-DDYNAMATIC_ENABLE_POLLY=ON"
 else
   echo "Polly was not found in $LLVM_DIR; the MemDepAnalysis and ArrayPartition"
@@ -398,41 +481,41 @@ else
   CMAKE_DYNAMATIC_ENABLE_POLLY="-DDYNAMATIC_ENABLE_POLLY=OFF"
 fi
 
+# CIRCT is optional too: only the Banba LSQ generator needs it. It is either
+# built above (--enable-circt) or part of the LLVM installation.
+if [[ $ENABLE_CIRCT -eq 1 ]]; then
+  CIRCT_CMAKE_DIR="$SCRIPT_CWD/build/circt/lib/cmake/circt"
+else
+  CIRCT_CMAKE_DIR="$LLVM_DIR/lib/cmake/circt"
+fi
+
+if [ -f "$CIRCT_CMAKE_DIR/CIRCTConfig.cmake" ]; then
+  CMAKE_DYNAMATIC_ENABLE_CIRCT="-DDYNAMATIC_ENABLE_CIRCT=ON"
+else
+  echo "Building without CIRCT; the Banba LSQ generator will not be built."
+  CIRCT_CMAKE_DIR=""
+  CMAKE_DYNAMATIC_ENABLE_CIRCT="-DDYNAMATIC_ENABLE_CIRCT=OFF"
+fi
+
 # CMake
 if should_run_cmake ; then
-  if [[ $PREBUILT_LLVM -eq 0 && $EXTERNAL_LLVM -eq 0 ]]; then
-    cmake -G Ninja .. \
-            -DDYNAMATIC_BUILD_LLVM=ON \
-            -DLLVM_ENABLE_RTTI=ON \
-            $CMAKE_DYNAMATIC_ENABLE_POLLY \
-            -DDYNAMATIC_PARALLEL_LINK_JOBS=$LLVM_PARALLEL_LINK_JOBS \
-            -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
-            -DCMAKE_EXPORT_COMPILE_COMMANDS="ON" \
-            $CMAKE_COMPILERS \
-            $CMAKE_DYNAMATIC_BUILD_OPTIMIZATIONS \
-            $CMAKE_LLVM_BUILD_OPTIMIZATIONS \
-            $CMAKE_DYNAMATIC_ENABLE_XLS \
-            $CMAKE_DYNAMATIC_ENABLE_CBC \
-            $CMAKE_DYNAMATIC_ENABLE_ABC \
-            $CMAKE_LLVM_ENABLE_ASSERTIONS \
-            $CMAKE_DYNAMATIC_ENABLE_LEQ_BINARIES
-  else
-    cmake -G Ninja .. \
-        -DMLIR_DIR="$LLVM_DIR/lib/cmake/mlir" \
-        -DLLVM_DIR="$LLVM_DIR/lib/cmake/llvm" \
-        -DCLANG_DIR="$LLVM_DIR/lib/cmake/clang" \
-        -DPolly_DIR="$POLLY_CMAKE_DIR" \
-        -DLLVM_TARGETS_TO_BUILD="host" \
-        -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
-        -DCMAKE_EXPORT_COMPILE_COMMANDS="ON" \
-        $CMAKE_DYNAMATIC_ENABLE_POLLY \
-        $CMAKE_COMPILERS \
-        $CMAKE_DYNAMATIC_BUILD_OPTIMIZATIONS \
-        $CMAKE_DYNAMATIC_ENABLE_XLS \
-        $CMAKE_DYNAMATIC_ENABLE_CBC \
-        $CMAKE_DYNAMATIC_ENABLE_ABC \
-        $CMAKE_DYNAMATIC_ENABLE_LEQ_BINARIES
-  fi
+  cmake -G Ninja .. \
+      -DMLIR_DIR="$LLVM_DIR/lib/cmake/mlir" \
+      -DLLVM_DIR="$LLVM_DIR/lib/cmake/llvm" \
+      -DCLANG_DIR="$LLVM_DIR/lib/cmake/clang" \
+      -DPolly_DIR="$POLLY_CMAKE_DIR" \
+      -DCIRCT_DIR="$CIRCT_CMAKE_DIR" \
+      -DLLVM_TARGETS_TO_BUILD="host" \
+      -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
+      -DCMAKE_EXPORT_COMPILE_COMMANDS="ON" \
+      $CMAKE_DYNAMATIC_ENABLE_POLLY \
+      $CMAKE_DYNAMATIC_ENABLE_CIRCT \
+      $CMAKE_COMPILERS \
+      $CMAKE_DYNAMATIC_BUILD_OPTIMIZATIONS \
+      $CMAKE_DYNAMATIC_ENABLE_XLS \
+      $CMAKE_DYNAMATIC_ENABLE_CBC \
+      $CMAKE_DYNAMATIC_ENABLE_ABC \
+      $CMAKE_DYNAMATIC_ENABLE_LEQ_BINARIES
   exit_on_fail "Failed to cmake dynamatic"
 fi
 
@@ -525,6 +608,10 @@ create_symlink ../build/bin/import-blif
 create_symlink ../build/bin/log2csv
 create_symlink ../build/bin/source-rewriter
 create_symlink "../build/bin/rigidification-testbench"
+# Only built when CIRCT is available
+if [ -f build/bin/lsq-generator-banba ]; then
+  create_generator_symlink build/bin/lsq-generator-banba
+fi
 create_generator_symlink build/bin/rtl-cmpf-generator
 create_generator_symlink build/bin/rtl-cmpi-generator
 create_generator_symlink build/bin/rtl-text-generator
@@ -562,6 +649,7 @@ fi
 
 # Make the scripts used by the frontend executable
 chmod +x tools/dynamatic/scripts/compile.sh
+chmod +x tools/dynamatic/scripts/rerun-handshake-to-hw.sh
 chmod +x tools/dynamatic/scripts/write-hdl.sh
 chmod +x tools/dynamatic/scripts/simulate.sh
 chmod +x tools/dynamatic/scripts/synthesize.sh

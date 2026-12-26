@@ -54,7 +54,7 @@ handshake.func @shared_guard(%a0: !handshake.channel<i1>, %a1: !handshake.channe
   %st = buffer %s2, bufferType = ONE_SLOT_BREAK_R, numSlots = 1, dvLatency = 0 {handshake.kill_domain = 2 : ui32} : <>
   %placed = buffer %l2, bufferType = ONE_SLOT_BREAK_DV, numSlots = 1, dvLatency = 1 : <i2>
   %ldAddr, %ldData = load [%placed] %memData {handshake.bb = 0 : ui32, handshake.kill_domain = 2 : ui32} : <i2>, <i8>, <i2>, <i8>
-  %memData, %memEnd = mem_controller [%mem : memref<4xi8>] %memStart (%ldAddr) %ctrlEnd {connectedBlocks = [0 : i32]} : (!handshake.channel<i2>) -> !handshake.channel<i8>
+  %memData, %memEnd = mem_controller[%mem : memref<4xi8>] start(%memStart) groups(bb0: [load(%ldAddr)]) end(%ctrlEnd) : <i2>, <i8>
   sink %st {handshake.kill_domain = 2 : ui32} : <>
   %w = trunci %ldData {handshake.kill_domain = 2 : ui32} : <i8> to <i1>
   // state 0's decision stops domains 0 and 2, state 1's domains 1 and 2

@@ -5,6 +5,7 @@
 #include "CounterTypeSystem.h"
 #include "Randomly.h"
 #include "TypeSystem.h"
+#include "hls-fuzzer/AST.h"
 #include <cstddef>
 
 namespace dynamatic::gen {
@@ -64,6 +65,18 @@ public:
   static bool discardStructuredForStatement(const DepthTypingContext &context) {
     // A loop needs to fit both itself and at least one statement in its body:
     // an empty loop is of no interest to any target.
+    return statementsLeft(context) < 2;
+  }
+
+  static bool discardIfElseStatement(const DepthTypingContext &context) {
+    // The if clause is required to contain at least 1 statement
+    return statementsLeft(context) < 2;
+  }
+
+  static bool
+  discardLocalVariableDeclarationStatement(const DepthTypingContext &context) {
+    // A new local variable should only be declared if there are statements left
+    // to make use of it.
     return statementsLeft(context) < 2;
   }
 
@@ -247,6 +260,67 @@ public:
     };
   }
 
+  TransferFnArray<ast::IfElseStatement>
+  getIfElseStatementTransferFns() override {
+    return {
+        /*condition=*/copyFromInput<ast::IfElseStatement>(),
+        /*if-clause=*/
+        TransferFn<ast::IfElseStatement, INPUT_DEPENDENCY>(
+            [this](DepthTypingContext context) {
+              // The if itself, like any statement, counts against the
+              // statement budget.
+              ++context.totalNumberOfStatements;
+              // Give the if-clause some budget for the number of
+              // statements it should generate.
+              context.statementBudget = drawNestedBudget(context);
+              return context;
+            }),
+        /*else-clause=*/
+        TransferFn<ast::IfElseStatement, INPUT_DEPENDENCY,
+                   ast::IfElseStatement::IF>(
+            [this](DepthTypingContext context,
+                   const DepthTypingContext &ifClause,
+                   const ast::StatementList &) {
+              // Give the else-clause some budget for the number of
+              // statements it should generate.
+              context.totalNumberOfStatements =
+                  ifClause.totalNumberOfStatements;
+              context.statementBudget = drawNestedBudget(context);
+              return context;
+            }),
+        /*output=*/
+        OutputTransferFn<ast::IfElseStatement, INPUT_DEPENDENCY,
+                         ast::IfElseStatement::ELSE>(
+            [](const ast::IfElseStatement &, DepthTypingContext context,
+               const DepthTypingContext &elseClause) {
+              // The only thing about the clauses that outlives the if statement
+              // is how many statements they generated.
+              context.totalNumberOfStatements =
+                  elseClause.totalNumberOfStatements;
+              return context;
+            }),
+    };
+  }
+
+  TransferFnArray<ast::LocalVariableDeclarationStatement>
+  getLocalVariableDeclarationStatementTransferFns() override {
+    return {
+        /*data type=*/copyFromInput<ast::LocalVariableDeclarationStatement>(),
+        /*local variable=*/
+        copyFromInput<ast::LocalVariableDeclarationStatement>(),
+        /*initializer=*/copyFromInput<ast::LocalVariableDeclarationStatement>(),
+        /*output=*/
+        OutputTransferFn<ast::LocalVariableDeclarationStatement,
+                         INPUT_DEPENDENCY>(
+            [](const ast::LocalVariableDeclarationStatement &,
+               DepthTypingContext context) {
+              // The declaration counts towards the statement limit.
+              ++context.totalNumberOfStatements;
+              return context;
+            }),
+    };
+  }
+
   static ProbabilityTable<ExpressionKey>
   getExpressionProbabilityTable(const DepthTypingContext &context);
 
@@ -283,9 +357,11 @@ public:
   TransferFnArray<ast::ScalarParameter>
   getFreshScalarParameterTransferFns() override {
     return {
-        copyFromInput<ast::ScalarParameter>(),
-        OutputTransferFn<ast::ScalarParameter, INPUT_DEPENDENCY>(
-            [](const ast::ScalarParameter &, ParamTypingContext context) {
+        defaultTransferFn<ast::ScalarParameter>(),
+        defaultOutputTransferFn<ast::ScalarParameter>().wrap(
+            [](llvm::function_ref<ParamTypingContext()> wrapped,
+               const ast::ScalarParameter &) {
+              ParamTypingContext context = wrapped();
               context.numScalarParam++;
               return context;
             }),
@@ -300,10 +376,12 @@ public:
   TransferFnArray<ast::ArrayParameter>
   getFreshArrayParameterTransferFns() override {
     return {
-        /*element type=*/copyFromInput<ast::ArrayParameter>(),
-        /*dimension=*/copyFromInput<ast::ArrayParameter>(),
-        OutputTransferFn<ast::ArrayParameter, INPUT_DEPENDENCY>(
-            [](const ast::ArrayParameter &, ParamTypingContext context) {
+        /*element type=*/defaultTransferFn<ast::ArrayParameter>(),
+        /*dimension=*/defaultTransferFn<ast::ArrayParameter>(),
+        defaultOutputTransferFn<ast::ArrayParameter>().wrap(
+            [](llvm::function_ref<ParamTypingContext()> wrapped,
+               const ast::ArrayParameter &) {
+              ParamTypingContext context = wrapped();
               context.numArrayParam++;
               return context;
             }),

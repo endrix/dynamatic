@@ -77,8 +77,9 @@
 // The formal properties of a fork of one output name its signals the same
 // way: they are written from the operation's names, as the netlist is.
 // FORK:  outs_0_sent :=
-// PROPS: fork0.outs_0_sent
-// PROPS: fork0.outs_0_valid -> buffer0.ins_ready
+// PROPS: INVARSPEC NAME p0 := (fork0.outs_0_valid -> buffer0.ins_ready);
+// PROPS: INVAR (count(fork0.outs_0_sent) < 1);
+// PROPS: INVAR (fork0.outs_0_sent -> fork0.ins_valid);
 
 // BEGIN smv
 handshake.func @onesmv(%a: !handshake.channel<i8>, %b: !handshake.channel<i8>, %c: !handshake.channel<i8>, %e: !handshake.channel<i8>, %sel: !handshake.channel<i1>, %start: !handshake.control<>) -> (!handshake.channel<i8>, !handshake.channel<i8>, !handshake.channel<i8>, !handshake.channel<i1>, !handshake.channel<i8>, !handshake.control<>) attributes {argNames = ["a", "b", "c", "e", "sel", "start"], resNames = ["om", "ox", "oc", "oi", "ofk", "end"]} {

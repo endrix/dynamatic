@@ -1,5 +1,6 @@
 #include "BasicCGenerator.h"
 
+#include "AST.h"
 #include "mlir/Support/IndentedOstream.h"
 
 #include "llvm/ADT/ScopeExit.h"
@@ -124,8 +125,8 @@ gen::BasicCGenerator::generateBinaryExpression(ast::BinaryExpression::Op op,
           // at least 0. Performing a left-shift on a negative value in C is
           // undefined behavior.
           if (op == ast::BinaryExpression::ShiftLeft && datatype.isSigned())
-            lhs = generateMinExpression(
-                std::move(lhs), ast::Constant{static_cast<uint32_t>(0)});
+            lhs = generateMaxExpression(std::move(lhs),
+                                        ast::Constant{static_cast<int32_t>(0)});
           return ast::BinaryExpression{std::move(lhs), op, std::move(rhs)};
         }
         case ast::BinaryExpression::Plus:
@@ -650,6 +651,71 @@ gen::BasicCGenerator::generateStructuredForStatement(OpaqueContext &&context) {
       });
 }
 
+std::optional<std::pair<ast::IfElseStatement, gen::OpaqueContext>>
+gen::BasicCGenerator::generateIfElseStatement(OpaqueContext &&context) {
+  if (typeSystem.discardIfElseStatementOpaque(context))
+    return std::nullopt;
+
+  return generateWithDependencies<ast::IfElseStatement>(
+      std::move(context), typeSystem.getIfElseStatementTransferFns(),
+
+      /*condition=*/
+      [&](OpaqueContext &&context) {
+        return generateExpression(std::move(context));
+      },
+      /*if clause=*/
+      [&](OpaqueContext &&context) {
+        auto scopeExit = pushNewScope();
+        return generateStatementList(std::move(context));
+      },
+      /*else clause=*/
+      [&](OpaqueContext &&context) {
+        auto scopeExit = pushNewScope();
+        return generateStatementList(std::move(context));
+      },
+      /*constructor=*/
+      [&](ast::Expression &&condition, ast::StatementList &&ifClause,
+          ast::StatementList &&elseClause) {
+        return ast::IfElseStatement(std::move(condition), std::move(ifClause),
+                                    std::move(elseClause));
+      });
+}
+
+std::optional<
+    std::pair<ast::LocalVariableDeclarationStatement, gen::OpaqueContext>>
+gen::BasicCGenerator::generateLocalVariableDeclarationStatement(
+    OpaqueContext &&context) {
+  if (typeSystem.discardLocalVariableDeclarationStatementOpaque(context))
+    return std::nullopt;
+
+  return generateWithDependencies<ast::LocalVariableDeclarationStatement>(
+      std::move(context),
+      typeSystem.getLocalVariableDeclarationStatementTransferFns(),
+      /*data type=*/
+      [&](OpaqueContext &&context) {
+        return generateScalarType(std::move(context));
+      },
+      /*local variable=*/
+      [&](OpaqueContext &&context)
+          -> std::optional<std::pair<std::string, OpaqueContext>> {
+        std::string varName = generateFreshVarName();
+        return std::pair{varName, std::move(context)};
+      },
+      /*initializer=*/
+      [&](OpaqueContext &&context) {
+        return generateExpression(std::move(context));
+      },
+      /*constructor=*/
+      [&](ast::ScalarType &&dataType, std::string &&localVariable,
+          ast::Expression &&initializer) {
+        addVariable(dataType, localVariable);
+        initializer = safeCastAsNeeded(dataType, std::move(initializer));
+        return ast::LocalVariableDeclarationStatement(std::move(dataType),
+                                                      std::move(localVariable),
+                                                      std::move(initializer));
+      });
+}
+
 void gen::BasicCGenerator::initGenerators() {
   expressionGenerators.emplace_back(&BasicCGenerator::generateConstant,
                                     ast::Constant::Tag{});
@@ -684,6 +750,11 @@ void gen::BasicCGenerator::initGenerators() {
   statementGenerators.emplace_back(
       &BasicCGenerator::generateStructuredForStatement,
       ast::StructuredForStatement::Tag{});
+  statementGenerators.emplace_back(&BasicCGenerator::generateIfElseStatement,
+                                   ast::IfElseStatement::Tag{});
+  statementGenerators.emplace_back(
+      &BasicCGenerator::generateLocalVariableDeclarationStatement,
+      ast::LocalVariableDeclarationStatement::Tag{});
   statementGenerators.emplace_back(
       &BasicCGenerator::generateScalarAssignmentStatement,
       ast::ScalarAssignmentStatement::Tag{});
@@ -720,6 +791,7 @@ gen::BasicCGenerator::generateFunction(llvm::StringRef functionName) {
           },
           /*statement list=*/
           [&](OpaqueContext &&context) {
+            auto scopeExit = pushNewScope();
             return generateStatementList(std::move(context));
           },
           /*return statement=*/

@@ -447,12 +447,19 @@ struct ArithReduceStrengthPass
 
   using ArithReduceStrengthBase::ArithReduceStrengthBase;
 
-  void runDynamaticPass() override {
+  void runOnOperation() override {
+    // Make sure all operation names are unique and haven't changed from what is
+    // cached (if anything is cached)
+    NameAnalysis &namer = getAnalysis<NameAnalysis>();
+    if (!namer.isAnalysisValid())
+      return signalPassFailure();
+
     MLIRContext *ctx = &getContext();
 
     mlir::GreedyRewriteConfig config;
     config.setUseTopDownTraversal(true);
-    config.setRegionSimplificationLevel(GreedySimplifyRegionLevel::Disabled);
+    config.setRegionSimplificationLevel(
+        mlir::GreedySimplifyRegionLevel::Disabled);
 
     RewritePatternSet patterns{ctx};
     patterns.add<ReplaceMulNegOneUsers
@@ -469,6 +476,15 @@ struct ArithReduceStrengthPass
     if (failed(
             applyPatternsGreedily(getOperation(), std::move(patterns), config)))
       signalPassFailure();
+
+    // Make sure all operation names are still unique.
+    // Unnamed operations are left unnamed:
+    // only memory accesses need names at the cf level,
+    // and the cf-to-handshake lowering names everything else
+    if (failed(namer.walk(NameAnalysis::UnnamedBehavior::DO_NOTHING))) {
+      return signalPassFailure();
+    }
+    markAnalysesPreserved<NameAnalysis>();
   };
 };
 } // namespace

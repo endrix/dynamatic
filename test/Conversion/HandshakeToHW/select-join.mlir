@@ -19,8 +19,8 @@
 
 // The parameter reaches the unit in the unsigned encoding; a select
 // without it carries none.
-// HW-DAG: hw.module.extern @handshake_select_0({{.*}}hw.name = "handshake.select", hw.parameters = {DATA_TYPE = !handshake.channel<i12>}}
-// HW-DAG: hw.module.extern @handshake_select_1({{.*}}hw.name = "handshake.select", hw.parameters = {ANTITOKENS = 0 : ui32, DATA_TYPE = !handshake.channel<i12>}}
+// HW-DAG: hw.module.extern @handshake_select_0({{.*}}hw.name = "handshake.select", hw.parameters = {ANTITOKEN_DEPTH = 1 : ui32, DATA_TYPE = !handshake.channel<i12>}}
+// HW-DAG: hw.module.extern @handshake_select_1({{.*}}hw.name = "handshake.select", hw.parameters = {ANTITOKENS = 0 : ui32, ANTITOKEN_DEPTH = 1 : ui32, DATA_TYPE = !handshake.channel<i12>}}
 
 // CHECK-DAG: select0 : entity work.handshake_select(arch) generic map(12)
 // CHECK-DAG: select1 : entity work.handshake_select_join(arch) generic map(12)

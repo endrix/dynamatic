@@ -878,6 +878,7 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
           handshake::FPToSIOp,
           handshake::AbsFOp,
           handshake::AbsIOp,
+          handshake::BitReverseOp,
           handshake::MaxSIOp,
           handshake::MaxUIOp,
           handshake::MinSIOp,
@@ -890,6 +891,9 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
       .Case<handshake::SelectOp>([&](handshake::SelectOp selectOp) {
         // Data bitwidth
         addType("DATA_TYPE", selectOp.getTrueValue());
+        // Maximum number of tokens pending to be killed on one data input
+        addUnsigned("ANTITOKEN_DEPTH",
+                    selectOp.getAntitokenDepth().value_or(1));
       })
       .Case<handshake::CmpFOp>([&](handshake::CmpFOp cmpFOp) {
         // Predicate and bitwidth
@@ -1209,45 +1213,11 @@ ModuleDiscriminator::ModuleDiscriminator(FuncMemoryPorts &ports) {
         addUnsigned("NUM_STORES", ports.getNumPorts<StorePort>() + lsqPort);
         addType("DATA_TYPE", ChannelType::get(dataType));
         addType("ADDR_TYPE", ChannelType::get(addrType));
-
-        // [START hack: pass the port order to the python generator]
-        //
-        // As of 26.5.2026, the port ordering of memory controller is very
-        // complex:
-        //
-        // loadData?, {control_port, load/store*,}+
-        //
-        // Basically the control ports and load/store ports are grouped by BBs,
-        // and this is very complex to encode. SMV backend doesn't know the
-        // order of the ports. This passes the order directly to the SMV backend
-        std::string smvInputSymbolNames;
-        llvm::raw_string_ostream os(smvInputSymbolNames);
-        SmallVector<std::string> smvInputSymbols{"loadData"};
-        auto mcOp = dyn_cast<handshake::MemoryControllerOp>(op);
-        for (unsigned i = 0; i < op->getNumOperands(); i++) {
-          Value operand = op->getOperand(i);
-          if (isa<handshake::ChannelType>(operand.getType())) {
-            smvInputSymbols.push_back(mcOp.getOperandName(i));
-            smvInputSymbols.push_back(mcOp.getOperandName(i) + "_valid");
-          } else if (isa<handshake::ControlType>(operand.getType())) {
-            smvInputSymbols.push_back(mcOp.getOperandName(i) + "_valid");
-          }
-        }
-        for (unsigned i = 0; i < op->getNumResults(); i++) {
-          Value res = op->getResult(i);
-          if (isa<handshake::ChannelType, handshake::ControlType>(
-                  res.getType())) {
-            smvInputSymbols.push_back(mcOp.getResultName(i) + "_ready");
-          }
-        }
-        llvm::interleaveComma(smvInputSymbols, os);
-        os.flush();
-        addString("SMV_INPUT_SYMBOLS", smvInputSymbolNames);
-        // [END hack: pass the port order to the python generator]
       })
-      .Case<handshake::LSQOp>([&](auto) {
-        LSQGenerationInfo genInfo(ports, getUniqueName(op).str());
-        modName = getOpName() + "_" + genInfo.name;
+      .Case<handshake::LSQOp>([&](handshake::LSQOp lsqOp) {
+        modName = getOpName() + "_" + getUniqueName(op).str();
+        unsigned loadQueueDepth = lsqOp.getLoadQueueDepth();
+        unsigned storeQueueDepth = lsqOp.getStoreQueueDepth();
 
         /// Converts an array into an equivalent MLIR attribute.
         Type intType = IntegerType::get(ctx, 32);
@@ -1275,37 +1245,132 @@ ModuleDiscriminator::ModuleDiscriminator(FuncMemoryPorts &ports) {
           addParam(name, ArrayAttr::get(ctx, biArrayAttr));
         };
 
+        // The examples below are for an LSQ with queues of depth 4 and two
+        // groups, `[st0, ld0, st1, ld1]` and `[st2, ld2, st3]`.
+
+        // The legacy Chisel generator expects some per-group arrays padded with
+        // zeros to the depth of the queue of the access kind.
+        // Example: the load ports become `[[0, 1, 0, 0], [2, 0, 0, 0]]`
+        auto padToDepth = [](SmallVector<SmallVector<unsigned>> biArray,
+                             unsigned depth) {
+          for (SmallVector<unsigned> &array : biArray) {
+            assert(array.size() <= depth && "array larger than LSQ depth");
+            array.resize(depth, 0);
+          }
+          return biArray;
+        };
+
+        // The position of the first access of a kind in each group, as a
+        // single-element array (the format of the legacy Chisel generator), 0
+        // for a group without accesses of the kind.
+        // Example: `[[1], [1]]` for the loads, `[[0], [0]]` for the stores
+        auto getOffsets = [&](MemAccessKind kind) {
+          SmallVector<SmallVector<unsigned>> offsets;
+          for (std::optional<unsigned> position :
+               lsqOp.getFirstAccessPositions(kind))
+            offsets.push_back({position.value_or(0)});
+          return offsets;
+        };
+
+        // The port indices of the accesses of each group.
+        // Example: `[[0, 1], [2]]` for the loads, `[[0, 1], [2, 3]]` for the
+        // stores
+        SmallVector<SmallVector<unsigned>> loadPorts =
+            lsqOp.getPortIndicesPerGroup(MemAccessKind::Load);
+        SmallVector<SmallVector<unsigned>> storePorts =
+            lsqOp.getPortIndicesPerGroup(MemAccessKind::Store);
+
         addString("name", *modName);
         addBoolean("master", ports.interfacePorts.empty());
-        addUnsigned("fifoDepth", genInfo.depth);
-        addUnsigned("fifoDepth_L", genInfo.depthLoad);
-        addUnsigned("fifoDepth_S", genInfo.depthStore);
-        addUnsigned("bufferDepth", genInfo.bufferDepth);
-        addUnsigned("dataWidth", genInfo.dataWidth);
-        addUnsigned("addrWidth", genInfo.addrWidth);
-        addUnsigned("numBBs", genInfo.numGroups);
-        addUnsigned("numLoadPorts", genInfo.numLoads);
-        addUnsigned("numStorePorts", genInfo.numStores);
-        addArrayIntAttr("numLoads", genInfo.loadsPerGroup);
-        addArrayIntAttr("numStores", genInfo.storesPerGroup);
-        addBiArrayIntAttr("loadOffsets", genInfo.loadOffsets);
-        addBiArrayIntAttr("storeOffsets", genInfo.storeOffsets);
-        addBiArrayIntAttr("loadPorts", genInfo.loadPorts);
-        addBiArrayIntAttr("storePorts", genInfo.storePorts);
-        /// Add the attributes needed by the new lsq config file
-        addBiArrayIntAttr("ldOrder", genInfo.ldOrder);
-        addBiArrayIntAttr("ldPortIdx", genInfo.ldPortIdx);
-        addBiArrayIntAttr("stPortIdx", genInfo.stPortIdx);
-        addUnsigned("indexWidth", genInfo.indexWidth);
-        addUnsigned("numLdChannels", genInfo.numLdChannels);
-        addUnsigned("numStChannels", genInfo.numStChannels);
-        addUnsigned("stResp", genInfo.stResp);
-        addUnsigned("groupMulti", genInfo.groupMulti);
-        addUnsigned("pipe0En", genInfo.pipe0En);
-        addUnsigned("pipe1En", genInfo.pipe1En);
-        addUnsigned("pipeCompEn", genInfo.pipeCompEn);
-        addUnsigned("headLagEn", genInfo.headLagEn);
-        addUnsigned("bypassEn", genInfo.bypassEn);
+        // Legacy Chisel generator only: its AXI LSQ has one depth for both
+        // queues
+        addUnsigned("fifoDepth", std::max(loadQueueDepth, storeQueueDepth));
+        addUnsigned("fifoDepth_L", loadQueueDepth);
+        addUnsigned("fifoDepth_S", storeQueueDepth);
+        // Legacy Chisel generator only: depth of the buffers of its AXI
+        // interface
+        addUnsigned("bufferDepth", 0);
+        addUnsigned("dataWidth", ports.dataWidth);
+        addUnsigned("addrWidth", ports.addrWidth);
+        addUnsigned("numBBs", lsqOp.getGroups().size());
+        addUnsigned("numLoadPorts", lsqOp.getLdAddr().size());
+        addUnsigned("numStorePorts", lsqOp.getStAddr().size());
+        addArrayIntAttr("numLoads",
+                        lsqOp.getNumAccessesPerGroup(MemAccessKind::Load));
+        addArrayIntAttr("numStores",
+                        lsqOp.getNumAccessesPerGroup(MemAccessKind::Store));
+        // Legacy Chisel generator only: the padded offsets and port indices
+        addBiArrayIntAttr(
+            "loadOffsets",
+            padToDepth(getOffsets(MemAccessKind::Load), loadQueueDepth));
+        addBiArrayIntAttr(
+            "storeOffsets",
+            padToDepth(getOffsets(MemAccessKind::Store), storeQueueDepth));
+        addBiArrayIntAttr("loadPorts", padToDepth(loadPorts, loadQueueDepth));
+        addBiArrayIntAttr("storePorts",
+                          padToDepth(storePorts, storeQueueDepth));
+        // The parameters of the Python generator. The load order gives, for
+        // each load of each group, the number of stores of the group that
+        // precede it, i.e., the store entries that must complete before the
+        // load is issued.
+        // Example: `[[1, 2], [1]]` (in group 0, one store before ld0 and two
+        // before ld1; in group 1, one store before ld2)
+        addBiArrayIntAttr("ldOrder", lsqOp.getNumStoresBeforeLoads());
+        // The port indices hold the same information as the load and store
+        // ports, without the padding.
+        // Example: the store port indices are `[[0, 1], [2, 3]]` (two stores
+        // in each group), and the load port indices follow the same pattern
+        addBiArrayIntAttr("ldPortIdx", loadPorts);
+        addBiArrayIntAttr("stPortIdx", storePorts);
+        // Number of bits of the ID in the memory interface
+        addUnsigned("indexWidth", llvm::Log2_64_Ceil(loadQueueDepth));
+        // Fixed options of the Python generator: one channel per direction at
+        // the memory interface, no store response channel, one group
+        // allocation per cycle, no pipeline registers, a load queue head
+        // updated with the valid bits, and store-to-load forwarding
+        addUnsigned("numLdChannels", 1);
+        addUnsigned("numStChannels", 1);
+        addUnsigned("stResp", 0);
+        addUnsigned("groupMulti", 0);
+        addUnsigned("pipe0En", 0);
+        addUnsigned("pipe1En", 0);
+        addUnsigned("pipeCompEn", 0);
+        addUnsigned("headLagEn", 0);
+        addUnsigned("bypassEn", 1);
+
+        // An LSQ that has a Banba arch config is generated by Banba
+        std::optional<banba_config::ArchConfigAttr> banbaArchConfig =
+            lsqOp.getBanbaArchConfig();
+
+        // Add presence of arch config as a boolean key
+        // used only for matching in components.json
+        addBoolean("hasBanbaArchConfig", banbaArchConfig.has_value());
+
+        if (banbaArchConfig) {
+          // Build the Banba kernel config from the LSQ op,
+          // providing the name of the RTL unit for this LSQ
+          banba_config::KernelConfigAttr banbaKernelConfig =
+              lsqOp.buildBanbaKernelConfig(*modName);
+
+          // Helper function for serializing an attribute
+          auto serialize = [](Attribute attr) {
+            // String to hold the serialized attribute
+            std::string serialized;
+
+            // Get a stream to use for serializing the attribute
+            llvm::raw_string_ostream stream(serialized);
+
+            // Serialize the attribute using the stream
+            attr.print(stream);
+
+            return serialized;
+          };
+
+          // Add the serialized attributes
+          // as "banbaArchConfig" and "banbaKernelConfig"
+          addString("banbaArchConfig", serialize(*banbaArchConfig));
+          addString("banbaKernelConfig", serialize(banbaKernelConfig));
+        }
       })
       .Default([&](auto) {
         op->emitError() << "Unsupported memory interface type.";
@@ -1813,14 +1878,14 @@ public:
     addTargetMaterialization([&](OpBuilder &builder, Type resultType,
                                  ValueRange inputs, Location loc) -> Value {
       if (inputs.size() != 1)
-        return Value();
+        return nullptr;
       return inputs[0];
     });
 
     addSourceMaterialization([&](OpBuilder &builder, Type resultType,
                                  ValueRange inputs, Location loc) -> Value {
       if (inputs.size() != 1)
-        return Value();
+        return nullptr;
       return inputs[0];
     });
   }
@@ -3741,7 +3806,13 @@ class HandshakeToHWPass
 public:
   using HandshakeToHWBase::HandshakeToHWBase;
 
-  void runDynamaticPass() override {
+  void runOnOperation() override {
+    // Make sure all operation names are unique and haven't changed from what is
+    // cached (if anything is cached)
+    NameAnalysis &namer = getAnalysis<NameAnalysis>();
+    if (!namer.isAnalysisValid())
+      return signalPassFailure();
+
     mlir::ModuleOp modOp = getOperation();
     MLIRContext *ctx = &getContext();
 
@@ -3774,7 +3845,6 @@ public:
     }
 
     // Make sure all operations are named
-    NameAnalysis &namer = getAnalysis<NameAnalysis>();
     namer.nameAllUnnamedOps();
 
     ChannelTypeConverter typeConverter;
@@ -3867,6 +3937,7 @@ public:
         ConvertToHWInstance<handshake::ExtFOp>,
         ConvertToHWInstance<handshake::AbsFOp>,
         ConvertToHWInstance<handshake::AbsIOp>,
+        ConvertToHWInstance<handshake::BitReverseOp>,
         ConvertToHWInstance<handshake::MaxSIOp>,
         ConvertToHWInstance<handshake::MaxUIOp>,
         ConvertToHWInstance<handshake::MinSIOp>,
@@ -3948,9 +4019,11 @@ public:
     for (hw::HWModuleOp circuitOp : toWrap)
       createWrapper(circuitOp, lowerState, builder);
 
-    // At this level all operations already have an intrinsic name so we can
-    // disable our naming system
-    doNotNameOperations();
+    // At this level, operations do not need to follow our naming scheme, so
+    // only verify existing names instead of naming unnamed operations
+    if (failed(namer.walk(NameAnalysis::UnnamedBehavior::DO_NOTHING)))
+      return signalPassFailure();
+    markAnalysesPreserved<NameAnalysis>();
   }
 
 private:

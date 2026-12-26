@@ -98,7 +98,7 @@ struct HandshakeParallelizeRegionsPass
           HandshakeParallelizeRegionsPass> {
   using HandshakeParallelizeRegionsBase::HandshakeParallelizeRegionsBase;
 
-  void runDynamaticPass() override;
+  void runOnOperation() override;
 
 private:
   /// Rewires one group, the `index`th of the attribute, or declines it and
@@ -1082,7 +1082,11 @@ Outcome HandshakeParallelizeRegionsPass::parallelize(
   // queue would be interleaved in whatever order they happen to run.
   for (LSQOp lsq : funcOp.getOps<LSQOp>()) {
     std::optional<unsigned> seen;
-    for (Value in : lsq.getInputs()) {
+    SmallVector<Value> inputs(lsq.getCtrl());
+    llvm::append_range(inputs, lsq.getLdAddr());
+    llvm::append_range(inputs, lsq.getStAddr());
+    llvm::append_range(inputs, lsq.getStData());
+    for (Value in : inputs) {
       Operation *def = in.getDefiningOp();
       if (!def)
         continue;
@@ -1213,7 +1217,13 @@ Outcome HandshakeParallelizeRegionsPass::parallelize(
   return Outcome::DONE;
 }
 
-void HandshakeParallelizeRegionsPass::runDynamaticPass() {
+void HandshakeParallelizeRegionsPass::runOnOperation() {
+  // Make sure all operation names are unique and haven't changed from what is
+  // cached (if anything is cached)
+  NameAnalysis &namer = getAnalysis<NameAnalysis>();
+  if (!namer.isAnalysisValid())
+    return signalPassFailure();
+
   // Functions may sit inside another operation (a streamblocks actor holds
   // its actions' functions), so walk rather than list the module's own.
   SmallVector<handshake::FuncOp> funcOps;
@@ -1244,7 +1254,7 @@ void HandshakeParallelizeRegionsPass::runDynamaticPass() {
 
     // An attribute that does not fit the function fails the pass before any
     // group is rewired.
-    if (failed(checkGroups(funcOp, groups, getAnalysis<NameAnalysis>())))
+    if (failed(checkGroups(funcOp, groups, namer)))
       return signalPassFailure();
 
     // A declined group leaves the attribute: nothing after this pass may take
@@ -1266,4 +1276,10 @@ void HandshakeParallelizeRegionsPass::runDynamaticPass() {
     if (haveArchs)
       buffer::writeFrequenciesAttr(funcOp, archs);
   }
+
+  // Make sure all operation names are still unique and name operations that
+  // do not currently have a name
+  if (failed(namer.walk(NameAnalysis::UnnamedBehavior::NAME)))
+    return signalPassFailure();
+  markAnalysesPreserved<NameAnalysis>();
 }

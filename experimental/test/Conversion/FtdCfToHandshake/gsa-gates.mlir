@@ -12,13 +12,13 @@
 // root selects on %q (false: %w, true: %x2), %w on %p (false: %x0, true: %x1).
 //
 // CHECK-LABEL: handshake.func @pass_through_and_argument(
-// CHECK-DAG:     %[[X2:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %arg1, %arg4
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[W:[a-zA-Z0-9_]+]] = cond_br %arg1, %[[PHI:[0-9]+]]
-// CHECK-DAG:     %[[X1:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %arg0, %arg3
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X0:[a-zA-Z0-9_]+]] = cond_br %arg0, %arg2
-// CHECK-DAG:     %[[PHI]] = mux %arg0 [%[[X0]], %[[X1]]] {ftd.GAMMA
-// CHECK-DAG:     %[[J:[0-9]+]] = mux %arg1 [%[[W]], %[[X2]]] {ftd.GAMMA
-// CHECK:         end {{.*}} %[[J]], %arg5
+// CHECK-DAG:     %[[X2:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %in1, %in4
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[W:[a-zA-Z0-9_]+]] = cond_br %in1, %[[PHI:[0-9]+]]
+// CHECK-DAG:     %[[X1:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %in0, %in3
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X0:[a-zA-Z0-9_]+]] = cond_br %in0, %in2
+// CHECK-DAG:     %[[PHI]] = mux %in0 [%[[X0]], %[[X1]]] {ftd.GAMMA
+// CHECK-DAG:     %[[J:[0-9]+]] = mux %in1 [%[[W]], %[[X2]]] {ftd.GAMMA
+// CHECK:         end {{.*}} %[[J]], %start
 func.func @pass_through_and_argument(%p: i1, %q: i1, %x0: i64, %x1: i64, %x2: i64) -> i64 {
   cf.cond_br %p, ^b3, ^b4(%x0 : i64)
 ^b3:
@@ -35,10 +35,10 @@ func.func @pass_through_and_argument(%p: i1, %q: i1, %x0: i64, %x1: i64, %x2: i6
 // operand, and no gate stands for it.
 //
 // CHECK-LABEL: handshake.func @single_predecessor(
-// CHECK-DAG:     %[[X2:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %arg0, %arg2
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X0:[a-zA-Z0-9_]+]] = cond_br %arg0, %arg1
-// CHECK-DAG:     %[[J:[0-9]+]] = mux %arg0 [%[[X0]], %[[X2]]] {ftd.GAMMA
-// CHECK:         end {{.*}} %[[J]], %arg3
+// CHECK-DAG:     %[[X2:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %in0, %in2
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X0:[a-zA-Z0-9_]+]] = cond_br %in0, %in1
+// CHECK-DAG:     %[[J:[0-9]+]] = mux %in0 [%[[X0]], %[[X2]]] {ftd.GAMMA
+// CHECK:         end {{.*}} %[[J]], %start
 func.func @single_predecessor(%q: i1, %x0: i64, %x2: i64) -> i64 {
   cf.br ^b4(%x0 : i64)
 ^b4(%w: i64):
@@ -52,10 +52,10 @@ func.func @single_predecessor(%q: i1, %x0: i64, %x2: i64) -> i64 {
 // Both predecessors of ^m send %x0: the phi of ^m has a single operand.
 //
 // CHECK-LABEL: handshake.func @same_value(
-// CHECK-DAG:     %[[X1:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %arg1, %arg3
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X0:[a-zA-Z0-9_]+]] = cond_br %arg1, %arg2
-// CHECK-DAG:     %[[J:[0-9]+]] = mux %arg1 [%[[X0]], %[[X1]]] {ftd.GAMMA
-// CHECK:         end {{.*}} %[[J]], %arg4
+// CHECK-DAG:     %[[X1:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %in1, %in3
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X0:[a-zA-Z0-9_]+]] = cond_br %in1, %in2
+// CHECK-DAG:     %[[J:[0-9]+]] = mux %in1 [%[[X0]], %[[X1]]] {ftd.GAMMA
+// CHECK:         end {{.*}} %[[J]], %start
 func.func @same_value(%p: i1, %q: i1, %x0: i64, %x1: i64) -> i64 {
   cf.cond_br %p, ^t, ^f
 ^t:
@@ -75,13 +75,13 @@ func.func @same_value(%p: i1, %q: i1, %x0: i64, %x1: i64) -> i64 {
 // %w, which is %x0, true: %x4).
 //
 // CHECK-LABEL: handshake.func @three_way(
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X4:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %arg4
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X0:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %arg2
-// CHECK-DAG:     %[[X2:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %arg0, %arg3
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[R:[a-zA-Z0-9_]+]] = cond_br %arg0, %arg1
-// CHECK-DAG:     %[[J:[0-9]+]] = mux %arg0 [%[[INNER:[0-9]+]], %[[X2]]] {ftd.GAMMA
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X4:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %in4
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X0:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %in2
+// CHECK-DAG:     %[[X2:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %in0, %in3
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[R:[a-zA-Z0-9_]+]] = cond_br %in0, %in1
+// CHECK-DAG:     %[[J:[0-9]+]] = mux %in0 [%[[INNER:[0-9]+]], %[[X2]]] {ftd.GAMMA
 // CHECK-DAG:     %[[INNER]] = mux %[[R]] [%[[X0]], %[[X4]]] {ftd.GAMMA
-// CHECK:         end {{.*}} %[[J]], %arg5
+// CHECK:         end {{.*}} %[[J]], %start
 func.func @three_way(%q: i1, %r: i1, %x0: i64, %x2: i64, %x4: i64) -> i64 {
   cf.br ^b4(%x0 : i64)
 ^b4(%w: i64):
@@ -105,7 +105,7 @@ func.func @three_way(%q: i1, %r: i1, %x0: i64, %x2: i64, %x4: i64) -> i64 {
 //
 // CHECK-LABEL: handshake.func @latch_sends_value_from_before_loop(
 // CHECK-DAG:     %[[C0:[0-9]+]] = constant %{{[0-9]+}} {{.*}}value = 0 : i32
-// CHECK-DAG:     %[[PR:[0-9]+]] = mux %{{[0-9]+}} [%arg1, %[[P:[a-zA-Z0-9_]+]]] {ftd.regen
+// CHECK-DAG:     %[[PR:[0-9]+]] = mux %{{[0-9]+}} [%in1, %[[P:[a-zA-Z0-9_]+]]] {ftd.regen
 // CHECK-DAG:     %[[P]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[PR]] {
 // CHECK-DAG:     %[[C0R:[0-9]+]] = mux %{{[0-9]+}} [%[[C0]], %[[C0L:[a-zA-Z0-9_]+]]] {ftd.regen
 // CHECK-DAG:     %[[C0L]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[C0R]] {
@@ -115,7 +115,7 @@ func.func @three_way(%q: i1, %r: i1, %x0: i64, %x2: i64, %x4: i64) -> i64 {
 // CHECK-DAG:     %[[LOOP:[0-9]+]] = mux %[[P]] [%[[C0G]], %[[S2G]]] {ftd.GAMMA
 // CHECK-DAG:     %[[S:[0-9]+]] = mux %{{[0-9]+}} [%[[C0]], %[[LOOP]]] {ftd.MU
 // CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[OUT:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %[[S]] {
-// CHECK:         end {{.*}} %[[OUT]], %arg2
+// CHECK:         end {{.*}} %[[OUT]], %start
 func.func @latch_sends_value_from_before_loop(%n: i32, %p: i1) -> i32 {
   %c0 = arith.constant 0 : i32
   %c1 = arith.constant 1 : i32
@@ -142,18 +142,18 @@ func.func @latch_sends_value_from_before_loop(%n: i32, %p: i1) -> i32 {
 // regenerated for the loop and delivered on the side of %a16 that selects it.
 //
 // CHECK-LABEL: handshake.func @skip_mode_params_reduced(
-// CHECK-DAG:     %[[A16R:[0-9]+]] = mux %{{[0-9]+}} [%arg2, %[[A16:[a-zA-Z0-9_]+]]] {ftd.regen
+// CHECK-DAG:     %[[A16R:[0-9]+]] = mux %{{[0-9]+}} [%in2, %[[A16:[a-zA-Z0-9_]+]]] {ftd.regen
 // CHECK-DAG:     %[[A16]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[A16R]] {
-// CHECK-DAG:     %[[A14R:[0-9]+]] = mux %{{[0-9]+}} [%arg1, %[[A14L:[a-zA-Z0-9_]+]]] {ftd.regen
+// CHECK-DAG:     %[[A14R:[0-9]+]] = mux %{{[0-9]+}} [%in1, %[[A14L:[a-zA-Z0-9_]+]]] {ftd.regen
 // CHECK-DAG:     %[[A14L]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[A14R]] {
-// CHECK-DAG:     %[[Z28R:[0-9]+]] = mux %{{[0-9]+}} [%arg3, %[[Z28L:[a-zA-Z0-9_]+]]] {ftd.regen
+// CHECK-DAG:     %[[Z28R:[0-9]+]] = mux %{{[0-9]+}} [%in3, %[[Z28L:[a-zA-Z0-9_]+]]] {ftd.regen
 // CHECK-DAG:     %[[Z28L]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[Z28R]] {
 // CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[A14:[a-zA-Z0-9_]+]] = cond_br %[[A16]], %[[A14L]] {
 // CHECK-DAG:     %[[Z28:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %[[A16]], %[[Z28L]] {
 // CHECK-DAG:     %[[G:[0-9]+]] = mux %[[A16]] [%[[A14]], %[[Z28]]] {ftd.GAMMA
-// CHECK-DAG:     %[[MU:[0-9]+]] = mux %{{[0-9]+}} [%arg4, %[[G]]] {ftd.MU
+// CHECK-DAG:     %[[MU:[0-9]+]] = mux %{{[0-9]+}} [%in4, %[[G]]] {ftd.MU
 // CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[OUT:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %[[MU]] {
-// CHECK:         end {{.*}} %[[OUT]], %arg5
+// CHECK:         end {{.*}} %[[OUT]], %start
 func.func @skip_mode_params_reduced(%a5: i1, %a14: i64, %a16: i1, %z28: i64, %z13: i64) -> i64 {
   cf.br ^bb1(%z13 : i64)
 ^bb1(%acc: i64):
@@ -177,7 +177,7 @@ func.func @skip_mode_params_reduced(%a5: i1, %a14: i64, %a16: i1, %z28: i64, %z1
 //
 // CHECK-LABEL: handshake.func @seventeen_blocks(
 // CHECK-NOT:     constant
-// CHECK:         end {{.*}} %arg3, %arg4
+// CHECK:         end {{.*}} %in3, %start
 func.func @seventeen_blocks(%a0: i1, %a12: i1, %a23: i1, %z9: i33) -> i33 {
   cf.cond_br %a0, ^bb1, ^bb2
 ^bb1:
@@ -222,9 +222,9 @@ func.func @seventeen_blocks(%a0: i1, %a12: i1, %a23: i1, %z9: i33) -> i33 {
 // regeneration and the branch on the gamma's own select.
 //
 // CHECK-LABEL: handshake.func @keep(
-// CHECK-DAG:     %[[K:[0-9]+]] = mux %{{[0-9]+}} [%arg2, %[[G:[0-9]+]]] {ftd.MU
-// CHECK-DAG:     %[[PR:[0-9]+]] = mux %{{[0-9]+}} [%arg1, %[[P:[a-zA-Z0-9_]+]]] {ftd.regen
-// CHECK-DAG:     %[[XR:[0-9]+]] = mux %{{[0-9]+}} [%arg2, %[[XL:[a-zA-Z0-9_]+]]] {ftd.regen
+// CHECK-DAG:     %[[K:[0-9]+]] = mux %{{[0-9]+}} [%in2, %[[G:[0-9]+]]] {ftd.MU
+// CHECK-DAG:     %[[PR:[0-9]+]] = mux %{{[0-9]+}} [%in1, %[[P:[a-zA-Z0-9_]+]]] {ftd.regen
+// CHECK-DAG:     %[[XR:[0-9]+]] = mux %{{[0-9]+}} [%in2, %[[XL:[a-zA-Z0-9_]+]]] {ftd.regen
 // CHECK-DAG:     %[[P]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[PR]] {
 // CHECK-DAG:     %[[XL]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[XR]] {
 // CHECK-DAG:     %[[KL:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[K]] {
@@ -252,9 +252,9 @@ func.func @keep(%n: i32, %p: i1, %x: i32) -> i32 {
 }
 
 // CHECK-LABEL: handshake.func @loopx(
-// CHECK-DAG:     %[[S:[0-9]+]] = mux %{{[0-9]+}} [%arg2, %[[G:[0-9]+]]] {ftd.MU
-// CHECK-DAG:     %[[PR:[0-9]+]] = mux %{{[0-9]+}} [%arg1, %[[P:[a-zA-Z0-9_]+]]] {ftd.regen
-// CHECK-DAG:     %[[XR:[0-9]+]] = mux %{{[0-9]+}} [%arg2, %[[XL:[a-zA-Z0-9_]+]]] {ftd.regen
+// CHECK-DAG:     %[[S:[0-9]+]] = mux %{{[0-9]+}} [%in2, %[[G:[0-9]+]]] {ftd.MU
+// CHECK-DAG:     %[[PR:[0-9]+]] = mux %{{[0-9]+}} [%in1, %[[P:[a-zA-Z0-9_]+]]] {ftd.regen
+// CHECK-DAG:     %[[XR:[0-9]+]] = mux %{{[0-9]+}} [%in2, %[[XL:[a-zA-Z0-9_]+]]] {ftd.regen
 // CHECK-DAG:     %[[P]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[PR]] {
 // CHECK-DAG:     %[[XL]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[XR]] {
 // CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[XG:[a-zA-Z0-9_]+]] = cond_br %[[P]], %[[XL]] {
@@ -262,7 +262,7 @@ func.func @keep(%n: i32, %p: i1, %x: i32) -> i32 {
 // CHECK-DAG:     %[[S2]] = addi
 // CHECK-DAG:     %[[G]] = mux %[[P]] [%[[XG]], %[[S2G]]] {ftd.GAMMA
 // CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[OUT:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %[[S]] {
-// CHECK:         end {{.*}} %[[OUT]], %arg3
+// CHECK:         end {{.*}} %[[OUT]], %start
 func.func @loopx(%n: i32, %p: i1, %x: i32) -> i32 {
   %c0 = arith.constant 0 : i32
   %c1 = arith.constant 1 : i32
@@ -283,15 +283,14 @@ func.func @loopx(%n: i32, %p: i1, %x: i32) -> i32 {
 }
 
 // CHECK-LABEL: handshake.func @ml(
-// CHECK-DAG:     %[[S:[0-9]+]] = mux %{{[0-9]+}} [%arg3, %[[G:[0-9]+]]] {ftd.MU
+// CHECK-DAG:     %[[S:[0-9]+]] = mux %{{[0-9]+}} [%in3, %[[G:[0-9]+]]] {ftd.MU
 // CHECK-DAG:     %[[G]] = mux %[[P:[a-zA-Z0-9_]+]] [%[[GQ:[0-9]+]], %[[X1:[a-zA-Z0-9_]+]]] {ftd.GAMMA
-// CHECK-DAG:     %[[GQ]] = mux %{{[a-zA-Z0-9_]+}} [%[[X3:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}}] {ftd.GAMMA
-// CHECK-DAG:     %[[X1]], %{{[a-zA-Z0-9_]+}} = cond_br %[[P]], %[[X1L:[a-zA-Z0-9_]+]] {
-// CHECK-DAG:     %[[X1L]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[X1R:[0-9]+]] {
-// CHECK-DAG:     %[[X1R]] = mux %{{[0-9]+}} [%arg3, %{{[a-zA-Z0-9_]+}}] {ftd.regen
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X3]] = cond_br %{{[0-9]+}}, %[[X3L:[a-zA-Z0-9_]+]] {
-// CHECK-DAG:     %[[X3L]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[X3R:[0-9]+]] {
-// CHECK-DAG:     %[[X3R]] = mux %{{[0-9]+}} [%arg3, %{{[a-zA-Z0-9_]+}}] {ftd.regen
+// CHECK-DAG:     %[[GQ]] = mux %[[Q:[a-zA-Z0-9_]+]] [%[[X3:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}}] {ftd.GAMMA
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[Q]] = cond_br %[[P]], %{{[a-zA-Z0-9_]+}} {
+// CHECK-DAG:     %[[X1]], %[[X23:[a-zA-Z0-9_]+]] = cond_br %[[P]], %[[XL:[a-zA-Z0-9_]+]] {
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X3]] = cond_br %[[Q]], %[[X23]] {
+// CHECK-DAG:     %[[XL]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[XR:[0-9]+]] {
+// CHECK-DAG:     %[[XR]] = mux %{{[0-9]+}} [%in3, %[[XL]]] {ftd.regen
 // CHECK:         end
 func.func @ml(%n: i32, %p: i1, %q: i1, %x: i32) -> i32 {
   %c0 = arith.constant 0 : i32
@@ -355,7 +354,7 @@ func.func @nest2(%n: i32, %m: i32, %p: i1) -> i32 {
 // one: %x is regenerated for the outer loop only.
 //
 // CHECK-LABEL: handshake.func @nest3(
-// CHECK-DAG:     %[[XR:[0-9]+]] = mux %{{[0-9]+}} [%arg2, %[[XL:[a-zA-Z0-9_]+]]] {ftd.regen, handshake.bb = 1
+// CHECK-DAG:     %[[XR:[0-9]+]] = mux %{{[0-9]+}} [%in2, %[[XL:[a-zA-Z0-9_]+]]] {ftd.regen, handshake.bb = 1
 // CHECK-DAG:     %[[XL]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[XR]] {handshake.bb = 1
 // CHECK-DAG:     %{{[0-9]+}} = mux %{{[0-9]+}} [%[[XL]], %{{[0-9]+}}] {ftd.MU, handshake.bb = 2
 // CHECK:         end
@@ -387,12 +386,12 @@ func.func @nest3(%n: i32, %m: i32, %x: i32) -> i32 {
 // true: %x2).
 //
 // CHECK-LABEL: handshake.func @double_edge(
-// CHECK-DAG:     %[[R:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %arg0, %arg1 {
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X2:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %arg3 {
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X3:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %arg4 {
-// CHECK-DAG:     %[[J:[0-9]+]] = mux %arg0 [%{{[a-zA-Z0-9_]+}}, %[[B7:[0-9]+]]] {ftd.GAMMA
+// CHECK-DAG:     %[[R:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %in0, %in1 {
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X2:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %in3 {
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X3:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %in4 {
+// CHECK-DAG:     %[[J:[0-9]+]] = mux %in0 [%{{[a-zA-Z0-9_]+}}, %[[B7:[0-9]+]]] {ftd.GAMMA
 // CHECK-DAG:     %[[B7]] = mux %[[R]] [%[[X3]], %[[X2]]] {ftd.GAMMA
-// CHECK:         end {{.*}} %[[J]], %arg5
+// CHECK:         end {{.*}} %[[J]], %start
 func.func @double_edge(%q: i1, %r: i1, %x0: i64, %x2: i64, %x3: i64) -> i64 {
   %y0 = arith.addi %x0, %x0 : i64
   cf.cond_br %q, ^b7, ^b8
@@ -407,14 +406,14 @@ func.func @double_edge(%q: i1, %r: i1, %x0: i64, %x2: i64, %x3: i64) -> i64 {
 // The same edge after a pass-through and an argument joined (r2e).
 //
 // CHECK-LABEL: handshake.func @double_edge_after_pass_through(
-// CHECK-DAG:     %[[R:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %arg1, %arg2 {
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X2:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %arg5 {
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X3:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %arg6 {
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[W:[a-zA-Z0-9_]+]] = cond_br %arg1, %[[PHI:[0-9]+]] {
-// CHECK-DAG:     %[[PHI]] = mux %arg0 [%{{[a-zA-Z0-9_]+}}, %{{[a-zA-Z0-9_]+}}] {ftd.GAMMA
-// CHECK-DAG:     %[[J:[0-9]+]] = mux %arg1 [%[[W]], %[[B7:[0-9]+]]] {ftd.GAMMA
+// CHECK-DAG:     %[[R:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %in1, %in2 {
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X2:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %in5 {
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X3:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %in6 {
+// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[W:[a-zA-Z0-9_]+]] = cond_br %in1, %[[PHI:[0-9]+]] {
+// CHECK-DAG:     %[[PHI]] = mux %in0 [%{{[a-zA-Z0-9_]+}}, %{{[a-zA-Z0-9_]+}}] {ftd.GAMMA
+// CHECK-DAG:     %[[J:[0-9]+]] = mux %in1 [%[[W]], %[[B7:[0-9]+]]] {ftd.GAMMA
 // CHECK-DAG:     %[[B7]] = mux %[[R]] [%[[X3]], %[[X2]]] {ftd.GAMMA
-// CHECK:         end {{.*}} %[[J]], %arg7
+// CHECK:         end {{.*}} %[[J]], %start
 func.func @double_edge_after_pass_through(%p: i1, %q: i1, %r: i1, %x0: i64, %x1: i64, %x2: i64, %x3: i64) -> i64 {
   cf.cond_br %p, ^b3, ^b4(%x0 : i64)
 ^b3:
@@ -434,7 +433,7 @@ func.func @double_edge_after_pass_through(%p: i1, %q: i1, %r: i1, %x0: i64, %x1:
 //
 // CHECK-LABEL: handshake.func @pre(
 // CHECK-DAG:     %{{[0-9]+}} = mux %{{[0-9]+}} [%[[G:[0-9]+]], %{{[0-9]+}}] {ftd.MU, handshake.bb = 5
-// CHECK-DAG:     %[[XR:[0-9]+]] = mux %{{[0-9]+}} [%arg3, %[[XL:[a-zA-Z0-9_]+]]] {ftd.regen, handshake.bb = 1
+// CHECK-DAG:     %[[XR:[0-9]+]] = mux %{{[0-9]+}} [%in3, %[[XL:[a-zA-Z0-9_]+]]] {ftd.regen, handshake.bb = 1
 // CHECK-DAG:     %[[XL]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[XR]] {handshake.bb = 1
 // CHECK-DAG:     %[[XG:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %[[P:[a-zA-Z0-9_]+]], %[[XL]] {
 // CHECK-DAG:     %[[G]] = mux %[[P]] [%{{[a-zA-Z0-9_]+}}, %[[XG]]] {ftd.GAMMA, handshake.bb = 4
@@ -469,7 +468,7 @@ func.func @pre(%n: i32, %m: i32, %p: i1, %x: i32) -> i32 {
 
 // CHECK-LABEL: handshake.func @seqpre(
 // CHECK-DAG:     %{{[0-9]+}} = mux %{{[0-9]+}} [%[[G:[0-9]+]], %{{[0-9]+}}] {ftd.MU, handshake.bb = 5
-// CHECK-DAG:     %[[XR:[0-9]+]] = mux %{{[0-9]+}} [%arg2, %[[XL:[a-zA-Z0-9_]+]]] {ftd.regen, handshake.bb = 1
+// CHECK-DAG:     %[[XR:[0-9]+]] = mux %{{[0-9]+}} [%in2, %[[XL:[a-zA-Z0-9_]+]]] {ftd.regen, handshake.bb = 1
 // CHECK-DAG:     %[[XL]], %{{[a-zA-Z0-9_]+}} = cond_br %{{[0-9]+}}, %[[XR]] {handshake.bb = 1
 // CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[XG:[a-zA-Z0-9_]+]] = cond_br %[[S:[a-zA-Z0-9_]+]], %[[XL]] {
 // CHECK-DAG:     %[[G]] = mux %[[S]] [%[[XG]], %{{[a-zA-Z0-9_]+}}] {ftd.GAMMA, handshake.bb = 4

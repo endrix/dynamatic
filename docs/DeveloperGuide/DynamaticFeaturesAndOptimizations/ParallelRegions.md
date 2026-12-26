@@ -184,7 +184,7 @@ and nothing to enforce.
 
 ## In the flow
 
-`compile --parallel-regions` in the frontend (`PARALLEL_REGIONS`, the 20th
+`compile --parallel-regions` in the frontend (`PARALLEL_REGIONS`, the 21st
 argument of `compile.sh`) runs the analysis before `lower-cf-to-handshake`
 and the transformation right after `handshake-replace-memory-interfaces`,
 before `handshake-materialize`. With a profile-driven buffer placement the

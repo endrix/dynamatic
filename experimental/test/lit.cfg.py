@@ -12,7 +12,10 @@ from lit.llvm import llvm_config
 # name: The name of this test suite.
 config.name = "DynamaticExperimental"
 
-config.test_format = lit.formats.ShTest(not llvm_config.use_lit_shell)
+# Run the RUN lines with lit's internal shell rather than an external one (e.g.,
+# bash): lit deprecates the external shell as of LLVM 23 and removes it in
+# LLVM 24
+config.test_format = lit.formats.ShTest(execute_external=False)
 
 # suffixes: A list of file extensions to treat as test files.
 config.suffixes = [".mlir"]
@@ -39,7 +42,7 @@ llvm_config.with_environment("PATH", config.llvm_tools_dir, append_path=True)
 
 tool_dirs = [config.dynamatic_tools_dir,
              config.mlir_tools_dir, config.llvm_tools_dir]
-tools = ["dynamatic-opt"]
+tools = ["dynamatic-opt", "exp-frequency-profiler"]
 
 llvm_config.add_tool_substitutions(tools, tool_dirs)
 
@@ -48,4 +51,3 @@ llvm_config.add_tool_substitutions(tools, tool_dirs)
 profiler = lit.util.which("exp-frequency-profiler", config.dynamatic_tools_dir)
 if profiler:
     config.available_features.add("exp-frequency-profiler")
-    config.substitutions.append(("exp-frequency-profiler", profiler))

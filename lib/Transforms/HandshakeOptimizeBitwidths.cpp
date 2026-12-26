@@ -269,6 +269,8 @@ static unsigned getUsefulResultWidth(ChannelVal val) {
     unsigned truncWidth = truncOp.getOut().getType().getDataBitWidth();
     maxWidth = std::max(maxWidth.value_or(0), truncWidth);
   }
+  // A value whose data no user needs is still carried by a channel, which
+  // needs at least one bit
   return std::max(maxWidth.value_or(0), 1u);
 }
 
@@ -1524,7 +1526,8 @@ struct ArithSelect : public OpRewritePattern<handshake::SelectOp> {
     Value newRhs = modBitWidth(rhsExtValue, optWidth, rewriter);
     rewriter.setInsertionPoint(selectOp);
     auto newOp = handshake::SelectOp::create(
-        rewriter, selectOp.getLoc(), selectOp.getCondition(), newLhs, newRhs);
+        rewriter, selectOp.getLoc(), selectOp.getCondition(), newLhs, newRhs,
+        selectOp.getAntitokenDepthAttr());
     Value newRes = modBitWidth({newOp.getResult(), lhsExtValue.getExtType()},
                                resWidth, rewriter);
     inheritBB(selectOp, newOp);
@@ -2228,14 +2231,21 @@ struct HandshakeOptimizeBitwidthsPass
           HandshakeOptimizeBitwidthsPass> {
   using HandshakeOptimizeBitwidthsBase::HandshakeOptimizeBitwidthsBase;
 
-  void runDynamaticPass() override {
+  void runOnOperation() override {
+    // Make sure all operation names are unique and haven't changed from what is
+    // cached (if anything is cached)
+    NameAnalysis &namer = getAnalysis<NameAnalysis>();
+    if (!namer.isAnalysisValid())
+      return signalPassFailure();
+
     auto *ctx = &getContext();
     mlir::ModuleOp modOp = getOperation();
 
     // Create greedy config for all optimization passes
     mlir::GreedyRewriteConfig config;
     config.setUseTopDownTraversal(true);
-    config.setRegionSimplificationLevel(GreedySimplifyRegionLevel::Disabled);
+    config.setRegionSimplificationLevel(
+        mlir::GreedySimplifyRegionLevel::Disabled);
 
     // Some optimizations do not need to be applied iteratively. We include
     // patterns to downgrade control merges and muxes with useless indices into
@@ -2276,6 +2286,12 @@ struct HandshakeOptimizeBitwidthsPass
           return signalPassFailure();
       while (fwChanged || bwChanged);
     }
+
+    // Make sure all operation names are still unique and name operations that
+    // do not currently have a name
+    if (failed(namer.walk(NameAnalysis::UnnamedBehavior::NAME)))
+      return signalPassFailure();
+    markAnalysesPreserved<NameAnalysis>();
   }
 
 private:

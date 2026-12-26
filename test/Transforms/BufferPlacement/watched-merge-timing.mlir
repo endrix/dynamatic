@@ -17,16 +17,16 @@
 // RUN: dynamatic-opt %s --handshake-place-buffers="algorithm=fpl22 solver=cbc timeout=30 target-period=4.0 timing-models=%dynamatic_src_root/data/components.json spec-timing-models=%dynamatic_src_root/data/spec-timing.json" --remove-operation-names 2>/dev/null | FileCheck %s --check-prefix=LOOSE
 
 // CHECK-LABEL: handshake.func @merges
-// CHECK:       %[[M:.*]], %{{.*}} = watched_merge %arg0, %arg1
+// CHECK:       %[[M:.*]], %{{.*}} = watched_merge %a, %b
 // CHECK:       %[[B:.*]] = buffer %[[M]]
-// CHECK:       watched_merge %{{.*}}, %arg2
+// CHECK:       watched_merge %{{.*}}, %c {
 
 // (`end %`: the function's own line names its result "end" too, and a
 // plain `end` would match there, leaving nothing for the NOT to look at.)
 // LOOSE-LABEL: handshake.func @merges
-// LOOSE:       %[[M:.*]], %{{.*}} = watched_merge %arg0, %arg1
+// LOOSE:       %[[M:.*]], %{{.*}} = watched_merge %a, %b
 // LOOSE-NOT:   buffer
-// LOOSE:       watched_merge %[[M]], %arg2
+// LOOSE:       watched_merge %[[M]], %c {
 // LOOSE:       end %
 handshake.func @merges(%a: !handshake.channel<i8>, %b: !handshake.channel<i8>,
                        %c: !handshake.channel<i8>, %start: !handshake.control<>, ...)

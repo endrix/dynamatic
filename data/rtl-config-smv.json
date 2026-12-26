@@ -265,14 +265,18 @@
   {
     "name": "handshake.select",
     "parameters": [
+      {"name": "ANTITOKEN_DEPTH", "type": "unsigned"},
       {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t select -p bitwidth=$BITWIDTH kill_reset=$KILL_RESET",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t select -p bitwidth=$BITWIDTH antitoken_depth=$ANTITOKEN_DEPTH kill_reset=$KILL_RESET",
     "hdl": "smv"
   },
   {
     "name": "handshake.select",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t select -p bitwidth=$BITWIDTH",
+    "parameters": [
+      {"name": "ANTITOKEN_DEPTH", "type": "unsigned"}
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t select -p bitwidth=$BITWIDTH antitoken_depth=$ANTITOKEN_DEPTH",
     "hdl": "smv"
   },
   {
@@ -308,45 +312,50 @@
     "parameters": [
       { "name": "NUM_CONTROLS", "type": "unsigned"},
       { "name": "NUM_LOADS", "type": "unsigned"},
-      { "name": "NUM_STORES", "type": "unsigned"},
-      { "name": "SMV_INPUT_SYMBOLS", "type": "string"}
+      { "name": "NUM_STORES", "type": "unsigned"}
     ],  
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t memory_controller -p num_controls=$NUM_CONTROLS num_loads=$NUM_LOADS num_stores=$NUM_STORES data_bitwidth=$DATA_BITWIDTH addr_bitwidth=$ADDR_BITWIDTH smv_input_symbols='\"$SMV_INPUT_SYMBOLS\"'",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t memory_controller -p num_controls=$NUM_CONTROLS num_loads=$NUM_LOADS num_stores=$NUM_STORES data_bitwidth=$DATA_BITWIDTH addr_bitwidth=$ADDR_BITWIDTH",
     "hdl": "smv"
   },
   {
     "name": "handshake.absf",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t absf --abstract-data -p latency=0 is_double=$IS_DOUBLE",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t absf --abstract-data -p latency=0 bitwidth=$BITWIDTH",
     "hdl": "smv"
   },
   {
     "name": "handshake.addf",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       {"name": "DATA_TYPE", "type": "dataflow", "data-eq": 64, "extra-eq": 0},
       {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t addf --abstract-data -p latency=12 is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t addf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
     "hdl": "smv"
   },
   {
     "name": "handshake.addf",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 64, "extra-eq": 0 }
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t addf --abstract-data -p latency=12 is_double=$IS_DOUBLE",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t addf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE",
     "hdl": "smv"
   },
   {
     "name": "handshake.addf",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t addf --abstract-data -p latency=9 is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t addf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
     "hdl": "smv"
   },
   {
     "name": "handshake.addf",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t addf --abstract-data -p latency=9 is_double=$IS_DOUBLE",
+    "parameters": [
+      {"name": "LATENCY", "type": "unsigned"}
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t addf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE",
     "hdl": "smv"
   },
   {
@@ -357,6 +366,11 @@
   {
     "name": "handshake.andi",
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t andi --abstract-data -p latency=0 bitwidth=$BITWIDTH",
+    "hdl": "smv"
+  },
+  {
+    "name": "handshake.bitreverse",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t bitreverse --abstract-data -p latency=0 bitwidth=$BITWIDTH",
     "hdl": "smv"
   },
   {
@@ -387,48 +401,56 @@
   {
     "name": "handshake.divf",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       {"name": "DATA_TYPE", "type": "dataflow", "data-eq": 64, "extra-eq": 0},
       {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divf --abstract-data -p latency=36 is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
     "hdl": "smv"
   },
   {
     "name": "handshake.divf",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 64, "extra-eq": 0 }
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divf --abstract-data -p latency=36 is_double=$IS_DOUBLE",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE",
     "hdl": "smv"
   },
   {
     "name": "handshake.divf",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divf --abstract-data -p latency=29 is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
     "hdl": "smv"
   },
   {
     "name": "handshake.divf",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divf --abstract-data -p latency=29 is_double=$IS_DOUBLE",
+    "parameters": [
+      {"name": "LATENCY", "type": "unsigned"}
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE",
     "hdl": "smv"
   },
   {
     "name": "handshake.divsi",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       {"name": "IMPL", "type": "string", "eq": "pipelined"},
       {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divsi --abstract-data -p latency=35 bitwidth=$BITWIDTH kill_reset=$KILL_RESET",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divsi --abstract-data -p latency=$LATENCY bitwidth=$BITWIDTH kill_reset=$KILL_RESET",
     "hdl": "smv"
   },
   {
     "name": "handshake.divsi",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       {"name": "IMPL", "type": "string", "eq": "pipelined"}
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divsi --abstract-data -p latency=35 bitwidth=$BITWIDTH",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divsi --abstract-data -p latency=$LATENCY bitwidth=$BITWIDTH",
     "hdl": "smv"
   },
   {
@@ -482,14 +504,18 @@
   {
     "name": "handshake.fptosi",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t fptosi --abstract-data -p latency=5 bitwidth=$BITWIDTH kill_reset=$KILL_RESET",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t fptosi --abstract-data -p latency=$LATENCY bitwidth=$BITWIDTH kill_reset=$KILL_RESET",
     "hdl": "smv"
   },
   {
     "name": "handshake.fptosi",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t fptosi --abstract-data -p latency=5 bitwidth=$BITWIDTH",
+    "parameters": [
+      {"name": "LATENCY", "type": "unsigned"}
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t fptosi --abstract-data -p latency=$LATENCY bitwidth=$BITWIDTH",
     "hdl": "smv"
   },
   {
@@ -506,6 +532,11 @@
     "hdl": "smv"
   },
   {
+    "name": "handshake.maxsi",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t maxsi --abstract-data -p latency=0 bitwidth=$BITWIDTH",
+    "hdl": "smv"
+  },
+  {
     "name": "handshake.minimumf",
     "parameters": [
       {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
@@ -519,16 +550,25 @@
     "hdl": "smv"
   },
   {
-    "name": "handshake.mulf",
-    "parameters": [
-      {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t mulf --abstract-data -p latency=4 is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
+    "name": "handshake.minsi",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t minsi --abstract-data -p latency=0 bitwidth=$BITWIDTH",
     "hdl": "smv"
   },
   {
     "name": "handshake.mulf",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t mulf --abstract-data -p latency=4 is_double=$IS_DOUBLE",
+    "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
+      {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t mulf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
+    "hdl": "smv"
+  },
+  {
+    "name": "handshake.mulf",
+    "parameters": [
+      {"name": "LATENCY", "type": "unsigned"}
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t mulf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE",
     "hdl": "smv"
   },
   {
@@ -562,8 +602,8 @@
     "hdl": "smv"
   },
   {
-    "name": "handshake.not",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t not --abstract-data -p latency=0 is_double=$IS_DOUBLE",
+    "name": "handshake.noti",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t noti --abstract-data -p latency=0 bitwidth=$BITWIDTH",
     "hdl": "smv"
   },
   {
@@ -589,44 +629,54 @@
   {
     "name": "handshake.sitofp",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t sitofp --abstract-data -p latency=5 bitwidth=$BITWIDTH kill_reset=$KILL_RESET",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t sitofp --abstract-data -p latency=$LATENCY bitwidth=$OUTPUT_BITWIDTH kill_reset=$KILL_RESET",
     "hdl": "smv"
   },
   {
     "name": "handshake.sitofp",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t sitofp --abstract-data -p latency=5 bitwidth=$BITWIDTH",
+    "parameters": [
+      {"name": "LATENCY", "type": "unsigned"}
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t sitofp --abstract-data -p latency=$LATENCY bitwidth=$OUTPUT_BITWIDTH",
     "hdl": "smv"
   },
   {
     "name": "handshake.subf",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       {"name": "DATA_TYPE", "type": "dataflow", "data-eq": 64, "extra-eq": 0},
       {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t subf --abstract-data -p latency=12 is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t subf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
     "hdl": "smv"
   },
   {
     "name": "handshake.subf",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 64, "extra-eq": 0 }
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t subf --abstract-data -p latency=12 is_double=$IS_DOUBLE",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t subf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE",
     "hdl": "smv"
   },
   {
     "name": "handshake.subf",
     "parameters": [
+      {"name": "LATENCY", "type": "unsigned"},
       {"name": "KILL_RESET", "type": "unsigned", "eq": 1}
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t subf --abstract-data -p latency=9 is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t subf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE kill_reset=$KILL_RESET",
     "hdl": "smv"
   },
   {
     "name": "handshake.subf",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t subf --abstract-data -p latency=9 is_double=$IS_DOUBLE",
+    "parameters": [
+      {"name": "LATENCY", "type": "unsigned"}
+    ],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t subf --abstract-data -p latency=$LATENCY is_double=$IS_DOUBLE",
     "hdl": "smv"
   },
   {
@@ -650,6 +700,12 @@
   {
     "name": "handshake.trunci",
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t trunci --abstract-data -p latency=0 input_bitwidth=$INPUT_BITWIDTH output_bitwidth=$OUTPUT_BITWIDTH",
+    "hdl": "smv"
+  },
+  {
+    "name": "handshake.uitofp",
+    "parameters": [{ "name": "LATENCY", "type": "unsigned" }],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t uitofp --abstract-data -p latency=$LATENCY bitwidth=$OUTPUT_BITWIDTH",
     "hdl": "smv"
   },
   {

@@ -25,7 +25,7 @@ handshake.func @chain(%arg: !handshake.channel<i8>, %dec: !handshake.channel<i3>
   %narrow = arith.trunci %wide : i8 to i2
   %addr = bundle %ctrl, %narrow : _ to <i2>
   %ldAddr, %ldData = load [%addr] %memData {handshake.bb = 0 : ui32, handshake.kill_domain = 0 : ui32} : <i2>, <i8>, <i2>, <i8>
-  %memData, %memEnd = mem_controller [%mem : memref<4xi8>] %memStart (%ldAddr) %ctrlEnd {connectedBlocks = [0 : i32]} : (!handshake.channel<i2>) -> !handshake.channel<i8>
+  %memData, %memEnd = mem_controller[%mem : memref<4xi8>] start(%memStart) groups(bb0: [load(%ldAddr)]) end(%ctrlEnd) : <i2>, <i8>
   %c = trunci %ldData {handshake.kill_domain = 0 : ui32} : <i8> to <i1>
   %decision, %kill = commit %dec : <i3>
   %flag = stand_in %c, %kill : <i1>

@@ -646,8 +646,6 @@ static ftd::ShadowCFG buildShadowFromCapturedTopology(
 static LogicalResult runPostCmergeFtd(handshake::FuncOp funcOp,
                                       MLIRContext *ctx,
                                       bool resolveCondPlaceholders) {
-  // A `ConversionPatternRewriter` can no longer be constructed outside of a
-  // dialect conversion; the helpers below only need a plain `PatternRewriter`.
   PatternRewriter rewriter(ctx);
 
   experimental::cfg::markBasicBlocks(funcOp, rewriter);
@@ -700,8 +698,6 @@ static LogicalResult runPostCmergeFtd(handshake::FuncOp funcOp,
 static LogicalResult applyStraightToQueue(handshake::FuncOp funcOp,
                                           MLIRContext *ctx) {
 
-  // A `ConversionPatternRewriter` can no longer be constructed outside of a
-  // dialect conversion; the helpers below only need a plain `PatternRewriter`.
   PatternRewriter rewriter(ctx);
 
   // Return if there are no LSQs in the function
@@ -773,13 +769,25 @@ struct HandshakeStraightToQueuePass
     : public dynamatic::experimental::impl::HandshakeStraightToQueueBase<
           HandshakeStraightToQueuePass> {
 
-  void runDynamaticPass() override {
+  void runOnOperation() override {
+    // Make sure all operation names are unique and haven't changed from what is
+    // cached (if anything is cached)
+    NameAnalysis &namer = getAnalysis<NameAnalysis>();
+    if (!namer.isAnalysisValid())
+      return signalPassFailure();
+
     MLIRContext *ctx = &getContext();
     mlir::ModuleOp module = getOperation();
 
     for (auto funcOp : module.getOps<handshake::FuncOp>())
       if (failed(applyStraightToQueue(funcOp, ctx)))
         signalPassFailure();
+
+    // Make sure all operation names are still unique and name operations that
+    // do not currently have a name
+    if (failed(namer.walk(NameAnalysis::UnnamedBehavior::NAME)))
+      return signalPassFailure();
+    markAnalysesPreserved<NameAnalysis>();
   };
 };
 } // namespace

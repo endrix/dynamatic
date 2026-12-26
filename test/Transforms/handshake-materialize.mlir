@@ -2,14 +2,13 @@
 // RUN: dynamatic-opt --handshake-materialize --remove-operation-names %s --split-input-file | FileCheck %s
 
 // CHECK-LABEL:   handshake.func @forkArgument(
-// CHECK-SAME:                                 %[[VAL_0:.*]]: !handshake.channel<i32>,
-// CHECK-SAME:                                 %[[VAL_1:.*]]: !handshake.control<>, ...) -> !handshake.channel<i32> attributes {argNames = ["toFork", "start"], resNames = ["out0"]} {
+// CHECK-SAME:     %[[VAL_0:.*]]: <i32>, %[[VAL_1:.*]]: <>) -> (out0: <i32>) {
 // CHECK:           sink %[[VAL_1]] : <>
 // CHECK:           %[[VAL_2:.*]]:2 = fork [2] %[[VAL_0]] : <i32>
 // CHECK:           %[[VAL_3:.*]] = addi %[[VAL_2]]#0, %[[VAL_2]]#1 : <i32>
 // CHECK:           end %[[VAL_3]] : <i32>
 // CHECK:         }
-handshake.func @forkArgument(%toFork : !handshake.channel<i32>, %start: !handshake.control<>) -> !handshake.channel<i32> {
+handshake.func @forkArgument(%toFork: <i32>, %start: <>) -> (<i32>) {
   %add = addi %toFork, %toFork : <i32>
   end %add : <i32>
 }
@@ -17,25 +16,24 @@ handshake.func @forkArgument(%toFork : !handshake.channel<i32>, %start: !handsha
 // -----
 
 // CHECK-LABEL:   handshake.func @sinkArgument(
-// CHECK-SAME:                                 %[[VAL_0:.*]]: !handshake.channel<i32>,
-// CHECK-SAME:                                 %[[VAL_1:.*]]: !handshake.control<>, ...) -> !handshake.control<> attributes {argNames = ["toSink", "start"], resNames = ["out0"]} {
+// CHECK-SAME:     %[[VAL_0:.*]]: <i32>, %[[VAL_1:.*]]: <>) -> (out0: <>) {
 // CHECK:           sink %[[VAL_0]] : <i32>
 // CHECK:           end %[[VAL_1]] : <>
 // CHECK:         }
-handshake.func @sinkArgument(%toSink : !handshake.channel<i32>, %start: !handshake.control<>) -> !handshake.control<> {
+handshake.func @sinkArgument(%toSink: <i32>, %start: <>) -> (<>) {
   end %start : <>
 }
 
 // -----
 
 // CHECK-LABEL:   handshake.func @forkResult(
-// CHECK-SAME:                               %[[VAL_0:.*]]: !handshake.control<>, ...) -> !handshake.channel<i32> attributes {argNames = ["start"], resNames = ["out0"]} {
+// CHECK-SAME:     %[[VAL_0:.*]]: <>) -> (out0: <i32>) {
 // CHECK:           %[[VAL_1:.*]] = constant %[[VAL_0]] {value = 42 : i32} : <>, <i32>
 // CHECK:           %[[VAL_2:.*]]:2 = fork [2] %[[VAL_1]] : <i32>
 // CHECK:           %[[VAL_3:.*]] = addi %[[VAL_2]]#0, %[[VAL_2]]#1 : <i32>
 // CHECK:           end %[[VAL_3]] : <i32>
 // CHECK:         }
-handshake.func @forkResult(%start: !handshake.control<>) -> !handshake.channel<i32> {
+handshake.func @forkResult(%start: <>) -> (<i32>) {
   %cst = constant %start {value = 42 : i32 } : <>, <i32>
   %add = addi %cst, %cst : <i32>
   end %add : <i32>
@@ -44,12 +42,12 @@ handshake.func @forkResult(%start: !handshake.control<>) -> !handshake.channel<i
 // -----
 
 // CHECK-LABEL:   handshake.func @sinkResult(
-// CHECK-SAME:                               %[[VAL_0:.*]]: !handshake.control<>, ...) -> !handshake.control<> attributes {argNames = ["start"], resNames = ["out0"]} {
+// CHECK-SAME:     %[[VAL_0:.*]]: <>) -> (out0: <>) {
 // CHECK:           %[[VAL_1:.*]], %[[VAL_2:.*]] = control_merge [%[[VAL_0]]]  : [<>] to <>, <i32>
 // CHECK:           sink %[[VAL_2]] : <i32>
 // CHECK:           end %[[VAL_1]] : <>
 // CHECK:         }
-handshake.func @sinkResult(%start: !handshake.control<>) -> !handshake.control<> {
+handshake.func @sinkResult(%start: <>) -> (<>) {
   %ctrl, %idx = control_merge [%start] : [<>] to <>, <i32>
   end %ctrl : <>
 }
@@ -57,14 +55,13 @@ handshake.func @sinkResult(%start: !handshake.control<>) -> !handshake.control<>
 // -----
 
 // CHECK-LABEL:   handshake.func @minimizeForkSizes(
-// CHECK-SAME:                                      %[[VAL_0:.*]]: !handshake.channel<i32>,
-// CHECK-SAME:                                      %[[VAL_1:.*]]: !handshake.control<>, ...) -> !handshake.channel<i32> attributes {argNames = ["arg0", "start"], resNames = ["out0"]} {
+// CHECK-SAME:     %[[VAL_0:.*]]: <i32>, %[[VAL_1:.*]]: <>) -> (out0: <i32>) {
 // CHECK:           sink %[[VAL_1]] : <>
 // CHECK:           %[[VAL_2:.*]]:2 = fork [2] %[[VAL_0]] : <i32>
 // CHECK:           %[[VAL_3:.*]] = addi %[[VAL_2]]#0, %[[VAL_2]]#1 : <i32>
 // CHECK:           end %[[VAL_3]] : <i32>
 // CHECK:         }
-handshake.func @minimizeForkSizes(%arg0: !handshake.channel<i32>, %start: !handshake.control<>) -> !handshake.channel<i32> {
+handshake.func @minimizeForkSizes(%arg0: <i32>, %start: <>) -> (<i32>) {
   sink %start : <>
   %fork:4 = fork [4] %arg0 : <i32>
   sink %fork#0 : <i32>
@@ -76,8 +73,7 @@ handshake.func @minimizeForkSizes(%arg0: !handshake.channel<i32>, %start: !hands
 // -----
 
 // CHECK-LABEL:   handshake.func @eliminateForkToFork(
-// CHECK-SAME:                                        %[[VAL_0:.*]]: !handshake.channel<i32>,
-// CHECK-SAME:                                        %[[VAL_1:.*]]: !handshake.control<>, ...) -> !handshake.channel<i32> attributes {argNames = ["arg0", "start"], resNames = ["out0"]} {
+// CHECK-SAME:     %[[VAL_0:.*]]: <i32>, %[[VAL_1:.*]]: <>) -> (out0: <i32>) {
 // CHECK:           sink %[[VAL_1]] : <>
 // CHECK:           %[[VAL_2:.*]]:4 = fork [4] %[[VAL_0]] : <i32>
 // CHECK:           %[[VAL_3:.*]] = addi %[[VAL_2]]#0, %[[VAL_2]]#1 : <i32>
@@ -85,7 +81,7 @@ handshake.func @minimizeForkSizes(%arg0: !handshake.channel<i32>, %start: !hands
 // CHECK:           %[[VAL_5:.*]] = addi %[[VAL_3]], %[[VAL_4]] : <i32>
 // CHECK:           end %[[VAL_5]] : <i32>
 // CHECK:         }
-handshake.func @eliminateForkToFork(%arg0: !handshake.channel<i32>, %start: !handshake.control<>) -> !handshake.channel<i32> {
+handshake.func @eliminateForkToFork(%arg0: <i32>, %start: <>) -> (<i32>) {
   sink %start : <>
   %fork1:3 = fork [3] %arg0 : <i32>
   %fork2:2 = fork [2] %fork1#0 : <i32>
@@ -98,8 +94,7 @@ handshake.func @eliminateForkToFork(%arg0: !handshake.channel<i32>, %start: !han
 // -----
 
 // CHECK-LABEL:   handshake.func @eliminateForkToForkMultipleUses(
-// CHECK-SAME:                                                    %[[VAL_0:.*]]: !handshake.channel<i32>,
-// CHECK-SAME:                                                    %[[VAL_1:.*]]: !handshake.control<>, ...) -> !handshake.channel<i32> attributes {argNames = ["arg0", "start"], resNames = ["out0"]} {
+// CHECK-SAME:     %[[VAL_0:.*]]: <i32>, %[[VAL_1:.*]]: <>) -> (out0: <i32>) {
 // CHECK:           sink %[[VAL_1]] : <>
 // CHECK:           %[[VAL_2:.*]]:4 = fork [4] %[[VAL_0]] : <i32>
 // CHECK:           %[[VAL_3:.*]] = addi %[[VAL_2]]#1, %[[VAL_2]]#0 : <i32>
@@ -107,7 +102,7 @@ handshake.func @eliminateForkToFork(%arg0: !handshake.channel<i32>, %start: !han
 // CHECK:           %[[VAL_5:.*]] = addi %[[VAL_3]], %[[VAL_4]] : <i32>
 // CHECK:           end %[[VAL_5]] : <i32>
 // CHECK:         }
-handshake.func @eliminateForkToForkMultipleUses(%arg0: !handshake.channel<i32>, %start: !handshake.control<>) -> !handshake.channel<i32> {
+handshake.func @eliminateForkToForkMultipleUses(%arg0: <i32>, %start: <>) -> (<i32>) {
   sink %start : <>
   %fork1:2 = fork [2] %arg0 : <i32>
   %fork2:2 = fork [2] %fork1#0 : <i32>
@@ -120,10 +115,10 @@ handshake.func @eliminateForkToForkMultipleUses(%arg0: !handshake.channel<i32>, 
 // -----
 
 // CHECK-LABEL:   handshake.func @eraseSingleInputFork(
-// CHECK-SAME:                                         %[[VAL_0:.*]]: !handshake.control<>, ...) -> !handshake.control<> attributes {argNames = ["start"], resNames = ["out0"]} {
+// CHECK-SAME:     %[[VAL_0:.*]]: <>) -> (out0: <>) {
 // CHECK:           end %[[VAL_0]] : <>
 // CHECK:         }
-handshake.func @eraseSingleInputFork(%start: !handshake.control<>) -> !handshake.control<> {
+handshake.func @eraseSingleInputFork(%start: <>) -> (<>) {
   %forkedStart = fork [1] %start : <>
   end %forkedStart : <>
 }
@@ -131,12 +126,12 @@ handshake.func @eraseSingleInputFork(%start: !handshake.control<>) -> !handshake
 // -----
 
 // CHECK-LABEL:   handshake.func @doNotEraseSingleInputFork(
-// CHECK-SAME:                                              %[[VAL_0:.*]]: !handshake.control<>, ...) -> !handshake.control<> attributes {argNames = ["start"], resNames = ["out0"]} {
+// CHECK-SAME:     %[[VAL_0:.*]]: <>) -> (out0: <>) {
 // CHECK:           %[[VAL_1:.*]] = lazy_fork [1] %[[VAL_0]] : <>
 // CHECK:           %[[VAL_2:.*]] = fork [1] %[[VAL_1]] : <>
 // CHECK:           end %[[VAL_2]] : <>
 // CHECK:         }
-handshake.func @doNotEraseSingleInputFork(%start: !handshake.control<>) -> !handshake.control<> {
+handshake.func @doNotEraseSingleInputFork(%start: <>) -> (<>) {
   %lazyForkedStart = lazy_fork [1] %start : <>
   %forkedStart = fork [1] %lazyForkedStart : <>
   end %forkedStart : <>
@@ -145,14 +140,14 @@ handshake.func @doNotEraseSingleInputFork(%start: !handshake.control<>) -> !hand
 // -----
 
 // CHECK-LABEL:   handshake.func @makeLSQForkLazyDoNothingArg(
-// CHECK-SAME:                                                %[[VAL_0:.*]]: memref<64xi32>, %[[VAL_1:.*]]: !handshake.channel<i32>, %[[VAL_2:.*]]: !handshake.control<>, ...) -> (!handshake.channel<i32>, !handshake.control<>) attributes {argNames = ["memref", "addr", "start"], resNames = ["out0", "out1"]} {
-// CHECK:           %[[VAL_3:.*]]:2 = lsq{{\[}}%[[VAL_0]] : memref<64xi32>] (%[[VAL_4:.*]]#1, %[[VAL_4]]#0, %[[VAL_5:.*]], %[[VAL_4]]#2)  {groupSizes = [1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>)
-// CHECK:           %[[VAL_4]]:3 = fork [3] %[[VAL_2]] : <>
-// CHECK:           %[[VAL_5]], %[[VAL_6:.*]] = load{{\[}}%[[VAL_1]]] %[[VAL_3]]#0 : <i32>, <i32>, <i32>, <i32>
-// CHECK:           end %[[VAL_6]], %[[VAL_3]]#1 : <i32>, <>
+// CHECK-SAME:     %[[ARG0:.*]]: memref<64xi32>, %[[ARG1:.*]]: <i32>, %[[ARG2:.*]]: <>) -> (out0: <i32>, out1: <>) {
+// CHECK:           %[[VAL_0:.*]], %[[VAL_1:.*]] = lsq{{\[}}%[[ARG0]] : memref<64xi32>] start(%[[VAL_2:.*]]#1) groups(%[[VAL_2]]#0: [load(%[[VAL_3:.*]])]) end(%[[VAL_2]]#2) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
+// CHECK:           %[[VAL_2]]:3 = fork [3] %[[ARG2]] : <>
+// CHECK:           %[[VAL_3]], %[[VAL_4:.*]] = load{{\[}}%[[ARG1]]] %[[VAL_0]] : <i32>, <i32>, <i32>, <i32>
+// CHECK:           end %[[VAL_4]], %[[VAL_1]] : <i32>, <>
 // CHECK:         }
-handshake.func @makeLSQForkLazyDoNothingArg(%memref: memref<64xi32>, %addr: !handshake.channel<i32>, %start: !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>) {
-  %ldData1, %done = lsq [%memref: memref<64xi32>] (%forkCtrl#1, %forkCtrl#0, %ldAddrToMem, %forkCtrl#2) {groupSizes = [1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>)
+handshake.func @makeLSQForkLazyDoNothingArg(%memref: memref<64xi32>, %addr: <i32>, %start: <>) -> (<i32>, <>) {
+  %ldData1, %done = lsq[%memref : memref<64xi32>] start(%forkCtrl#1) groups(%forkCtrl#0: [load(%ldAddrToMem)]) end(%forkCtrl#2) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
   %forkCtrl:3 = fork [3] %start : <>
   %ldAddrToMem, %ldDataToSucc = load [%addr] %ldData1 : <i32>, <i32>, <i32>, <i32>
   end %ldDataToSucc, %done : <i32>, <>
@@ -161,16 +156,15 @@ handshake.func @makeLSQForkLazyDoNothingArg(%memref: memref<64xi32>, %addr: !han
 // -----
 
 // CHECK-LABEL:   handshake.func @makeLSQForkLazyDoNothingFork(
-// CHECK-SAME:                                                 %[[VAL_0:.*]]: memref<64xi32>,
-// CHECK-SAME:                                                 %[[VAL_1:.*]]: !handshake.control<>, ...) -> (!handshake.channel<i32>, !handshake.control<>) attributes {argNames = ["memref", "start"], resNames = ["out0", "out1"]} {
-// CHECK:           %[[VAL_2:.*]]:2 = lsq{{\[}}%[[VAL_0]] : memref<64xi32>] (%[[VAL_3:.*]]#2, %[[VAL_3]]#0, %[[VAL_4:.*]], %[[VAL_3]]#3)  {groupSizes = [1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>)
-// CHECK:           %[[VAL_3]]:4 = fork [4] %[[VAL_1]] : <>
-// CHECK:           %[[VAL_5:.*]] = constant %[[VAL_3]]#1 {value = 0 : i32} : <>, <i32>
-// CHECK:           %[[VAL_4]], %[[VAL_6:.*]] = load{{\[}}%[[VAL_5]]] %[[VAL_2]]#0 : <i32>, <i32>, <i32>, <i32>
-// CHECK:           end %[[VAL_6]], %[[VAL_2]]#1 : <i32>, <>
+// CHECK-SAME:     %[[ARG0:.*]]: memref<64xi32>, %[[ARG1:.*]]: <>) -> (out0: <i32>, out1: <>) {
+// CHECK:           %[[VAL_0:.*]], %[[VAL_1:.*]] = lsq{{\[}}%[[ARG0]] : memref<64xi32>] start(%[[VAL_2:.*]]#2) groups(%[[VAL_2]]#0: [load(%[[VAL_3:.*]])]) end(%[[VAL_2]]#3) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
+// CHECK:           %[[VAL_2]]:4 = fork [4] %[[ARG1]] : <>
+// CHECK:           %[[VAL_4:.*]] = constant %[[VAL_2]]#1 {value = 0 : i32} : <>, <i32>
+// CHECK:           %[[VAL_3]], %[[VAL_5:.*]] = load{{\[}}%[[VAL_4]]] %[[VAL_0]] : <i32>, <i32>, <i32>, <i32>
+// CHECK:           end %[[VAL_5]], %[[VAL_1]] : <i32>, <>
 // CHECK:         }
-handshake.func @makeLSQForkLazyDoNothingFork(%memref: memref<64xi32>, %start: !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>) {
-  %ldData1, %done = lsq [%memref: memref<64xi32>] (%forkCtrl#2, %forkCtrl#0, %ldAddrToMem, %forkCtrl#3) {groupSizes = [1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>)
+handshake.func @makeLSQForkLazyDoNothingFork(%memref: memref<64xi32>, %start: <>) -> (<i32>, <>) {
+  %ldData1, %done = lsq[%memref : memref<64xi32>] start(%forkCtrl#2) groups(%forkCtrl#0: [load(%ldAddrToMem)]) end(%forkCtrl#3) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
   %forkCtrl:4 = fork [4] %start : <>
   %addr = constant %forkCtrl#1 {value = 0 : i32} : <>, <i32>
   %ldAddrToMem, %ldDataToSucc = load [%addr] %ldData1 : <i32>, <i32>, <i32>, <i32>
@@ -180,22 +174,21 @@ handshake.func @makeLSQForkLazyDoNothingFork(%memref: memref<64xi32>, %start: !h
 // -----
 
 // CHECK-LABEL:   handshake.func @makeLSQForkLazyNeedLazyAndEager(
-// CHECK-SAME:                                                    %[[VAL_0:.*]]: memref<64xi32>,
-// CHECK-SAME:                                                    %[[VAL_1:.*]]: !handshake.control<>, ...) -> (!handshake.channel<i32>, !handshake.control<>) attributes {argNames = ["memref", "start"], resNames = ["out0", "out1"]} {
-// CHECK:           %[[VAL_2:.*]]:3 = lsq{{\[}}%[[VAL_0]] : memref<64xi32>] (%[[VAL_3:.*]]#1, %[[VAL_4:.*]]#0, %[[VAL_5:.*]], %[[VAL_6:.*]]#0, %[[VAL_7:.*]], %[[VAL_6]]#2)  {groupSizes = [1 : i32, 1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>)
-// CHECK:           %[[VAL_4]]:3 = lazy_fork [3] %[[VAL_1]] : <>
-// CHECK:           %[[VAL_3]]:2 = fork [2] %[[VAL_4]]#2 : <>
-// CHECK:           %[[VAL_8:.*]] = constant %[[VAL_3]]#0 {value = 0 : i32} : <>, <i32>
-// CHECK:           %[[VAL_5]], %[[VAL_9:.*]] = load{{\[}}%[[VAL_8]]] %[[VAL_2]]#0 : <i32>, <i32>, <i32>, <i32>
-// CHECK:           %[[VAL_10:.*]] = br %[[VAL_4]]#1 : <>
-// CHECK:           %[[VAL_6]]:3 = fork [3] %[[VAL_10]] : <>
-// CHECK:           %[[VAL_11:.*]] = constant %[[VAL_6]]#1 {value = 1 : i32} : <>, <i32>
-// CHECK:           %[[VAL_7]], %[[VAL_12:.*]] = load{{\[}}%[[VAL_11]]] %[[VAL_2]]#1 : <i32>, <i32>, <i32>, <i32>
-// CHECK:           %[[VAL_13:.*]] = addi %[[VAL_9]], %[[VAL_12]] : <i32>
-// CHECK:           end %[[VAL_13]], %[[VAL_2]]#2 : <i32>, <>
+// CHECK-SAME:     %[[ARG0:.*]]: memref<64xi32>, %[[ARG1:.*]]: <>) -> (out0: <i32>, out1: <>) {
+// CHECK:           %[[VAL_0:.*]]:2, %[[VAL_1:.*]] = lsq{{\[}}%[[ARG0]] : memref<64xi32>] start(%[[VAL_2:.*]]#1) groups(%[[VAL_3:.*]]#0: [load(%[[VAL_4:.*]])], %[[VAL_5:.*]]#0: [load(%[[VAL_6:.*]])]) end(%[[VAL_5]]#2) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
+// CHECK:           %[[VAL_3]]:3 = lazy_fork [3] %[[ARG1]] : <>
+// CHECK:           %[[VAL_2]]:2 = fork [2] %[[VAL_3]]#2 : <>
+// CHECK:           %[[VAL_7:.*]] = constant %[[VAL_2]]#0 {value = 0 : i32} : <>, <i32>
+// CHECK:           %[[VAL_4]], %[[VAL_8:.*]] = load{{\[}}%[[VAL_7]]] %[[VAL_0]]#0 : <i32>, <i32>, <i32>, <i32>
+// CHECK:           %[[VAL_9:.*]] = br %[[VAL_3]]#1 : <>
+// CHECK:           %[[VAL_5]]:3 = fork [3] %[[VAL_9]] : <>
+// CHECK:           %[[VAL_10:.*]] = constant %[[VAL_5]]#1 {value = 1 : i32} : <>, <i32>
+// CHECK:           %[[VAL_6]], %[[VAL_11:.*]] = load{{\[}}%[[VAL_10]]] %[[VAL_0]]#1 : <i32>, <i32>, <i32>, <i32>
+// CHECK:           %[[VAL_12:.*]] = addi %[[VAL_8]], %[[VAL_11]] : <i32>
+// CHECK:           end %[[VAL_12]], %[[VAL_1]] : <i32>, <>
 // CHECK:         }
-handshake.func @makeLSQForkLazyNeedLazyAndEager(%memref: memref<64xi32>, %start: !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>) {
-  %ldData1, %ldData2, %done = lsq [%memref: memref<64xi32>] (%forkCtrl1#3, %forkCtrl1#0, %ldAddrToMem1, %forkCtrl2#0, %ldAddrToMem2, %forkCtrl2#2) {groupSizes = [1 : i32, 1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>)
+handshake.func @makeLSQForkLazyNeedLazyAndEager(%memref: memref<64xi32>, %start: <>) -> (<i32>, <>) {
+  %ldData1, %ldData2, %done = lsq[%memref : memref<64xi32>] start(%forkCtrl1#3) groups(%forkCtrl1#0: [load(%ldAddrToMem1)], %forkCtrl2#0: [load(%ldAddrToMem2)]) end(%forkCtrl2#2) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
   %forkCtrl1:4 = fork [4] %start : <>
   %addr1 = constant %forkCtrl1#1 {value = 0 : i32} : <>, <i32>
   %ldAddrToMem1, %ldDataToSucc1 = load [%addr1] %ldData1 : <i32>, <i32>, <i32>, <i32>
@@ -206,30 +199,28 @@ handshake.func @makeLSQForkLazyNeedLazyAndEager(%memref: memref<64xi32>, %start:
   %add = addi %ldDataToSucc1, %ldDataToSucc2 : <i32>
   end %add, %done : <i32>, <>
 }
-
 // CHECK-LABEL:   handshake.func @makeLSQForkLazyComplex(
-// CHECK-SAME:                                           %[[VAL_0:.*]]: memref<64xi32>,
-// CHECK-SAME:                                           %[[VAL_1:.*]]: !handshake.control<>, ...) -> (!handshake.channel<i32>, !handshake.control<>) attributes {argNames = ["memref", "start"], resNames = ["out0", "out1"]} {
-// CHECK:           %[[VAL_2:.*]]:4 = lsq{{\[}}%[[VAL_0]] : memref<64xi32>] (%[[VAL_3:.*]]#2, %[[VAL_4:.*]]#0, %[[VAL_5:.*]], %[[VAL_6:.*]]#0, %[[VAL_7:.*]], %[[VAL_8:.*]]#0, %[[VAL_9:.*]], %[[VAL_8]]#2)  {groupSizes = [1 : i32, 1 : i32, 1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>)
-// CHECK:           %[[VAL_10:.*]] = merge %[[VAL_1]], %[[VAL_6]]#1 {handshake.bb = 1 : ui32} : <>
-// CHECK:           %[[VAL_4]]:3 = lazy_fork [3] %[[VAL_10]] {handshake.bb = 1 : ui32} : <>
-// CHECK:           %[[VAL_3]]:3 = fork [3] %[[VAL_4]]#2 {handshake.bb = 1 : ui32} : <>
-// CHECK:           %[[VAL_11:.*]] = constant %[[VAL_3]]#0 {handshake.bb = 1 : ui32, value = false} : <>, <i1>
-// CHECK:           %[[VAL_12:.*]] = constant %[[VAL_3]]#1 {handshake.bb = 1 : ui32, value = 0 : i32} : <>, <i32>
-// CHECK:           %[[VAL_5]], %[[VAL_13:.*]] = load{{\[}}%[[VAL_12]]] %[[VAL_2]]#0 {handshake.bb = 1 : ui32} : <i32>, <i32>, <i32>, <i32>
-// CHECK:           %[[VAL_14:.*]], %[[VAL_15:.*]] = cond_br %[[VAL_11]], %[[VAL_4]]#1 {handshake.bb = 1 : ui32} : <i1>, <>
-// CHECK:           sink %[[VAL_13]] : <i32>
-// CHECK:           %[[VAL_6]]:3 = lazy_fork [3] %[[VAL_14]] {handshake.bb = 2 : ui32} : <>
-// CHECK:           %[[VAL_17:.*]] = constant %[[VAL_6]]#2 {handshake.bb = 2 : ui32, value = 1 : i32} : <>, <i32>
-// CHECK:           %[[VAL_7]], %[[VAL_18:.*]] = load{{\[}}%[[VAL_17]]] %[[VAL_2]]#1 {handshake.bb = 2 : ui32} : <i32>, <i32>, <i32>, <i32>
-// CHECK:           sink %[[VAL_18]] : <i32>
-// CHECK:           %[[VAL_8]]:3 = fork [3] %[[VAL_15]] {handshake.bb = 3 : ui32} : <>
-// CHECK:           %[[VAL_19:.*]] = constant %[[VAL_8]]#1 {handshake.bb = 3 : ui32, value = 2 : i32} : <>, <i32>
-// CHECK:           %[[VAL_9]], %[[VAL_20:.*]] = load{{\[}}%[[VAL_19]]] %[[VAL_2]]#2 {handshake.bb = 3 : ui32} : <i32>, <i32>, <i32>, <i32>
-// CHECK:           end {handshake.bb = 3 : ui32} %[[VAL_20]], %[[VAL_2]]#3 : <i32>, <>
+// CHECK-SAME:     %[[ARG0:.*]]: memref<64xi32>, %[[ARG1:.*]]: <>) -> (out0: <i32>, out1: <>) {
+// CHECK:           %[[VAL_0:.*]]:3, %[[VAL_1:.*]] = lsq{{\[}}%[[ARG0]] : memref<64xi32>] start(%[[VAL_2:.*]]#2) groups(%[[VAL_3:.*]]#0: [load(%[[VAL_4:.*]])], %[[VAL_5:.*]]#0: [load(%[[VAL_6:.*]])], %[[VAL_7:.*]]#0: [load(%[[VAL_8:.*]])]) end(%[[VAL_7]]#2) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
+// CHECK:           %[[VAL_9:.*]] = merge %[[ARG1]], %[[VAL_5]]#1 {handshake.bb = 1 : ui32} : <>
+// CHECK:           %[[VAL_3]]:3 = lazy_fork [3] %[[VAL_9]] {handshake.bb = 1 : ui32} : <>
+// CHECK:           %[[VAL_2]]:3 = fork [3] %[[VAL_3]]#2 {handshake.bb = 1 : ui32} : <>
+// CHECK:           %[[VAL_10:.*]] = constant %[[VAL_2]]#0 {handshake.bb = 1 : ui32, value = false} : <>, <i1>
+// CHECK:           %[[VAL_11:.*]] = constant %[[VAL_2]]#1 {handshake.bb = 1 : ui32, value = 0 : i32} : <>, <i32>
+// CHECK:           %[[VAL_4]], %[[VAL_12:.*]] = load{{\[}}%[[VAL_11]]] %[[VAL_0]]#0 {handshake.bb = 1 : ui32} : <i32>, <i32>, <i32>, <i32>
+// CHECK:           %[[VAL_13:.*]], %[[VAL_14:.*]] = cond_br %[[VAL_10]], %[[VAL_3]]#1 {handshake.bb = 1 : ui32} : <i1>, <>
+// CHECK:           sink %[[VAL_12]] : <i32>
+// CHECK:           %[[VAL_5]]:3 = lazy_fork [3] %[[VAL_13]] {handshake.bb = 2 : ui32} : <>
+// CHECK:           %[[VAL_15:.*]] = constant %[[VAL_5]]#2 {handshake.bb = 2 : ui32, value = 1 : i32} : <>, <i32>
+// CHECK:           %[[VAL_6]], %[[VAL_16:.*]] = load{{\[}}%[[VAL_15]]] %[[VAL_0]]#1 {handshake.bb = 2 : ui32} : <i32>, <i32>, <i32>, <i32>
+// CHECK:           sink %[[VAL_16]] : <i32>
+// CHECK:           %[[VAL_7]]:3 = fork [3] %[[VAL_14]] {handshake.bb = 3 : ui32} : <>
+// CHECK:           %[[VAL_17:.*]] = constant %[[VAL_7]]#1 {handshake.bb = 3 : ui32, value = 2 : i32} : <>, <i32>
+// CHECK:           %[[VAL_8]], %[[VAL_18:.*]] = load{{\[}}%[[VAL_17]]] %[[VAL_0]]#2 {handshake.bb = 3 : ui32} : <i32>, <i32>, <i32>, <i32>
+// CHECK:           end {handshake.bb = 3 : ui32} %[[VAL_18]], %[[VAL_1]] : <i32>, <>
 // CHECK:         }
-handshake.func @makeLSQForkLazyComplex(%memref: memref<64xi32>, %start: !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>) {
-  %ldData1, %ldData2, %ldData3, %done = lsq [%memref: memref<64xi32>] (%forkCtrl1#4, %forkCtrl1#0, %ldAddrToMem1, %forkCtrl2#0, %ldAddrToMem2, %forkCtrl3#0, %ldAddrToMem3, %forkCtrl3#2) {groupSizes = [1 : i32, 1 : i32, 1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>)
+handshake.func @makeLSQForkLazyComplex(%memref: memref<64xi32>, %start: <>) -> (<i32>, <>) {
+  %ldData1, %ldData2, %ldData3, %done = lsq[%memref : memref<64xi32>] start(%forkCtrl1#4) groups(%forkCtrl1#0: [load(%ldAddrToMem1)], %forkCtrl2#0: [load(%ldAddrToMem2)], %forkCtrl3#0: [load(%ldAddrToMem3)]) end(%forkCtrl3#2) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
 // ^^bb0
 // ^^bb1 (from ^^bb0, ^bb2, to ^bb2, ^bb3):
   %ctrl1 = merge %start#0, %forkCtrl2#2 {handshake.bb = 1 : ui32} : <>
@@ -255,29 +246,28 @@ handshake.func @makeLSQForkLazyComplex(%memref: memref<64xi32>, %start: !handsha
 // -----
 
 // CHECK-LABEL:   handshake.func @makeLSQForkLazyDoubleLSQ(
-// CHECK-SAME:                                             %[[VAL_0:.*]]: memref<64xi32>,
-// CHECK-SAME:                                             %[[VAL_1:.*]]: !handshake.control<>, ...) -> !handshake.control<> attributes {argNames = ["memref", "start"], resNames = ["out0"]} {
-// CHECK:           %[[VAL_2:.*]]:4 = lazy_fork [4] %[[VAL_1]] {handshake.bb = 0 : ui32} : <>
-// CHECK:           %[[VAL_3:.*]]:4 = fork [4] %[[VAL_2]]#3 {handshake.bb = 0 : ui32} : <>
-// CHECK:           %[[VAL_4:.*]]:2 = lsq{{\[}}%[[VAL_0]] : memref<64xi32>] (%[[VAL_3]]#3, %[[VAL_2]]#1, %[[VAL_5:.*]], %[[VAL_6:.*]]#1, %[[VAL_7:.*]], %[[VAL_8:.*]], %[[VAL_6]]#2)  {groupSizes = [1 : i32, 1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>)
-// CHECK:           sink %[[VAL_4]]#1 : <>
-// CHECK:           %[[VAL_9:.*]]:2 = lsq{{\[}}%[[VAL_0]] : memref<64xi32>] (%[[VAL_3]]#2, %[[VAL_2]]#2, %[[VAL_10:.*]], %[[VAL_6]]#3, %[[VAL_11:.*]], %[[VAL_12:.*]], %[[VAL_6]]#4)  {groupSizes = [1 : i32, 1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>)
-// CHECK:           sink %[[VAL_9]]#1 : <>
-// CHECK:           %[[VAL_13:.*]] = constant %[[VAL_3]]#1 {handshake.bb = 0 : ui32, value = 0 : i32} : <>, <i32>
+// CHECK-SAME:     %[[ARG0:.*]]: memref<64xi32>, %[[ARG1:.*]]: <>) -> (out0: <>) {
+// CHECK:           %[[VAL_0:.*]]:4 = lazy_fork [4] %[[ARG1]] {handshake.bb = 0 : ui32} : <>
+// CHECK:           %[[VAL_1:.*]]:4 = fork [4] %[[VAL_0]]#3 {handshake.bb = 0 : ui32} : <>
+// CHECK:           %[[VAL_2:.*]], %[[VAL_3:.*]] = lsq{{\[}}%[[ARG0]] : memref<64xi32>] start(%[[VAL_1]]#3) groups(%[[VAL_0]]#1: [load(%[[VAL_4:.*]])], %[[VAL_5:.*]]#1: [store(%[[VAL_6:.*]], %[[VAL_7:.*]])]) end(%[[VAL_5]]#2) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
+// CHECK:           sink %[[VAL_3]] : <>
+// CHECK:           %[[VAL_8:.*]], %[[VAL_9:.*]] = lsq{{\[}}%[[ARG0]] : memref<64xi32>] start(%[[VAL_1]]#2) groups(%[[VAL_0]]#2: [load(%[[VAL_10:.*]])], %[[VAL_5]]#3: [store(%[[VAL_11:.*]], %[[VAL_12:.*]])]) end(%[[VAL_5]]#4) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
+// CHECK:           sink %[[VAL_9]] : <>
+// CHECK:           %[[VAL_13:.*]] = constant %[[VAL_1]]#1 {handshake.bb = 0 : ui32, value = 0 : i32} : <>, <i32>
 // CHECK:           %[[VAL_14:.*]]:2 = fork [2] %[[VAL_13]] {handshake.bb = 0 : ui32} : <i32>
-// CHECK:           %[[VAL_15:.*]] = constant %[[VAL_3]]#0 {handshake.bb = 0 : ui32, value = 1 : i32} : <>, <i32>
+// CHECK:           %[[VAL_15:.*]] = constant %[[VAL_1]]#0 {handshake.bb = 0 : ui32, value = 1 : i32} : <>, <i32>
 // CHECK:           %[[VAL_16:.*]]:2 = fork [2] %[[VAL_15]] {handshake.bb = 0 : ui32} : <i32>
-// CHECK:           %[[VAL_5]], %[[VAL_17:.*]] = load{{\[}}%[[VAL_14]]#1] %[[VAL_4]]#0 {handshake.bb = 0 : ui32} : <i32>, <i32>, <i32>, <i32>
-// CHECK:           %[[VAL_10]], %[[VAL_18:.*]] = load{{\[}}%[[VAL_16]]#1] %[[VAL_9]]#0 {handshake.bb = 0 : ui32} : <i32>, <i32>, <i32>, <i32>
-// CHECK:           %[[VAL_19:.*]] = br %[[VAL_2]]#0 : <>
-// CHECK:           %[[VAL_6]]:5 = fork [5] %[[VAL_19]] : <>
-// CHECK:           %[[VAL_7]], %[[VAL_8]] = store{{\[}}%[[VAL_14]]#0] %[[VAL_17]] {handshake.bb = 1 : ui32} : <i32>, <i32>, <i32>, <i32>
+// CHECK:           %[[VAL_4]], %[[VAL_17:.*]] = load{{\[}}%[[VAL_14]]#1] %[[VAL_2]] {handshake.bb = 0 : ui32} : <i32>, <i32>, <i32>, <i32>
+// CHECK:           %[[VAL_10]], %[[VAL_18:.*]] = load{{\[}}%[[VAL_16]]#1] %[[VAL_8]] {handshake.bb = 0 : ui32} : <i32>, <i32>, <i32>, <i32>
+// CHECK:           %[[VAL_19:.*]] = br %[[VAL_0]]#0 : <>
+// CHECK:           %[[VAL_5]]:5 = fork [5] %[[VAL_19]] : <>
+// CHECK:           %[[VAL_6]], %[[VAL_7]] = store{{\[}}%[[VAL_14]]#0] %[[VAL_17]] {handshake.bb = 1 : ui32} : <i32>, <i32>, <i32>, <i32>
 // CHECK:           %[[VAL_11]], %[[VAL_12]] = store{{\[}}%[[VAL_16]]#0] %[[VAL_18]] {handshake.bb = 1 : ui32} : <i32>, <i32>, <i32>, <i32>
-// CHECK:           end {handshake.bb = 1 : ui32} %[[VAL_6]]#0 : <>
+// CHECK:           end {handshake.bb = 1 : ui32} %[[VAL_5]]#0 : <>
 // CHECK:         }
-handshake.func @makeLSQForkLazyDoubleLSQ(%memref: memref<64xi32>, %start: !handshake.control<>) -> (!handshake.control<>) {
-  %ldData1, %done1 = lsq [%memref: memref<64xi32>] (%start, %start, %ldAddrToMem1, %ctrlTo1, %stAddrToMem1, %stDataToMem1, %ctrlTo1) {groupSizes = [1 : i32, 1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>)
-  %ldData2, %done2 = lsq [%memref: memref<64xi32>] (%start, %start, %ldAddrToMem2, %ctrlTo1, %stAddrToMem2, %stDataToMem2, %ctrlTo1) {groupSizes = [1 : i32, 1 : i32]} : (!handshake.control<>, !handshake.control<>, !handshake.channel<i32>, !handshake.control<>, !handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>) -> (!handshake.channel<i32>, !handshake.control<>)
+handshake.func @makeLSQForkLazyDoubleLSQ(%memref: memref<64xi32>, %start: <>) -> (<>) {
+  %ldData1, %done1 = lsq[%memref : memref<64xi32>] start(%start) groups(%start: [load(%ldAddrToMem1)], %ctrlTo1: [store(%stAddrToMem1, %stDataToMem1)]) end(%ctrlTo1) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
+  %ldData2, %done2 = lsq[%memref : memref<64xi32>] start(%start) groups(%start: [load(%ldAddrToMem2)], %ctrlTo1: [store(%stAddrToMem2, %stDataToMem2)]) end(%ctrlTo1) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
 // ^^bb0
   %addr1 = constant %start {value = 0 : i32, handshake.bb = 0 : ui32} : <>, <i32>
   %addr2 = constant %start {value = 1 : i32, handshake.bb = 0 : ui32} : <>, <i32>

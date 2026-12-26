@@ -6,8 +6,16 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file declares the --lower-cf-to-handshake conversion pass along with a
-// helper class for performing the lowering.
+// This file declares dialect conversion patterns lowering func and cf to
+// handshake.
+//
+// The passes do not use these patterns: --lower-cf-to-handshake and
+// --ftd-lower-cf-to-handshake run the translators in lib/Conversion/Utils.
+// They are kept, unregistered, as a library for lowerings outside of this
+// repository that derive from them (StreamBlocks' EsaToHandshake overrides
+// `LowerFuncToHandshake`'s steps for functions whose signature and state are
+// not a kernel's, which the translators have no hooks for). Delete them once
+// that lowering is ported to the translators.
 //
 //===----------------------------------------------------------------------===//
 
@@ -26,10 +34,6 @@
 #include "mlir/Transforms/DialectConversion.h"
 
 namespace dynamatic {
-
-/// Erases the blocks no path reaches in every non-external function of the
-/// module, before the CFG is analyzed: the lowering asserts on them.
-void eraseUnreachableBlocksOfFunctions(mlir::ModuleOp modOp);
 
 /// Converts cf-level types to those expected by handshake-level IR. Right now
 /// these are the sames but this will change as soon as the new type system is
@@ -99,10 +103,10 @@ public:
 
   /// The same for a non-entry block: arguments through the converter, plus the
   /// block's own control.
-  static void
-  setupBlockConversion(mlir::Block *block, mlir::PatternRewriter &rewriter,
-                       const TypeConverter *typeConv,
-                       TypeConverter::SignatureConversion &conv);
+  static void setupBlockConversion(mlir::Block *block,
+                                   mlir::PatternRewriter &rewriter,
+                                   const TypeConverter *typeConv,
+                                   TypeConverter::SignatureConversion &conv);
 
   /// Creates a Handshake-level equivalent to the matched func-level function,
   /// returning it on success. A `nullptr` return value indicates a failure.
@@ -213,13 +217,6 @@ protected:
       llvm::MapVector<Block *, SmallVector<handshake::MemPortOpInterface>>
           &opsPerBlock,
       SmallVector<Block *> &dominanceOrder) const;
-};
-
-/// Strategy to use when putting the matched func-level function into maximal
-/// SSA form.
-class FuncSSAStrategy : public dynamatic::SSAMaximizationStrategy {
-  /// Filters out block arguments of type MemRefType
-  bool maximizeArgument(BlockArgument arg) override;
 };
 
 template <typename SrcOp, typename DstOp>

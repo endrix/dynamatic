@@ -33,9 +33,9 @@ module {
                        %start: !handshake.control<>, ...) -> (!handshake.channel<i32>, !handshake.channel<i32>, !handshake.control<>)
       attributes {argNames = ["sa0", "sd0", "la0", "sa1", "sd1", "la1", "start"], resNames = ["out0", "out1", "end"]} {
     %s:6 = fork [6] %start : <>
-    %ld0, %end0 = mem_controller[%said : memref<64xi32>] %s#0 (%cnt0, %sa0, %sd0, %la0) %s#1 {connectedBlocks = [0 : i32]} : (!handshake.channel<i32>, !handshake.channel<i6>, !handshake.channel<i32>, !handshake.channel<i6>) -> !handshake.channel<i32>
+    %ld0, %end0 = mem_controller[%said : memref<64xi32>] start(%s#0) groups(bb0 %cnt0: [store(%sa0, %sd0), load(%la0)]) end(%s#1) : <i6>, <i32>, <i32>
     %said = "handshake.ram"() <{initialValue = dense<0> : tensor<64xi32>}> {handshake.ram_stored_before_load} : () -> memref<64xi32>
-    %ld1, %end1 = mem_controller[%unsaid : memref<64xi32>] %s#2 (%cnt1, %sa1, %sd1, %la1) %s#3 {connectedBlocks = [0 : i32]} : (!handshake.channel<i32>, !handshake.channel<i6>, !handshake.channel<i32>, !handshake.channel<i6>) -> !handshake.channel<i32>
+    %ld1, %end1 = mem_controller[%unsaid : memref<64xi32>] start(%s#2) groups(bb0 %cnt1: [store(%sa1, %sd1), load(%la1)]) end(%s#3) : <i6>, <i32>, <i32>
     %unsaid = "handshake.ram"() <{initialValue = dense<0> : tensor<64xi32>}> : () -> memref<64xi32>
     %cnt0 = constant %s#4 {value = 1 : i32, handshake.bb = 0 : ui32} : <>, <i32>
     %cnt1 = constant %s#5 {value = 1 : i32, handshake.bb = 0 : ui32} : <>, <i32>

@@ -37,11 +37,15 @@ These are optional tools which you can see how to [install](../UserGuide/Advance
 > Before moving on to the next step, refresh your environment variables in your current terminal to make sure that all newly installed tools are visible in your PATH. Alternatively, open a new terminal and proceed to cloning the project.
 
 **2. Cloning the Project and Its Submodules**  
-Dynamatic builds against [LLVM/MLIR](https://github.com/llvm/llvm-project) release `llvmorg-22.1.7`, pinned as a git submodule. To instruct git to clone the appropriate versions submodules used by Dynamatic, we enable the `--recurse-submodules` flag.  
+Dynamatic depends on [LLVM/MLIR](https://github.com/llvm/llvm-project), at release `llvmorg-22.1.7`, and optionally on [CIRCT](https://github.com/llvm/circt), which only the Banba LSQ generator needs. Both are git submodules: separate repositories that git downloads into Dynamatic's folder. Clone Dynamatic, then download its submodules:  
 ```sh
-git clone --recurse-submodules https://github.com/EPFL-LAP/dynamatic.git
+git clone https://github.com/EPFL-LAP/dynamatic.git
+git -C dynamatic submodule update --init --depth 1
 ```
-This creates a `dynamatic` folder in your current working directory.
+This creates a `dynamatic` folder in your current working directory. `--depth 1` makes git download only the commit of each submodule that Dynamatic uses, without its history.
+
+> [!NOTE]
+> Do not clone with `--recurse-submodules`. It would also download an additional copy of LLVM, inside CIRCT, which Dynamatic does not use.
 
 **3. Build the Project**  
 
@@ -52,7 +56,13 @@ chmod +x ./build.sh
 ./build.sh --release
 ```
 
-**Using an existing LLVM build.** The command above might take quite some time to finish since we need to build LLVM. If you already have an LLVM/MLIR 22.1.7 build (or install) around, point the build script at it instead:
+**Using prebuilt LLVM.** The commands above might take quite some time to finish since we need to build LLVM. Alternatively, on x86_64 Linux, the `build.sh` script can download a prebuilt LLVM and link Dynamatic against that instead. The prebuilt LLVM is always built in Release mode with assertions enabled, whether Dynamatic itself is built in Debug or Release mode. If this is preferred, you could run the following command:
+
+```sh
+./build.sh --release --use-prebuilt-llvm
+```
+
+**Using an existing LLVM build.** If you already have an LLVM/MLIR 22.1.7 build (or install) around, point the build script at it instead:
 
 ```sh
 ./build.sh --release --llvm-dir /path/to/llvm-project/build
@@ -60,8 +70,9 @@ chmod +x ./build.sh
 
 The directory must contain `lib/cmake/llvm`, `lib/cmake/mlir` and `lib/cmake/clang`. That LLVM must be configured with `-DLLVM_ENABLE_PROJECTS="mlir;clang;polly"`: Polly backs the memory dependence analysis and the array partitioning pass plugins that the C frontend runs. Without it, Dynamatic still builds (and `dynamatic-opt` works on MLIR input), but the `compile` command of the frontend cannot lower C.
 
+**Building with CIRCT.** The Banba LSQ generator (`lsq-generator-banba`) is built when CIRCT is available, and skipped otherwise. CIRCT is used if the LLVM installation contains it (`lib/cmake/circt`). `--enable-circt` builds the `circt` submodule instead; check out a commit of it that builds against the LLVM in use first, since the pinned one follows a newer LLVM than 22.1.7.
+
 > [!NOTE]  
-> The `--use-prebuilt-llvm` option is currently unavailable: the published prebuilt archives predate the move to LLVM 22.
 > If you build `llvm-project` from scratch, you will need at least 50GB
 > of free disk space and 16GB+ of RAM.
 

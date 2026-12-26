@@ -21,6 +21,7 @@
 #include "mlir/Support/LLVM.h"
 #include "mlir/Support/LogicalResult.h"
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
+#include "llvm/ADT/SetVector.h"
 #include <cassert>
 #include <optional>
 
@@ -153,72 +154,28 @@ static bool areEquivalentValues(Value a, Value b) {
   return false;
 }
 
-static FailureOr<int>
-getSingleConstantOperandIndex(handshake::MergeOp mergeOp) {
-  int constIdx = -1;
-  for (int i = 0; i < 2; i++) {
-    if (!isa_and_nonnull<handshake::ConstantOp>(
-            mergeOp.getDataOperands()[i].getDefiningOp()))
-      continue;
-
-    if (constIdx != -1)
-      return failure();
-    constIdx = i;
-  }
-
-  if (constIdx == -1)
-    return failure();
-  return constIdx;
-}
-
-/// Combine redundant init merges. These merges have one constant input and a
-/// condition input. If two merges are identical, then one of them can be
-/// removed
-struct CombineInits : public OpRewritePattern<handshake::MergeOp> {
-  using OpRewritePattern<handshake::MergeOp>::OpRewritePattern;
-  LogicalResult matchAndRewrite(handshake::MergeOp mergeOp,
+/// Combine redundant init operations fed by the same condition.
+struct CombineInits : public OpRewritePattern<handshake::InitOp> {
+  using OpRewritePattern<handshake::InitOp>::OpRewritePattern;
+  LogicalResult matchAndRewrite(handshake::InitOp initOp,
                                 PatternRewriter &rewriter) const override {
 
-    // Work only with merges having two inputs
-    if (mergeOp->getNumOperands() != 2)
+    // Work only with init operations having one input.
+    if (initOp->getNumOperands() != 1)
       return failure();
 
-    // Exactly one of the inputs of the merge must be a constant.
-    FailureOr<int> maybeConstIdx = getSingleConstantOperandIndex(mergeOp);
-    if (failed(maybeConstIdx))
-      return failure();
-    int constIdx = *maybeConstIdx;
-
-    // Get the index of the other input
-    int loopIdx = 1 - constIdx;
-
-    SmallVector<handshake::MergeOp> redundantInits;
-    mergeOp->getParentRegion()->walk([&](handshake::MergeOp mergeUser) {
-      if (mergeUser == mergeOp)
-        return;
-      if (mergeUser->getNumOperands() != 2)
-        return;
-
-      FailureOr<int> maybeUserConstIdx =
-          getSingleConstantOperandIndex(mergeUser);
-      if (failed(maybeUserConstIdx) || *maybeUserConstIdx != constIdx)
-        return;
-
-      if (!areEquivalentValues(mergeUser.getDataOperands()[constIdx],
-                               mergeOp.getDataOperands()[constIdx]))
-        return;
-      if (!areEquivalentValues(mergeUser.getDataOperands()[loopIdx],
-                               mergeOp.getDataOperands()[loopIdx]))
-        return;
-
-      redundantInits.push_back(mergeUser);
-    });
+    DenseSet<handshake::InitOp> redundantInits;
+    for (auto *user : initOp.getOperand().getUsers())
+      if (isa_and_nonnull<handshake::InitOp>(user) && user != initOp) {
+        handshake::InitOp initUser = cast<handshake::InitOp>(user);
+        redundantInits.insert(initUser);
+      }
 
     if (redundantInits.empty())
       return failure();
 
     for (auto init : redundantInits) {
-      rewriter.replaceAllUsesWith(init.getResult(), mergeOp.getResult());
+      rewriter.replaceAllUsesWith(init.getResult(), initOp.getResult());
       rewriter.eraseOp(init);
     }
 
@@ -279,7 +236,9 @@ bool isSelfRegenerateMux(handshake::MuxOp muxOp, int &muxCycleInputIdx) {
   for (auto *muxUser : muxOp.getResult().getUsers()) {
     if (isa_and_nonnull<handshake::ConditionalBranchOp>(muxUser)) {
       auto br = cast<handshake::ConditionalBranchOp>(muxUser);
-      branches.insert(br);
+      // A branch the mux only steers sends back another value
+      if (br.getDataOperand() == muxOp.getResult())
+        branches.insert(br);
     }
   }
 
@@ -304,36 +263,21 @@ bool isSelfRegenerateMux(handshake::MuxOp muxOp, int &muxCycleInputIdx) {
   return foundCycle;
 }
 
-// Apply DFS on the producers of a particular Mux feeding a particular input,
-// returning the first non-Mux producer's result value
-Value returnNonMuxProducerVal(handshake::MuxOp muxOp, int idx) {
-  Value val = muxOp.getDataOperands()[idx];
-  Operation *prod = val.getDefiningOp();
-  if (isa_and_nonnull<handshake::MuxOp>(prod))
-    return returnNonMuxProducerVal(cast<handshake::MuxOp>(prod), idx);
-  return val;
-}
-
-// Apply DFS on the consumers of op until you hit a Mux in the same BB as that
-// of referenceMuxOp
-Operation *returnMuxAtSameDepth(Operation *op,
-                                handshake::MuxOp referenceMuxOp) {
-  if (!isa_and_nonnull<handshake::MuxOp>(op) || op == referenceMuxOp)
-    return nullptr;
-
-  if (op->getAttr("handshake.bb") == referenceMuxOp->getAttr("handshake.bb"))
-    return op;
-
-  // Otherwise, explore all users in DFS-like traversal until you hit a match
-  Operation *finalOp = nullptr;
-  for (auto *cons : cast<handshake::MuxOp>(op).getResult().getUsers()) {
-    Operation *potentialOp = returnMuxAtSameDepth(cons, referenceMuxOp);
-    if (potentialOp != nullptr) {
-      finalOp = potentialOp;
+// Returns the value a self-regenerating mux regenerates. If it is itself
+// regenerated by another mux (e.g., for an outer loop), that is the value the
+// latter regenerates. Any other mux on the way selects between different
+// values, and is where the regenerated value is produced.
+static Value getRegeneratedValue(handshake::MuxOp muxOp, int muxCycleIdx) {
+  Value val = muxOp.getDataOperands()[1 - muxCycleIdx];
+  DenseSet<Operation *> visited{muxOp};
+  while (auto producer = val.getDefiningOp<handshake::MuxOp>()) {
+    int producerCycleIdx;
+    if (producer.getNumOperands() != 3 || !visited.insert(producer).second ||
+        !isSelfRegenerateMux(producer, producerCycleIdx))
       break;
-    }
+    val = producer.getDataOperands()[1 - producerCycleIdx];
   }
-  return finalOp;
+  return val;
 }
 
 // Note: This pattern assumes that all Muxes belonging to 1 loop have the same
@@ -341,8 +285,8 @@ Operation *returnMuxAtSameDepth(Operation *op,
 // that coming from inside through a cycle
 // This pattern combines all Muxes that are used to regenerate the same value
 // but to different consumers. It searches for a Mux that has a bwd edge
-// (cyclic input) and searches for all Muxes using the same condition and also
-// having a bwd edge
+// (cyclic input) and searches for all Muxes using the same condition, also
+// having a bwd edge, and regenerating the same value
 struct CombineMuxes : public OpRewritePattern<handshake::MuxOp> {
   using OpRewritePattern<handshake::MuxOp>::OpRewritePattern;
   LogicalResult matchAndRewrite(handshake::MuxOp muxOp,
@@ -357,37 +301,22 @@ struct CombineMuxes : public OpRewritePattern<handshake::MuxOp> {
     if (!isSelfRegenerateMux(muxOp, muxCycleIdx))
       return failure();
 
-    int muxOutIdx = 1 - muxCycleIdx;
+    Value regeneratedValue = getRegeneratedValue(muxOp, muxCycleIdx);
 
-    DenseSet<handshake::MuxOp> dataMuxUsers;
-    DenseSet<handshake::MuxOp> redundantMuxes;
-
-    // Identify the first non-Mux producer of the muxOp by running a DFS-like
-    // traversal and return its produced value
-    Value valProducedByNonMux = returnNonMuxProducerVal(muxOp, muxOutIdx);
-
-    // Get users of the non-Mux operation at muxOutIdx
-    for (auto *dataUser : valProducedByNonMux.getUsers()) {
-      Operation *returnedMux = returnMuxAtSameDepth(dataUser, muxOp);
-      if (returnedMux != nullptr) {
-        auto muxUser = cast<handshake::MuxOp>(returnedMux);
-        int tempValue;
-        if (isSelfRegenerateMux(muxOp, tempValue))
-          dataMuxUsers.insert(muxUser);
-      }
+    // Get users of the operation at the select input which regenerate the same
+    // value. They may use it as data as well, and are collected once
+    llvm::SetVector<handshake::MuxOp> redundantMuxes;
+    for (auto *selUser : muxOp.getSelectOperand().getUsers()) {
+      auto muxUser = dyn_cast<handshake::MuxOp>(selUser);
+      if (!muxUser || muxUser == muxOp || muxUser.getNumOperands() != 3 ||
+          muxUser.getSelectOperand() != muxOp.getSelectOperand())
+        continue;
+      int userCycleIdx;
+      if (isSelfRegenerateMux(muxUser, userCycleIdx) &&
+          userCycleIdx == muxCycleIdx &&
+          getRegeneratedValue(muxUser, userCycleIdx) == regeneratedValue)
+        redundantMuxes.insert(muxUser);
     }
-
-    // Get users of the operation at the select input, and consider only the
-    // users which were also in `dataMuxUsers`
-    for (auto *selUser : muxOp.getSelectOperand().getUsers())
-      if (isa_and_nonnull<handshake::MuxOp>(selUser) && selUser != muxOp) {
-        auto muxUser = cast<handshake::MuxOp>(selUser);
-        int tempValue;
-        if (isSelfRegenerateMux(muxUser, tempValue) &&
-            dataMuxUsers.contains(muxUser)) {
-          redundantMuxes.insert(muxUser);
-        }
-      }
 
     if (redundantMuxes.empty())
       return failure();
@@ -645,13 +574,13 @@ struct SimplifyKnownConditionBranch
       //   inverted: true output -> 0,   false output -> 1
       bool knownCondTrue = inverted ? !outputIsTrue : outputIsTrue;
 
-      // Collect downstream branches using branchOutput as condition
+      // Collect downstream branches using branchOutput as condition, once each
+      // even if they use it as data as well
       SmallVector<handshake::ConditionalBranchOp> toSimplify;
-      for (auto *user : branchOutput.getUsers()) {
-        if (auto br = dyn_cast<handshake::ConditionalBranchOp>(user)) {
-          if (br.getConditionOperand() == branchOutput)
-            toSimplify.push_back(br);
-        }
+      for (OpOperand &use : branchOutput.getUses()) {
+        auto br = dyn_cast<handshake::ConditionalBranchOp>(use.getOwner());
+        if (br && &use == &br.getConditionOperandMutable())
+          toSimplify.push_back(br);
       }
 
       for (auto br : toSimplify) {
@@ -685,9 +614,13 @@ struct SimplifyKnownConditionBranch
         if (auto bbAttr = br->getAttr("handshake.bb"))
           constOp->setAttr("handshake.bb", bbAttr);
 
-        // Replace condition operand of downstream branch
-        br->setOperand(0, constOp.getResult());
-        refreshBranchAttrsFromCondition(br, br);
+        // Replace condition operand of downstream branch. This updates the
+        // branch instead of replacing it: a replacement would carry its name,
+        // which the name analysis still maps to the erased branch
+        rewriter.modifyOpInPlace(br, [&] {
+          br.getConditionOperandMutable().assign(constOp.getResult());
+          refreshBranchAttrsFromCondition(br, br);
+        });
 
         changed = true;
       }
@@ -878,12 +811,19 @@ struct EliminateMuxWithIdenticalInputs
 struct HandshakeCombineSteeringLogicPass
     : public dynamatic::experimental::impl::HandshakeCombineSteeringLogicBase<
           HandshakeCombineSteeringLogicPass> {
-  void runDynamaticPass() override {
+  void runOnOperation() override {
+    // Make sure all operation names are unique and haven't changed from what is
+    // cached (if anything is cached)
+    NameAnalysis &namer = getAnalysis<NameAnalysis>();
+    if (!namer.isAnalysisValid())
+      return signalPassFailure();
+
     MLIRContext *ctx = &getContext();
     ModuleOp mod = getOperation();
     GreedyRewriteConfig config;
     config.setUseTopDownTraversal(true);
-    config.setRegionSimplificationLevel(GreedySimplifyRegionLevel::Disabled);
+    config.setRegionSimplificationLevel(
+        mlir::GreedySimplifyRegionLevel::Disabled);
     RewritePatternSet patterns(ctx);
     patterns.add<RemoveUnusedOp<handshake::MuxOp>,
                  RemoveUnusedOp<handshake::ConditionalBranchOp>,
@@ -898,6 +838,12 @@ struct HandshakeCombineSteeringLogicPass
         ctx);
     if (failed(applyPatternsGreedily(mod, std::move(patterns), config)))
       return signalPassFailure();
+
+    // Make sure all operation names are still unique and name operations that
+    // do not currently have a name
+    if (failed(namer.walk(NameAnalysis::UnnamedBehavior::NAME)))
+      return signalPassFailure();
+    markAnalysesPreserved<NameAnalysis>();
   };
 };
 } // namespace

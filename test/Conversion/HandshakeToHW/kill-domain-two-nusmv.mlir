@@ -34,7 +34,7 @@ handshake.func @two(%a: !handshake.channel<i2>, %c: !handshake.channel<i2>,
   %flag0 = stand_in %placed, %k0 : <i2>
   %lc = buffer %c, bufferType = ONE_SLOT_BREAK_R, numSlots = 1, dvLatency = 0 {handshake.kill_domain = 1 : ui32} : <i2>
   %ldAddr, %ldData = load [%lc] %memData {handshake.bb = 0 : ui32, handshake.kill_domain = 1 : ui32} : <i2>, <i8>, <i2>, <i8>
-  %memData, %memEnd = mem_controller [%mem : memref<4xi8>] %memStart (%ldAddr) %ctrlEnd {connectedBlocks = [0 : i32]} : (!handshake.channel<i2>) -> !handshake.channel<i8>
+  %memData, %memEnd = mem_controller[%mem : memref<4xi8>] start(%memStart) groups(bb0: [load(%ldAddr)]) end(%ctrlEnd) : <i2>, <i8>
   %w = trunci %ldData {handshake.kill_domain = 1 : ui32} : <i8> to <i1>
   %o1, %k1 = commit %d1 {domain = 1 : ui32} : <i3>
   %flag1 = stand_in %w, %k1 : <i1>

@@ -13,7 +13,7 @@
 // state once its pushes have left (write port 0: set, next, go); another
 // only moves the schedule (write port 1: a next alone).
 // CHECK-LABEL: handshake.func @counter
-// CHECK: %vals:2, %acks:2 = state_store ask(%arg0, %arg1) set(%arg2 : <i32>) next(%arg3 : <i2>, %arg4 : <i2>) go(%arg5) {fieldInits = [5 : i32, 0 : i2], fieldWidths = array<i64: 32, 2>, fsmField = 1 : i64, readFields = [array<i64: 1>, array<i64: 0>], writeGo = array<i64: 0, -1>, writeItems = [array<i64: 0, 32, 0, 0>, array<i64>], writeNext = array<i64: 0, 1>, writeSet = array<i64: 0, -1>}
+// CHECK: %vals:2, %acks:2 = state_store ask(%aD, %a0) set(%s0 : <i32>) next(%n0 : <i2>, %n1 : <i2>) go(%g0) {fieldInits = [5 : i32, 0 : i2], fieldWidths = array<i64: 32, 2>, fsmField = 1 : i64, readFields = [array<i64: 1>, array<i64: 0>], writeGo = array<i64: 0, -1>, writeItems = [array<i64: 0, 32, 0, 0>, array<i64>], writeNext = array<i64: 0, 1>, writeSet = array<i64: 0, -1>}
 // CHECK: end %vals#0, %vals#1, %acks#0, %acks#1 : <i2>, <i32>, <>, <>
 handshake.func @counter(%aD: !handshake.control<>, %a0: !handshake.control<>,
                         %s0: !handshake.channel<i32>, %n0: !handshake.channel<i2>,
@@ -38,7 +38,7 @@ handshake.func @counter(%aD: !handshake.control<>, %a0: !handshake.control<>,
 // flag (bit 11); write port 1 has a go alone and writes nothing. The array
 // attributes print since they are not the defaults.
 // CHECK-LABEL: handshake.func @registers
-// CHECK: %vals, %acks:2 = state_store ask(%arg0) set(%arg1 : <i12>) go(%arg2) {fieldArray = array<i64: 0, 0, 0, 0, -1>, fieldElem = array<i64: 0, 1, 2, 3, 0>, fieldInits = [0 : i8, 0 : i8, 0 : i8, 7 : i8, true], fieldWidths = array<i64: 8, 8, 8, 8, 1>, readFields = [array<i64: 0, 1, 2, 3, 4>], writeGo = array<i64: -1, 0>, writeItems = [array<i64: 0, 1, 1, 0, 1, 2, 2, 0, 3, 8, 3, 0, 11, 1, 0, 4>, array<i64>], writeNext = array<i64: -1, -1>, writeSet = array<i64: 0, -1>}
+// CHECK: %vals, %acks:2 = state_store ask(%a0) set(%s0 : <i12>) go(%g0) {fieldArray = array<i64: 0, 0, 0, 0, -1>, fieldElem = array<i64: 0, 1, 2, 3, 0>, fieldInits = [0 : i8, 0 : i8, 0 : i8, 7 : i8, true], fieldWidths = array<i64: 8, 8, 8, 8, 1>, readFields = [array<i64: 0, 1, 2, 3, 4>], writeGo = array<i64: -1, 0>, writeItems = [array<i64: 0, 1, 1, 0, 1, 2, 2, 0, 3, 8, 3, 0, 11, 1, 0, 4>, array<i64>], writeNext = array<i64: -1, -1>, writeSet = array<i64: 0, -1>}
 // CHECK: end %vals, %acks#0, %acks#1 : <i33>, <>, <>
 handshake.func @registers(%a0: !handshake.control<>, %s0: !handshake.channel<i12>,
                           %g0: !handshake.control<>, ...)
@@ -60,7 +60,7 @@ handshake.func @registers(%a0: !handshake.control<>, %s0: !handshake.channel<i12
 // and 2 at once (items of kind 0 on an element: a firing that writes
 // several elements, which one index cannot say).
 // CHECK-LABEL: handshake.func @directElements
-// CHECK: %vals, %acks:2 = state_store ask(%arg0) set(%arg1 : <i11>, %arg2 : <i16>) {fieldArray = array<i64: 0, 0, 0, 0, -1>, fieldElem = array<i64: 0, 1, 2, 3, 0>, fieldInits = [0 : i8, 0 : i8, 0 : i8, 7 : i8, true], fieldWidths = array<i64: 8, 8, 8, 8, 1>, readFields = [array<i64: 0, 1, 2, 3, 4>], writeGo = array<i64: -1, -1>, writeItems = [array<i64: 0, 1, 1, 0, 1, 2, 2, 0, 3, 8, 3, 0>, array<i64: 0, 8, 0, 0, 8, 8, 0, 2>], writeNext = array<i64: -1, -1>, writeSet = array<i64: 0, 1>}
+// CHECK: %vals, %acks:2 = state_store ask(%a0) set(%s0 : <i11>, %s1 : <i16>) {fieldArray = array<i64: 0, 0, 0, 0, -1>, fieldElem = array<i64: 0, 1, 2, 3, 0>, fieldInits = [0 : i8, 0 : i8, 0 : i8, 7 : i8, true], fieldWidths = array<i64: 8, 8, 8, 8, 1>, readFields = [array<i64: 0, 1, 2, 3, 4>], writeGo = array<i64: -1, -1>, writeItems = [array<i64: 0, 1, 1, 0, 1, 2, 2, 0, 3, 8, 3, 0>, array<i64: 0, 8, 0, 0, 8, 8, 0, 2>], writeNext = array<i64: -1, -1>, writeSet = array<i64: 0, 1>}
 // CHECK: end %vals, %acks#0, %acks#1 : <i33>, <>, <>
 handshake.func @directElements(%a0: !handshake.control<>, %s0: !handshake.channel<i11>,
                                %s1: !handshake.channel<i16>, ...)
@@ -80,7 +80,7 @@ handshake.func @directElements(%a0: !handshake.control<>, %s0: !handshake.channe
 // A field wider than 64 bits, and its init (2^64 + 1); an i7 init of all
 // ones prints as -1. No fsm field, no next: 'fsmField' is left out.
 // CHECK-LABEL: handshake.func @wide
-// CHECK: %vals, %acks = state_store ask(%arg0) set(%arg1 : <i87>) {fieldInits = [18446744073709551617 : i80, -1 : i7], fieldWidths = array<i64: 80, 7>, readFields = [array<i64: 0, 1>], writeGo = array<i64: -1>, writeItems = [array<i64: 0, 80, 0, 0, 80, 7, 0, 1>], writeNext = array<i64: -1>, writeSet = array<i64: 0>}
+// CHECK: %vals, %acks = state_store ask(%a0) set(%s0 : <i87>) {fieldInits = [18446744073709551617 : i80, -1 : i7], fieldWidths = array<i64: 80, 7>, readFields = [array<i64: 0, 1>], writeGo = array<i64: -1>, writeItems = [array<i64: 0, 80, 0, 0, 80, 7, 0, 1>], writeNext = array<i64: -1>, writeSet = array<i64: 0>}
 // CHECK: end %vals, %acks : <i87>, <>
 handshake.func @wide(%a0: !handshake.control<>, %s0: !handshake.channel<i87>, ...)
     -> (!handshake.channel<i87>, !handshake.control<>)
@@ -102,7 +102,7 @@ handshake.func @wide(%a0: !handshake.control<>, %s0: !handshake.channel<i87>, ..
 // (`writeFloats`: pairs of a set and a field), with its go: one take for
 // everything the firing writes. `writeFloats` prints since a port has one.
 // CHECK-LABEL: handshake.func @floats
-// CHECK: %vals:3, %acks = state_store ask(%arg0, %arg1, %arg2) set(%arg3 : <i8>, %arg4 : <f32>) go(%arg5) {fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8], fieldWidths = array<i64: 32, 32, 8>, readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>], writeFloats = [array<i64: 1, 0>], writeGo = array<i64: 0>, writeItems = [array<i64: 0, 8, 0, 2>], writeNext = array<i64: -1>, writeSet = array<i64: 0>}
+// CHECK: %vals:3, %acks = state_store ask(%a0, %a1, %a2) set(%s0 : <i8>, %s1 : <f32>) go(%g0) {fieldInits = [5.000000e-01 : f32, 0.000000e+00 : f32, 0 : i8], fieldWidths = array<i64: 32, 32, 8>, readFields = [array<i64: 0>, array<i64: 1>, array<i64: 2>], writeFloats = [array<i64: 1, 0>], writeGo = array<i64: 0>, writeItems = [array<i64: 0, 8, 0, 2>], writeNext = array<i64: -1>, writeSet = array<i64: 0>}
 // CHECK: end %vals#0, %vals#1, %vals#2, %acks : <f32>, <f32>, <i8>, <>
 handshake.func @floats(%a0: !handshake.control<>, %a1: !handshake.control<>,
                        %a2: !handshake.control<>, %s0: !handshake.channel<i8>,
@@ -123,7 +123,7 @@ handshake.func @floats(%a0: !handshake.control<>, %a1: !handshake.control<>,
 // A float field written alone: the port has no integer set, a float set
 // and a go.
 // CHECK-LABEL: handshake.func @floatAlone
-// CHECK: %vals, %acks = state_store ask(%arg0) set(%arg1 : <f32>) go(%arg2) {fieldInits = [5.000000e-01 : f32], fieldWidths = array<i64: 32>, readFields = [array<i64: 0>], writeFloats = [array<i64: 0, 0>], writeGo = array<i64: 0>, writeItems = [array<i64>], writeNext = array<i64: -1>, writeSet = array<i64: -1>}
+// CHECK: %vals, %acks = state_store ask(%a0) set(%s0 : <f32>) go(%g0) {fieldInits = [5.000000e-01 : f32], fieldWidths = array<i64: 32>, readFields = [array<i64: 0>], writeFloats = [array<i64: 0, 0>], writeGo = array<i64: 0>, writeItems = [array<i64>], writeNext = array<i64: -1>, writeSet = array<i64: -1>}
 // CHECK: end %vals, %acks : <f32>, <>
 handshake.func @floatAlone(%a0: !handshake.control<>, %s0: !handshake.channel<f32>,
                            %g0: !handshake.control<>, ...)
@@ -140,7 +140,7 @@ handshake.func @floatAlone(%a0: !handshake.control<>, %s0: !handshake.channel<f3
 // The generic form, every segment and default written out, is the same op:
 // a store of one field whose only write port is a go.
 // CHECK-LABEL: handshake.func @generic
-// CHECK: %vals, %acks = state_store ask(%arg0) go(%arg1) {fieldInits = [3 : i4], fieldWidths = array<i64: 4>, readFields = [array<i64: 0>], writeGo = array<i64: 0>, writeItems = [array<i64>], writeNext = array<i64: -1>, writeSet = array<i64: -1>}
+// CHECK: %vals, %acks = state_store ask(%a0) go(%g0) {fieldInits = [3 : i4], fieldWidths = array<i64: 4>, readFields = [array<i64: 0>], writeGo = array<i64: 0>, writeItems = [array<i64>], writeNext = array<i64: -1>, writeSet = array<i64: -1>}
 // CHECK: end %vals, %acks : <i4>, <>
 handshake.func @generic(%a0: !handshake.control<>, %g0: !handshake.control<>, ...)
     -> (!handshake.channel<i4>, !handshake.control<>)

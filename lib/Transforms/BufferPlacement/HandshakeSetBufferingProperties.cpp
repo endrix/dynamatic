@@ -200,8 +200,8 @@ static LogicalResult setFPGA20Properties(handshake::FuncOp funcOp) {
   // slots at Store/Load's input.
   // This is a temporary workaround and a better solution is needed.
   for (handshake::StoreOp storeOp : funcOp.getOps<handshake::StoreOp>()) {
-    auto memOp = findMemInterface(storeOp.getAddressResult());
-    if (!mlir::isa_and_present<handshake::LSQOp>(memOp))
+    auto memOp = findMemInterface(storeOp);
+    if (!memOp || !mlir::isa<handshake::LSQOp>(*memOp))
       continue;
 
     for (Value operand : storeOp->getOperands()) {
@@ -215,8 +215,8 @@ static LogicalResult setFPGA20Properties(handshake::FuncOp funcOp) {
   }
 
   for (handshake::LoadOp loadOp : funcOp.getOps<handshake::LoadOp>()) {
-    auto memOp = findMemInterface(loadOp.getAddressResult());
-    if (!mlir::isa_and_present<handshake::LSQOp>(memOp))
+    auto memOp = findMemInterface(loadOp);
+    if (!memOp || !mlir::isa<handshake::LSQOp>(*memOp))
       continue;
 
     for (Value operand : loadOp->getOperands()) {
@@ -272,7 +272,13 @@ struct HandshakeSetBufferingPropertiesPass
   using HandshakeSetBufferingPropertiesBase::
       HandshakeSetBufferingPropertiesBase;
 
-  void runDynamaticPass() override {
+  void runOnOperation() override {
+    // Make sure all operation names are unique and haven't changed from what is
+    // cached (if anything is cached)
+    NameAnalysis &namer = getAnalysis<NameAnalysis>();
+    if (!namer.isAnalysisValid())
+      return signalPassFailure();
+
     mlir::ModuleOp modOp = getOperation();
     // Check that the provided version is valid
     if (version != "fpga20") {
@@ -291,6 +297,12 @@ struct HandshakeSetBufferingPropertiesPass
       if (failed(setFPGA20Properties(funcOp)))
         return signalPassFailure();
     }
+
+    // Make sure all operation names are still unique and name operations that
+    // do not currently have a name
+    if (failed(namer.walk(NameAnalysis::UnnamedBehavior::NAME)))
+      return signalPassFailure();
+    markAnalysesPreserved<NameAnalysis>();
   };
 };
 

@@ -38,7 +38,13 @@ struct ForceMemoryInterfacePass
 
   using ForceMemoryInterfaceBase::ForceMemoryInterfaceBase;
 
-  void runDynamaticPass() override {
+  void runOnOperation() override {
+    // Make sure all operation names are unique and haven't changed from what is
+    // cached (if anything is cached)
+    NameAnalysis &namer = getAnalysis<NameAnalysis>();
+    if (!namer.isAnalysisValid())
+      return signalPassFailure();
+
     // Exactly one of the two pass options need to have been set
     if (forceLSQ && forceMC)
       llvm::errs() << "Both " << forceLSQ.ArgStr << " and " << forceMC.ArgStr
@@ -122,6 +128,15 @@ struct ForceMemoryInterfacePass
 
       setDialectAttr<handshake::MemInterfaceAttr>(op, ctx, groupID);
     });
+
+    // Make sure all operation names are still unique.
+    // Unnamed operations are left unnamed:
+    // only memory accesses need names at the cf level,
+    // and the cf-to-handshake lowering names everything else
+    if (failed(namer.walk(NameAnalysis::UnnamedBehavior::DO_NOTHING))) {
+      return signalPassFailure();
+    }
+    markAnalysesPreserved<NameAnalysis>();
   }
 };
 } // namespace

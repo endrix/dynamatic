@@ -15,6 +15,7 @@
 #include "dynamatic/Transforms/Passes.h"
 #include "mlir/IR/IRMapping.h"
 #include "mlir/Pass/Pass.h"
+#include "mlir/Transforms/Inliner.h"
 #include "mlir/Transforms/InliningUtils.h"
 
 #define DEBUG_TYPE "hw-flatten-modules"
@@ -53,29 +54,10 @@ struct HWInliner : public mlir::InlinerInterface {
                         ValueRange valuesToReplace) const override {
     assert(isa<hw::OutputOp>(op));
     for (auto [toReplace, replacement] :
-         llvm::zip(valuesToReplace, op->getOperands())) {
-      Value value = toReplace;
-      value.replaceAllUsesWith(replacement);
-    }
+         llvm::zip(valuesToReplace, op->getOperands()))
+      Value(toReplace).replaceAllUsesWith(replacement);
   }
 };
-
-/// Default region cloning strategy used by `mlir::inlineRegion`, which since
-/// LLVM 21 requires the caller to provide one explicitly.
-static void cloneInlinedRegion(mlir::OpBuilder &builder, mlir::Region *src,
-                               mlir::Block *inlineBlock,
-                               mlir::Block *postInsertBlock,
-                               mlir::IRMapping &mapper,
-                               bool shouldCloneInlinedRegion) {
-  mlir::Region *insertRegion = inlineBlock->getParent();
-  if (shouldCloneInlinedRegion) {
-    src->cloneInto(insertRegion, postInsertBlock->getIterator(), mapper);
-  } else {
-    insertRegion->getBlocks().splice(postInsertBlock->getIterator(),
-                                     src->getBlocks(), src->begin(),
-                                     src->end());
-  }
-}
 
 struct FlattenModulesPass
     : public dynamatic::impl::FlattenModulesBase<FlattenModulesPass> {
@@ -95,6 +77,7 @@ void FlattenModulesPass::runOnOperation() {
   // Inline every hw.instance, restarting the walk after each mutation until
   // no instances remain.
   HWInliner inliner(&getContext());
+  mlir::InlinerConfig inlinerConfig;
   bool changed = true;
   while (changed) {
     changed = false;
@@ -107,7 +90,7 @@ void FlattenModulesPass::runOnOperation() {
       // Mark this module as instantiated so we know to erase it later.
       instantiated.insert(target.getNameAttr());
 
-      if (failed(mlir::inlineRegion(inliner, cloneInlinedRegion,
+      if (failed(mlir::inlineRegion(inliner, inlinerConfig.getCloneCallback(),
                                     &target.getBody(), inst, inst.getOperands(),
                                     inst.getResults(), std::nullopt,
                                     /*shouldClone=*/true))) {
