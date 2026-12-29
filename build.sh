@@ -607,6 +607,7 @@ create_symlink ../build/bin/hls-verifier
 create_symlink ../build/bin/import-blif
 create_symlink ../build/bin/log2csv
 create_symlink ../build/bin/source-rewriter
+create_symlink ../build/bin/unit-characterization-gen
 create_symlink "../build/bin/rigidification-testbench"
 # Only built when CIRCT is available
 if [ -f build/bin/lsq-generator-banba ]; then

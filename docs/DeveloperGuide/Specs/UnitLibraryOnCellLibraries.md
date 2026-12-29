@@ -25,7 +25,7 @@ says what it was measured with.
 The audit is of the generators, not of `data/vhdl/`. Only six files under
 `data/vhdl/support/` are still named by `data/rtl-config-vhdl.json` (`types`,
 `spec_types`, `sharing_support`, `flopoco_ip_cores`, `vitis_hls_cores`,
-`vivado_ip_cores`); the rest of `data/vhdl/` belongs to
+`vivado_ip_wrappers`); the rest of `data/vhdl/` belongs to
 `data/rtl-config-vhdl-vivado.json`, a separate configuration, and the default
 VHDL flow reads none of it. (Since this audit, the default configuration
 takes the hand-written generic entity of the units measured to be their
@@ -187,7 +187,7 @@ under `fpu_impl=vivado`.
 
 | unit | evidence |
 |---|---|
-| `addf`, `subf`, `mulf`, `divf`, `cmpf`, `maximumf`, `minimumf` | `data/vhdl/support/vivado_ip_cores.vhd` declares `COMPONENT floating_point_v7_1_8` five times and no entity of that name exists anywhere in the repository. GHDL stops at `cannot find resource library "floating_point_v7_1_8"` before anything is elaborated. |
+| `addf`, `subf`, `mulf`, `divf`, `cmpf`, `maximumf`, `minimumf` | `data/vhdl/support/vivado_ip_wrappers.vhd` declares `COMPONENT floating_point_v7_1_8` five times and no entity of that name exists anywhere in the repository. GHDL stops at `cannot find resource library "floating_point_v7_1_8"` before anything is elaborated. |
 
 Two things make this less alarming than it looks, and one makes it worse.
 

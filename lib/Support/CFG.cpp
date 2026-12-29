@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "dynamatic/Support/CFG.h"
+#include "dynamatic/Dialect/Handshake/HandshakeDialect.h"
 #include "dynamatic/Dialect/Handshake/HandshakeOps.h"
 #include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "mlir/Support/LogicalResult.h"
@@ -678,7 +679,7 @@ static GIIDStatus isGIIDRec(
               [&](handshake::ConditionalBranchOp condBrOp) {
                 // The data operand or the condition operand must depend on the
                 // predecessor
-                return foldGIIDStatusAnd(recurse, condBrOp->getOperands());
+                return foldGIIDStatusOr(recurse, condBrOp->getOperands());
               })
           .Case<handshake::MergeOp, handshake::ControlMergeOp>([&](auto) {
             // The data input on the path must depend on the predecessor
@@ -691,7 +692,7 @@ static GIIDStatus isGIIDRec(
               return GIIDStatus::SUCCEED;
 
             // Otherwise, data inputs on the path must depend on the predecessor
-            return foldGIIDStatusAnd(recurse, defOp->getOperands());
+            return foldGIIDStatusAnd(recurse, muxOp.getDataOperands());
           })
           .Case<handshake::LoadOp>([&](handshake::LoadOp loadOp) {
             if (loadOp.getDataResult() != val)
@@ -720,20 +721,44 @@ static GIIDStatus isGIIDRec(
                 handshake::OrIOp, handshake::ShLIOp, handshake::ShRUIOp,
                 handshake::ShRSIOp, handshake::SubIOp, handshake::TruncIOp,
                 handshake::XOrIOp, handshake::NotIOp, handshake::RemSIOp,
-                handshake::RemUIOp,
-                handshake::MaxSIOp, handshake::MaxUIOp, handshake::MinSIOp,
-                handshake::MinUIOp, handshake::MaximumFOp,
+                handshake::RemUIOp, handshake::MaxSIOp, handshake::MaxUIOp,
+                handshake::MinSIOp, handshake::MinUIOp, handshake::MaximumFOp,
                 handshake::MinimumFOp, handshake::AddFOp, handshake::CmpFOp,
                 handshake::DivFOp, handshake::MulFOp, handshake::SubFOp,
                 handshake::NegFOp, handshake::AbsFOp, handshake::ExtFOp,
-                handshake::TruncFOp>([&](auto) {
+                handshake::TruncFOp, handshake::SIToFPOp, handshake::UIToFPOp,
+                handshake::FPToSIOp, handshake::AbsIOp,
+                handshake::BitReverseOp>([&](auto) {
             // At least one operand must depend on the predecessor
             return foldGIIDStatusOr(recurse, defOp->getOperands());
           })
-          .Default([&](auto) {
-            // To err on the conservative side, produce the most terminating
-            // kind of failure on encoutering an unsupported operation
+          .Case<handshake::ConstantOp, handshake::SourceOp, handshake::InitOp>(
+              [&](auto) {
+                // The value does not come from the operands: a constant's
+                // operand only triggers it, and an init produces its first
+                // token on its own. Treat it as not depending on the
+                // predecessor.
+                return GIIDStatus::FAIL_ON_PATH;
+              })
+          .Case<handshake::QueueOp, handshake::ViewQueueOp,
+                handshake::StateStoreOp, handshake::WatchedMergeOp,
+                handshake::FirstOp, handshake::PriorityOp, handshake::RaceOp,
+                handshake::CommitOp, handshake::StandInOp, handshake::SplitOp,
+                handshake::ConcatOp, handshake::BundleOp, handshake::UnbundleOp,
+                handshake::InstanceOp>([&](auto) {
+            // Units a kernel never has but an actor network does. Which input
+            // a result comes from is not known here, so the dependence stays.
             return GIIDStatus::FAIL_ON_PATH;
+          })
+          .Default([&](auto) -> GIIDStatus {
+            // An operation of another dialect is not known here either.
+            if (!isa_and_nonnull<handshake::HandshakeDialect>(
+                    defOp->getDialect()))
+              return GIIDStatus::FAIL_ON_PATH;
+            // Treating an unsupported operation as a failure would keep the
+            // memory dependence and silently add an LSQ.
+            defOp->emitError() << "operation not supported by the GIID check";
+            llvm::report_fatal_error("unsupported operation in the GIID check");
           });
   seen[{&oprd, path}] = result;
   return result;
