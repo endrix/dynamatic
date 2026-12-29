@@ -622,8 +622,8 @@ entry measured at two outputs times every one of them as a two-way fork.
 
 So a PDK characterization also writes these units at several sizes, each an
 entry of its own, `<name>.size.<N>` (`generated_units.SIZES`: 2, 3, 4, 8,
-16, 32, 64, 128 and 256). The units are fork, lazy_fork, mux, merge,
-control_merge and first. The size is in the key for the reason the
+16, 32, 64, 128 and 256). The units are fork, lazy_fork, mux, merge and
+control_merge. The size is in the key for the reason the
 multiplier's step is: an entry nests by retiming path, bitwidth and clock
 period, and a size is none of those. The base entry, `<name>`, is the size-2
 one, as before. A sized entry is measured at 1, 8, 32 and 64 bits only,
@@ -634,8 +634,7 @@ the RTL's `SIZE`:
 
 - fork and lazy_fork: their results;
 - mux and control_merge: their data operands;
-- merge, first, join and blocker: their operands;
-- stand_in: its kills (the racing units below).
+- merge, join and blocker: their operands.
 
 It then returns the entry for the smallest size at or above it, a bound from
 above, as for a width. Past the largest size, it returns the largest, with a
@@ -673,15 +672,12 @@ fork's, at 2, 4 and 16; a 256-input mux's data input to a register 2.556 ns
 at 8 bits and 0.078 ns at 2.
 
 What the sizes measured, the longest of an entry's delays (any port to any
-port, any of its widths), in ns, before that bound (first: the phase-3 unit,
-before the racing units were measured):
+port, any of its widths), in ns, before that bound:
 
 | unit | model | 2 | 8 | 32 | 64 | 128 | 256 |
 |---|---|---|---|---|---|---|---|
 | mux | ASAP7 SLVT | 0.090 | 0.221 | 0.411 | 0.677 | 1.124 | 2.547 |
 | | sky130 | 1.447 | 1.766 | 3.536 | 5.663 | 10.140 | 17.482 |
-| first | ASAP7 SLVT | 0.165 | 0.271 | 0.551 | 0.980 | 1.850 | 3.682 |
-| | sky130 | 1.877 | 3.555 | 6.623 | 9.848 | 17.700 | 35.768 |
 | control_merge | ASAP7 SLVT | 0.131 | 0.161 | 0.343 | 0.600 | 0.983 | 1.811 |
 | | sky130 | 1.140 | 2.464 | 5.534 | 7.361 | 12.296 | 22.463 |
 | merge | ASAP7 SLVT | 0.129 | 0.173 | 0.405 | 0.884 | 0.931 | 0.744 |
@@ -717,261 +713,15 @@ That is the unit measured alone. What the form buys shows in a design,
 where the token's completion no longer drives every output's register at
 the end of the paths into the fork.
 
-The mux, first and control_merge grow in proportion to their inputs, not to
+The mux and control_merge grow in proportion to their inputs, not to
 the logarithm of them: their generators write the selection as a loop of
 `if`s over the inputs, and synthesis keeps the loop a chain. In the mux
 (`generators/handshake/mux.py`) the index matches one input at most, which
-synthesis cannot tell; in first and control_merge the loop is a priority
+synthesis cannot tell; in control_merge the loop is a priority
 among the valid inputs, which a prefix structure would make logarithmic
 and a loop does not. A unit's own delay is not one a placer can cut, so on
 ASAP7 SLVT a mux of more than about a hundred inputs does not fit a 1 ns
 period whatever the buffers.
-
-### The racing units
-
-The units of a round that races its guards and stops the losers
-(`handshake.first`, `handshake.priority`, `handshake.commit`,
-`handshake.stand_in`, the drop-counting `handshake.load`, and the lowering's
-`kill_or`) are measured like every other generated unit, on their
-generators' RTL. Until they were, their entries were copies of other units'
-(first's of its phase-3 RTL, with VR and ready from control_merge and mux;
-priority's of first's; commit's of lazy_fork's; stand_in's of a slot's), and
-a full run of the script could not finish: priority's ports `hi` and `lo`,
-and the `kill` of a commit, a stand-in and a dropping load, had no port
-class, the load's `KILL_DROP` had no values to sweep, and a stand-in's one
-kill is below the sizes a sized unit was swept at.
-
-What the characterization measures of them, beside the classes every unit
-has:
-
-- `first` and `priority` decide on their payload: an input wins when it is
-  non-zero, so their valid out (and a first's inputs' ready) reads the data
-  through a zero-detect (`utils.payload_condition_units`). That path, data
-  into valid and into ready, is written as their `CV` and `CR`, the delay of
-  a condition, which is what the payload is to them. A first is sized by its
-  inputs (2 to 256); a priority has two, `hi` and `lo`.
-- `commit` is a wire on its channel (valid, ready and data measure 0), and
-  its kill, the AND of its valid in and its ready out, is a port of its own
-  class, `kill`: `VK` (valid in to kill) and `RK` (the ready of its output,
-  `outs_ready`, a signal into the unit, to kill), keys beside `VR`..`VD` that
-  only a commit's entry has; TimingModel reads them (`validToKill`,
-  `readyToKill`, zero where absent). A commit with `kill_at_valid` (the kill
-  in the first cycle its token is offered) is another circuit, its own entry
-  `handshake.commit.at_valid` (`KILL_AT_VALID`, `generated_units.VARIANT_KEYS`;
-  getModel reads it for a commit with the attribute): its kill is the AND of
-  its valid and a flip-flop, so `RK` is 0, and the ready ends in that
-  flip-flop, its `inport` `ready` (ASAP7 SLVT: `VK` 0.009 ns, the ready into
-  the flip-flop 0.028 ns, the valid 0.022).
-- `stand_in` passes its flag through a multiplexer and an OR, and its kills
-  end in its two registers (`sent`, `owe`): the kills into the registers are
-  its port model's `inport` `kill`, at every width. It is sized by its kills
-  (`handshake.stand_in.size.<N>`, from 1: `generated_units.base_size` takes a
-  unit's base size from its SIZE's lower bound), and getModel reads the
-  stand-in's number of kills as HandshakeToHW writes its `SIZE`.
-- `load` with `KILL_DROP` (a load in a kill domain, which counts the words it
-  owes and drops them on a kill) is another circuit, and its own entry,
-  `handshake.load.kill_drop` (`generated_units.VARIANT_KEYS`); the base
-  entry stays the plain load's. getModel reads it for a load that carries
-  `handshake.kill_domain`.
-- `race` (`handshake.race`, a whole racing decision as one unit) decides on
-  its payloads too (`payload_condition_units`): every input, a token's
-  payload or a flag's bit, reaches the valid out through the candidates'
-  terms. Its ports `tokens` and `flags` are data. It is written at a
-  STRUCTURE, its CANDIDATES, not at a size: `generated_units.race_shapes`
-  gives, for 2, 3, 4, 8, 16, 32, 64 and 128 inputs, the nests a lowering
-  makes -- a chain of priorities over a flag each (the longest `after`), an
-  F of a guard each (the widest tie), one guard over every flag (the widest
-  AND), a priority chain over tokens (a hold over settled networks), and a
-  mixed nest (a token, then guards over a flag and a negated one, P and F in
-  turn) -- and its entry at a size, `handshake.race.size.<N>`, is the
-  maximum over them. A nest a width cannot tell apart (more flag candidates
-  than the width has distinct non-zero payloads) is not written at that
-  width. Each shape of size N has N inputs and at most N candidates, so
-  getModel's size for a race is the larger of its inputs (tokens and flags
-  together) and its candidates. A race with ALTERNATIVES (candidates of one
-  payload or one token, a shared subtree taken in once a place that reads
-  it) has more candidates than inputs, and is not characterized apart: its
-  extra candidates are terms of the AND/OR, the prefix OR and the
-  multiplexer, and a race of at most N inputs and N candidates is timed by
-  the size-N entry, whose shapes have the longest `after`, the widest tie
-  and the widest AND such a race can have, each alone (an approximation for
-  a race that combines them, as for any race). A race's readies read no data
-  -- an input is ready while it has not given its token, or when the round
-  completes, from the other inputs' valids and the output's ready -- so its
-  data into ready is not measured (`ready_reads_no_data_units`) and its CR is
-  0: the path a timer finds there is false, through cells ABC shares between
-  the decision and the readies (0.234 ns once, a race of four tokens at 64
-  bits, which the sizes above it inherited). A race with `reopen_after_taken`
-  (its inputs reopen only after its answer was taken: no input's ready reads
-  the output's ready) has NO entry of its own. It is timed by the plain
-  race's entry at its size -- the same entry, and the same caveat about
-  alternatives beyond the characterized shapes -- and the characterization
-  does not write it (`generated_units.race_points` skips a form `VARIANT_KEYS`
-  gives no key). The two forms differ in one term of the completing-round AND
-  (`done_wo`), so the valid, the data, the valid-to-data and the input readies
-  are the same logic in both, and the one arc that differs, the output's ready
-  to an input's, the reopening race does not have at all: a consumer of the
-  model drops those arcs on the attribute (StreamBlocks' esa-cut-to-period)
-  rather than reading a zero from an entry. Measured in both forms at every
-  point of the sweep, the reopening race came out 6 to 35 ps faster on average
-  per delay class while ABC moved a single point by up to 100 ps either way
-  (300-400 at 64 and 128 inputs), in both directions: an entry of its own
-  would have carried that noise as if it were a difference between the
-  circuits, and a maximum merged into the plain keys would have moved every
-  plain race by it.
-- `kill_or`, the OR of a kill domain's commits, is not an operation: the
-  lowering puts it beside a domain that several commits stop. It is written
-  under the generator config's name, `kill_or.size.<N>` (2 to 256 inputs,
-  one width: `utils.dataless_units`), and its data delay is the OR. No op is
-  timed by it; a consumer that times a domain's reset reads it by name.
-
-A run of some units writes them into an existing model and leaves every
-other entry as it is there (`--units`, `--update`):
-
-```sh
-python3 main.py --synth-tool asap7 --dynamatic-dir "$DYN" \
-  --json-input "$DYN/data/rtl-config-vhdl.json" \
-  --json-output "$DYN/data/components-asap7.json" --clock-period 1.0 \
-  --units handshake.first,handshake.priority,handshake.commit,handshake.stand_in,kill_or,handshake.load \
-  --update
-```
-
-An entry the run writes replaces the one of the same key in place, a new one
-follows its unit's last entry, and the `.stages.json` beside the model is
-updated the same way. The plain load, measured again in that run, came out
-byte-identical to its entry, and a second run of the same units wrote the
-same file. A run starts from an empty `tmp/reports`: OpenSTA appends to a
-report file, and a report a previous run left would be read with the run's
-own, as the larger of the two.
-
-ASAP7 SLVT at 1 ns, in ns (the width-independent delays are the largest at 1
-to 64 bits, as for every unit; the stage is the `.stages.json` largest):
-
-| entry | valid | ready | VR | CV | VD | VK, RK | data at 8 bits (kill_or: its one bit) | kill into registers | stage |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| handshake.first.size.2 | 0.103 | 0.046 | 0.058 | 0.159 | 0.140 | - | 0.128 | - | 0.241 |
-| handshake.first.size.3 | 0.121 | 0.078 | 0.064 | 0.167 | 0.168 | - | 0.144 | - | 0.212 |
-| handshake.first.size.4 | 0.134 | 0.078 | 0.064 | 0.175 | 0.207 | - | 0.147 | - | 0.260 |
-| handshake.first.size.8 | 0.180 | 0.087 | 0.114 | 0.201 | 0.247 | - | 0.195 | - | 0.323 |
-| handshake.first.size.16 | 0.255 | 0.109 | 0.183 | 0.286 | 0.325 | - | 0.294 | - | 0.393 |
-| handshake.first.size.64 | 0.818 | 0.173 | 0.282 | 0.754 | 0.840 | - | 0.776 | - | 1.022 |
-| handshake.first.size.256 | 2.919 | 0.467 | 0.615 | 2.872 | 2.959 | - | 2.788 | - | 2.992 |
-| handshake.priority | 0.087 | 0.047 | 0.066 | 0.144 | 0.147 | - | 0.113 | - | 0.219 |
-| handshake.commit | 0 | 0 | 0 | 0 | 0 | 0.010, 0.009 | 0 | - | - |
-| handshake.stand_in.size.1 | 0.009 | 0.010 | 0 | 0 | 0 | - | 0.010 | 0.039 | 0.095 |
-| handshake.stand_in.size.2 | 0.009 | 0.010 | 0 | 0 | 0 | - | 0.010 | 0.042 | 0.089 |
-| handshake.stand_in.size.3 | 0.009 | 0.012 | 0 | 0 | 0 | - | 0.010 | 0.042 | 0.096 |
-| handshake.load | 0.037 | 0 | 0 | 0 | 0 | - | 0.010 | - | 0.152 |
-| handshake.load.kill_drop | 0.029 | 0 | 0 | 0 | 0 | - | 0.010 | 0.047 | 0.188 |
-| kill_or.size.2 | - | - | - | - | - | - | 0.012 | - | - |
-| kill_or.size.3 | - | - | - | - | - | - | 0.015 | - | - |
-| kill_or.size.4 | - | - | - | - | - | - | 0.020 | - | - |
-| kill_or.size.8 | - | - | - | - | - | - | 0.047 | - | - |
-| handshake.race.size.2 | 0.121 | 0.039 | 0.050 | 0.182 | 0.167 | - | 0.142 | - | 0.442 |
-| handshake.race.size.3 | 0.161 | 0.063 | 0.067 | 0.202 | 0.202 | - | 0.145 | - | 0.403 |
-| handshake.race.size.4 | 0.185 | 0.075 | 0.174 | 0.222 | 0.226 | - | 0.207 | - | 0.416 |
-| handshake.race.size.8 | 0.263 | 0.075 | 0.174 | 0.278 | 0.276 | - | 0.208 | - | 0.472 |
-| handshake.race.size.16 | 0.322 | 0.096 | 0.184 | 0.303 | 0.371 | - | 0.265 | - | 0.519 |
-| handshake.race.size.32 | 0.428 | 0.113 | 0.264 | 0.372 | 0.446 | - | 0.314 | - | 0.559 |
-| handshake.race.size.64 | 0.627 | 0.135 | 0.464 | 0.408 | 0.636 | - | 0.406 | - | 0.713 |
-| handshake.race.size.128 | 0.953 | 0.174 | 0.815 | 0.558 | 0.978 | - | 0.639 | - | 1.029 |
-
-Every race entry's CR is 0 (its readies read no data, above), so the table,
-which has no CR column, says all there is.
-
-A race of N inputs replaces a nest of first and priority units over the same
-inputs, which the chain lowering built one unit per `esa.f` or `esa.p`: on
-picorv32's Cpu seven units deep, each 0.09-0.16 ns valid or condition to
-valid, about 1 ns in series by these entries, where one race of 8 to 16
-inputs is 0.26-0.32 (valid) and 0.28-0.30 (CV). At two inputs it is a
-first's or a priority's plus 20-40 ps (its literal and its predecessors'
-terms in front of the multiplexer); the race pays off from the second unit
-of a nest. From 64 inputs it is faster than a first of as many (0.627 ns of
-valid against 0.818 at 64, 0.953 against 1.475 at 128): a first's
-completing-round term reads every other input for each input, where a race's
-is one prefix and one suffix AND over the arrivals. At 128 inputs its stage
-no longer fits a 1 ns period by itself; a larger race is timed by the
-128-input entry, a bound from below, with a remark.
-
-A first grows with its inputs faster than any other sized unit: each input's
-ready in the cycle the round completes reads every other input (the
-completing-round term), a loop over the inputs inside a loop over them, and
-synthesis keeps both chains. At 64 inputs it no longer fits a 1 ns period by
-itself; the racing rounds the compiler builds have two to four.
-
-The width-independent delays are the largest over 1 to 64 bits, and for
-these units that is the zero-detect of a 64-bit payload: a priority's `CV`
-is 0.062 ns at 1 bit and 0.144 at 64, a first's (two inputs) 0.060 and 0.159.
-A round's payloads are flags and action indices of one to three bits, so
-the model times its racing units as wider than they are.
-
-The sky130 and ASAP7 LVT and RVT models have the same entries, measured by
-the same runs on their own cells, each at the period the model's other
-entries were measured at: ASAP7 LVT and RVT at 1 ns (`ASAP7_VT=lvt`, `rvt`),
-sky130 at 10 ns (`--synth-tool sky130`), the commands of "Characterizing for
-ASAP7" and "Characterizing for sky130". The periods are checked, not
-assumed: `addi` and `buffer`, measured again at them, write their entries and
-their stages in each model byte for byte. At 0.5 ns on LVT or 5 ns on sky130
-they map the same circuits (every delay and stage equal, but for one LVT
-port delay OpenSTA rounds 1 fs the other way), and only the `inport` delays
-differ, in their last digits: those are read back as the period less the
-slack, so the bytes pin the period the entries were written at. The plain
-load, measured again beside the dropping one, is byte-identical in all
-three models.
-
-```sh
-ASAP7_VT=lvt python3 main.py --synth-tool asap7 --dynamatic-dir "$DYN" \
-  --json-input "$DYN/data/rtl-config-vhdl.json" \
-  --json-output "$DYN/data/components-asap7-lvt.json" --clock-period 1.0 \
-  --units handshake.race,handshake.first,handshake.priority,handshake.commit,handshake.stand_in,kill_or,handshake.load \
-  --update
-SKY130_DIR=/path/to/sky130 python3 main.py --synth-tool sky130 \
-  --dynamatic-dir "$DYN" --json-input "$DYN/data/rtl-config-vhdl.json" \
-  --json-output "$DYN/data/components-sky130.json" --clock-period 10.0 \
-  --units handshake.race,handshake.first,handshake.priority,handshake.commit,handshake.stand_in,kill_or,handshake.load \
-  --update
-```
-
-One delay of each, in ns, beside ASAP7 SLVT's (a race and a first at a size
-are the maximum over their nests and widths, as above):
-
-| entry | delay | ASAP7 SLVT, 1 ns | ASAP7 LVT, 1 ns | ASAP7 RVT, 1 ns | sky130 HD, 10 ns |
-|---|---|---:|---:|---:|---:|
-| handshake.race.size.2 | valid | 0.121 | 0.139 | 0.175 | 1.348 |
-| handshake.race.size.4 | valid | 0.185 | 0.223 | 0.290 | 2.492 |
-| handshake.race.size.8 | valid | 0.263 | 0.311 | 0.399 | 2.697 |
-| handshake.race.size.16 | valid | 0.322 | 0.387 | 0.504 | 4.098 |
-| handshake.race.size.32 | valid | 0.428 | 0.511 | 0.657 | 5.075 |
-| handshake.race.size.64 | valid | 0.627 | 0.756 | 0.967 | 7.259 |
-| handshake.race.size.128 | valid | 0.953 | 1.140 | 1.499 | 9.824 |
-| handshake.race.size.8 | CV | 0.278 | 0.334 | 0.434 | 3.044 |
-| handshake.race.size.128 | stage | 1.029 | 1.238 | 1.623 | 10.336 |
-| handshake.first.size.2 | valid | 0.103 | 0.120 | 0.152 | 1.194 |
-| handshake.first.size.8 | valid | 0.180 | 0.211 | 0.267 | 2.021 |
-| handshake.first.size.64 | valid | 0.818 | 0.967 | 1.264 | 8.246 |
-| handshake.first.size.256 | valid | 2.919 | 3.550 | 4.637 | 29.447 |
-| handshake.first.size.2 | CV | 0.159 | 0.191 | 0.247 | 1.588 |
-| handshake.priority | valid | 0.087 | 0.102 | 0.129 | 1.218 |
-| handshake.priority | CV | 0.144 | 0.174 | 0.227 | 1.930 |
-| handshake.commit | VK | 0.010 | 0.012 | 0.015 | 0.113 |
-| handshake.commit | RK | 0.009 | 0.011 | 0.014 | 0.133 |
-| handshake.commit.at_valid | VK | 0.009 | 0.011 | 0.014 | 0.113 |
-| handshake.stand_in.size.1 | valid | 0.009 | 0.010 | 0.012 | 0.234 |
-| handshake.stand_in.size.1 | kill into registers | 0.039 | 0.045 | 0.067 | 0.396 |
-| handshake.load.kill_drop | valid | 0.029 | 0.034 | 0.042 | 0.245 |
-| kill_or.size.8 | data, 1 bit | 0.047 | 0.058 | 0.077 | 0.464 |
-
-A library slows its racing units by about the factor it slows its other
-units: the median ratio to SLVT over their delays (valid, ready, VR, CV, VD
-and the data at 1 to 64 bits, where SLVT's is above 5 ps) is 1.18 on LVT,
-1.52 on RVT and 10.97 on sky130, and over the model's other entries 1.18,
-1.50 and 9.63. Within each library the race keeps the shape it has on SLVT:
-at two inputs its valid is a first's and a little more (19 ps on LVT, 23
-on RVT, 154 on sky130), and from 64 inputs it is faster than a first of as
-many. A race of 128 inputs does not fit a 1 ns period on LVT or RVT by its
-valid alone (1.140 and 1.499 ns), nor its stage sky130's 10 ns (10.336 ns).
-Each library's run of these units took about 1 h 50 min on ten cores
-(`first` 81 to 89 minutes of it, the race 24 to 25, the others a minute).
 
 ### The widths past 64 bits
 
@@ -1022,8 +772,8 @@ A wide point gives its unit the data delay at its width, its stage (the
 table's entry. It does not enter the delays the model holds once for every
 width (`valid`, `ready`, `VR`, `CV`, `CR`, `VC`, `VD`), which stay the
 maximum over 1 to 64 bits. Those are a unit's handshake, and at 512 bits it
-fans out over the data: on ASAP7 SLVT, a first's `VD` is 156 ps against 117
-up to 64 bits, a merge's 150 against 129, a mux's `VR` and `CR` 111 and 110
+fans out over the data: on ASAP7 SLVT, a merge's `VD` is 150 ps
+against 129 up to 64 bits, a mux's `VR` and `CR` 111 and 110
 against 89 and 87, a buffer's ready 74 against 61. The model has one number
 for each, and a maximum over every width would charge a wide unit's
 fan-out to every narrow one; a wide unit's handshake is understated by that
@@ -1071,14 +821,10 @@ unit puts under the clock:
 On RVT a 512-bit multiplier at eight bits a step no longer fits a 1 ns
 period (1.022 ns); Gemmini's 262-bit ones are timed by that entry.
 
-Two things did not grow with the width. sky130's `first` is 2.053 ns at
-128 bits and 2.001 at 256; it was already not monotone below 64 bits (1.749
-at 16, 1.470 at 32), and a width between 129 and 256 bits is timed 52 ps
-short of the 128-bit one. And the stages of the units that hold a slot or
-a flag (`buffer`, `mux`, `merge`, `control_merge`, `first`, `load`) rise
-and fall by up to 31 ps on ASAP7 SLVT (a merge's is 163 ps at 128 bits and
-132 at 256) and 400 ps on sky130 (`first`, 2.011 to 1.612 ns): the path is
-the flag's register through the fan-out tree ABC builds to every data bit,
+One thing did not grow with the width: the stages of the units that hold a
+slot or a flag (`buffer`, `mux`, `merge`, `control_merge`, `load`) rise and
+fall by up to 31 ps on ASAP7 SLVT (a merge's is 163 ps at 128 bits and 132
+at 256): the path is the flag's register through the fan-out tree ABC builds to every data bit,
 and ABC builds that tree afresh at each width: the merge's on SLVT came
 out a buffer shallower for 256 loads than for 128. The stages are a
 report; the placer does not read them.

@@ -8,9 +8,7 @@
 # design contains, so a characterization for a design flow reads this config.
 # Where this config lists a generic entity ahead of a unit's generator, the
 # entity is the generator's logic without extra signals, and the unit is
-# measured from the generator (main.py, generated_entries). The units of a
-# state register's loop (STATE_LOOP) are the exception: less than their
-# generator's logic, not measured, and bounded by the generic unit's model.
+# measured from the generator (main.py, generated_entries).
 #
 # A generator entry has no generics. export-rtl fills its command's variables
 # -- from the operation's attributes (the entry's `parameters`: SIZE,
@@ -26,7 +24,7 @@ import re
 import sys
 from typing import Callable, NamedTuple, Optional
 
-from utils import parameters_ranges, dataless_units
+from utils import parameters_ranges
 
 # The variables a command names that are not the unit's: where to write it.
 PATH_VARIABLES = ("DYNAMATIC", "OUTPUT_DIR", "MODULE_NAME")
@@ -56,15 +54,6 @@ NO_EXTRA_SIGNALS = "'{}'"
 #              select counts antitokens in a state machine; without extra
 #              signals this depth is the generic entity handshake_select, two
 #              registers, which the generator's logic stands for here.)
-#   KILL_DROP  a load with and without the count of the words it drops on a
-#              kill: another circuit (HandshakeToHW sets it on a load in a
-#              kill domain), an entry of its own (VARIANT_KEYS), not reduced
-#              into the base entry, which stays the plain load every other
-#              design has.
-#   KILL_AT_VALID  a commit whose kill comes when its token is first offered
-#              (a flip-flop more, the kill from the valid alone) and the
-#              transfer's: another circuit, an entry of its own as KILL_DROP's
-#              (`handshake.commit.at_valid`).
 ATTRIBUTE_VALUES = {
     "SIZE": parameters_ranges["SIZE"],
     "PREDICATE": ["eq", "ne", "ult", "ule", "ugt", "uge",
@@ -73,27 +62,7 @@ ATTRIBUTE_VALUES = {
     "IMPL": ["pipelined"],
     "STEP": [1],
     "ANTITOKEN_DEPTH": [1],
-    "KILL_DROP": [0, 1],
-    "KILL_AT_VALID": [0, 1],
 }
-
-# The attributes that, set, make a point another circuit with an entry of its
-# own, `<name>.<suffix>`, rather than one more instance the base entry
-# reduces over: attribute -> suffix.
-VARIANT_KEYS = {
-    "KILL_DROP": "kill_drop",
-    "KILL_AT_VALID": "at_valid",
-}
-
-
-def variant_key(unit_name, variables):
-    """The model key of a point that VARIANT_KEYS sends to an entry of its
-    own, or None for a point of the base entry."""
-    for name, suffix in VARIANT_KEYS.items():
-        if int(variables.get(name, 0) or 0):
-            return f"{unit_name}.{suffix}"
-    return None
-
 
 # The sizes a unit with a SIZE attribute is characterized at, each an entry
 # `<name>.size.<N>` of its own: a fork's ready is an AND over its outputs and
@@ -107,140 +76,19 @@ SIZES = [2, 3, 4, 8, 16, 32, 64, 128, 256]
 SIZED_WIDTHS = [1, 8, 32, 64]
 
 
-# THE RACE (`handshake.race`) is written at a structure, not at a size: its
-# CANDIDATES name what each candidate reads and after whom it comes. An entry
-# `handshake.race.size.<N>` times a race of at most N inputs (tokens and
-# flags together) and N candidates (TimingDatabase's getUnitSize takes the
-# larger of the two: each shape below has N inputs and at most N
-# candidates), so each size is characterized at the nests a lowering makes
-# of N inputs, and the model keeps the maximum over them, as over any unit's
-# instances: a chain of priorities over one flag each (the deepest `after`),
-# an F of N guards (the widest tie between winners), a guard over every flag
-# (the widest AND), a chain of priorities over tokens (the hold's P over a
-# settled network, at any width), and a mixed nest -- a token first, then
-# guards over two flags, one of them negated, in turn P and F, as the
-# per-state decisions of picorv32's Cpu are. A nest whose flag candidates
-# need more distinct payloads than the width holds is not written at that
-# width (each shape's payloads are distinct and non-zero; alternatives, two
-# candidates of one payload, add candidates and no input, and are not
-# characterized apart: getUnitSize counts them). The sizes go to 128:
-# TimingDatabase times a larger op by the largest entry, a lower bound for
-# it, and the cut and the placer would take such a race for fitting where
-# it may not.
-RACE_UNIT = "handshake.race"
-RACE_SIZES = [2, 3, 4, 8, 16, 32, 64, 128]
-
-
-def race_shapes(size):
-    """The nests of `size` inputs the race is characterized at: name ->
-    (tokens, flags, candidates as dicts with payload rank or token, flags,
-    unless, after). A flag candidate's payload is given as its rank among the
-    flag candidates (0, 1, ...), made a value at a width by race_encoding."""
-    shapes = {}
-    n = size
-    # P(g(f0), P(g(f1), ...)): candidate k after every one before it
-    shapes["chain"] = (0, n, [{"rank": k, "flags": [k], "unless": [],
-                               "after": list(range(k))} for k in range(n)])
-    # F(g(f0), ..., g(fn-1)): no order
-    shapes["f"] = (0, n, [{"rank": k, "flags": [k], "unless": [], "after": []}
-                          for k in range(n)])
-    # one guard over every flag, the last negated
-    shapes["guard"] = (0, n, [{"rank": 0, "flags": list(range(n - 1)) if n > 1 else [0],
-                               "unless": [n - 1] if n > 1 else [], "after": []}])
-    # P(t0, P(t1, ...)): the priority chain over tokens
-    shapes["tokens"] = (n, 0, [{"token": k, "flags": [], "unless": [],
-                                "after": list(range(k))} for k in range(n)])
-    # a token, then guards over two flags in turn P and F
-    flags = n - 1
-    cands = [{"token": 0, "flags": [], "unless": [], "after": []}]
-    done = [0]
-    f, rank = 0, 0
-    while f < flags:
-        group = []
-        for _ in range(2):  # an F of two guards, after everything before
-            if f >= flags:
-                break
-            unless = [f + 1] if f + 1 < flags else []
-            group.append({"rank": rank, "flags": [f], "unless": unless,
-                          "after": list(done)})
-            rank += 1
-            f += 2 if unless else 1
-        cands.extend(group)
-        done += list(range(len(cands) - len(group), len(cands)))
-    if flags > 0:
-        shapes["mixed"] = (1, flags, cands)
-    return shapes
-
-
-def race_encoding(cands, width):
-    """CANDIDATES (RaceOp::getCandidatesEncoding) of a shape at `width`: a
-    flag candidate's payload one-hot where the width holds one bit each, its
-    rank + 1 otherwise; None when the width cannot tell the candidates
-    apart."""
-    ranks = [c["rank"] for c in cands if "rank" in c]
-    if ranks and len(ranks) > 2 ** width - 1:
-        return None
-    onehot = len(ranks) <= width
-    parts = []
-    for c in cands:
-        if "token" in c:
-            field = f"t{c['token']}"
-        else:
-            field = f"p{(1 << c['rank']) if onehot else c['rank'] + 1}"
-        for letter, key in (("f", "flags"), ("u", "unless"), ("a", "after")):
-            if c[key]:
-                field += f":{letter}" + ",".join(map(str, c[key]))
-        parts.append(field)
-    return "/".join(parts)
-
-
-def race_points(entries, widths, sizes):
-    """Every race the sweep characterizes: (entry, variables, width) per
-    shape, size and width, `SIZE` its inputs (which keys its entry), `SHAPE`
-    the nest's name (which the command does not read). A form the
-    configuration pins with `eq` is written at each point when VARIANT_KEYS
-    sends it to an entry of its own, and skipped otherwise: its points would
-    be reduced into the plain race's entry, moving it by synthesis noise.
-    REOPEN_AFTER_TAKEN, a race whose inputs reopen only after its answer was
-    taken, is such a form -- it is timed by the plain race's entry
-    (TimingDatabase::getModel) -- so only the plain race is characterized."""
-    result = []
-    for entry in entries:
-        fixed = {param["name"]: param["eq"]
-                 for param in entry.get("parameters", []) if "eq" in param}
-        if any(name not in VARIANT_KEYS for name in fixed):
-            continue
-        for size in sizes:
-            point_widths = widths if size == sizes[0] else SIZED_WIDTHS
-            for name, (nt, nf, cands) in race_shapes(size).items():
-                for width in point_widths:
-                    encoding = race_encoding(cands, width)
-                    if encoding is None:
-                        continue
-                    variables = dict(fixed)
-                    variables.update({"SIZE": size, "SHAPE": name,
-                                      "SIZE_TOKENS": nt, "SIZE_FLAGS": nf,
-                                      "CANDIDATES": encoding,
-                                      "BITWIDTH": width,
-                                      "EXTRA_SIGNALS": NO_EXTRA_SIGNALS})
-                    missing = command_variables(entry["generator"]) - set(variables)
-                    assert not missing, f"{RACE_UNIT}: nothing fills {sorted(missing)}"
-                    result.append((entry, variables, width))
-    return result
-
-
 # A STRUCTURED UNIT's generator bakes a structure rather than a width alone, so
-# functions of its own write its points: `points(entries, widths, sizes)` as
-# race_points, over the sizes `sizes`, each point under the model key
-# `key(variables)` before its size. A unit of another dialect is described the
-# same way in a file of its own (--shapes, load_structures).
+# functions of its own write its points: `points(entries, widths, sizes)`
+# returns (entry, variables, width) per instance over the sizes `sizes`, the
+# variables' `SIZE` keying its entry, each point under the model key
+# `key(variables)` before its size. A unit of another dialect is described in
+# a file of its own (--shapes, load_structures).
 class Structure(NamedTuple):
     sizes: list
     points: Callable
     key: Optional[Callable] = None
 
 
-STRUCTURES = {RACE_UNIT: Structure(RACE_SIZES, race_points)}
+STRUCTURES = {}
 
 
 def load_structures(path):
@@ -275,8 +123,7 @@ def base_size(entries):
     """
     The size a sized unit's base entry is characterized at, with every width:
     parameters_ranges' (2), or the smallest the unit has when its entry says
-    a smaller one is legal (`lb`): a stand-in takes one kill or more, and one
-    is what most have.
+    a smaller one is legal (`lb`).
     """
     size = ATTRIBUTE_VALUES["SIZE"][0]
     for entry in entries:
@@ -401,8 +248,8 @@ def bakes_types(entry):
     # takes its width under another name.
     if entry.get("name") in STRUCTURES:
         return True
-    # A unit with no data takes its size alone (`kill_or`): its generator
-    # writes it at that size all the same.
+    # A unit with no data takes its size alone: its generator writes it at
+    # that size all the same.
     return bool(command_variables(entry["generator"]) & (TYPE_VARIABLES | {"SIZE"}))
 
 
@@ -491,9 +338,6 @@ def points(entries, widths, latency_table=None, sizes=None):
             continue
         size = int(attributes.get("SIZE", base_size(entries)))
         point_widths = widths if size == base_size(entries) else SIZED_WIDTHS
-        if unit_name in dataless_units:
-            # no data: one width at every size
-            point_widths = widths
         for width in point_widths:
             variables = dict(attributes)
             variables.update(type_variables(

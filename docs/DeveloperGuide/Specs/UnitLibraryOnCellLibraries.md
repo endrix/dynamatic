@@ -30,12 +30,12 @@ The audit is of the generators, not of `data/vhdl/`. Only six files under
 VHDL flow reads none of it. (Since this audit, the default configuration
 takes the hand-written generic entity of the units measured to be their
 generator's logic (thirteen kinds and three kinds of buffer), a generic
-entity written from the generator's logic for twenty-two more (the init, the
+entity written from the generator's logic for twenty more (the init, the
 sequential multiplier and the four sequential dividers, the merge, the mux,
-the control merge, the join, the blocker, the queue, the bundle and the
-unbundle among them)
-(`data/vhdl/handshake/generic`), and one for each arith unit on raw wires; a
-unit that carries an extra signal is still generated.) That leaves 87 generator types named by the
+the control merge, the join, the blocker and the queue among them)
+(`data/vhdl/handshake/generic`); a unit that carries an extra signal is still generated. `first`, `bundle`,
+`unbundle` and the arithmetic on raw wires, which the tables below have rows
+for, have since been removed.) That leaves 87 generator types named by the
 default configuration, of which one (`rigidifier`) has no generator, plus the
 LSQ, which has a generator of its own.
 

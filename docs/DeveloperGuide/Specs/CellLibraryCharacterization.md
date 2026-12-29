@@ -83,12 +83,12 @@ The scripts uses several key functions and data structures to orchestrate charac
     wrapper for a generic the entity does not have is an error.
 
     Some units have no range here at all, because no product of ranges
-    describes them: a race's candidates are a *structure*. Such a unit has a
-    function of its own in `generated_units.py` (`race_points`) that writes
-    the shapes it is characterized at, and `generated_units.STRUCTURES`
-    lists it so that `bakes_types` accepts a generator whose command names
-    no width variable. A unit of another dialect is described in a file of
-    its owner's, which `--shapes` adds to that list. Their entries are sized (`<name>.size.<N>`) and the
+    describes them: their ports and what connects them are a *structure*. Such
+    a unit has a function of its own that writes the shapes it is
+    characterized at, and `generated_units.STRUCTURES` lists it so that
+    `bakes_types` accepts a generator whose command names no width variable.
+    Dynamatic has no such unit; one of another dialect is described in a file
+    of its owner's, which `--shapes` adds to that list. Their entries are sized (`<name>.size.<N>`) and the
     maximum is kept over the shapes of a size, so that the model never says
     a path is shorter than some instance makes it.
 

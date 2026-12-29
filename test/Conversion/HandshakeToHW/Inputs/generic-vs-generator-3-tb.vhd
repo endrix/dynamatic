@@ -1,14 +1,10 @@
--- The generic muxes, control merges, bundles and unbundles of
+-- The generic muxes and control merges of
 -- data/vhdl/handshake/generic in lockstep with the units their generators
 -- write at the same parameters (entities gen_mux, gen_mux_bare, gen_mux_ctl,
--- gen_mux_ctl_bare, gen_cmerge, gen_cmerge_ctl, gen_bundle, gen_bundle_space,
--- gen_bundle_control, gen_unbundle, gen_unbundle_size and
--- gen_unbundle_control), used by generic-vs-generator-3-ghdl.mlir: the same
+-- gen_mux_ctl_bare, gen_cmerge, gen_cmerge_ctl), used by generic-vs-generator-3-ghdl.mlir: the same
 -- random valid, ready and data at every cycle, a reset now and then, every
 -- output compared before and after each clock edge. The generic entity is
 -- the generator's logic, and this is what keeps the two from drifting apart.
--- BW and CW are two bits at least: a bare wire of one bit is a scalar in
--- what the generator writes (generic-units-5-export.mlir exports that case).
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -18,20 +14,16 @@ entity tb is
   generic (
     SIZE   : positive := 3;  -- inputs of the muxes and control merges
     W      : positive := 8;  -- data width of the muxes and control merges
-    BW     : positive := 8;  -- data width of the bundles and unbundles
     SLOT   : positive := 1;  -- the TEHB of the muxes that keep their slot
     IW     : positive := 2;  -- width of the mux's select and the control merge's index
-    CW     : positive := 2;  -- width of a channel's `size` or `space`
     CYCLES : positive := 3000
   );
 end entity;
 
 architecture sim of tb is
   subtype word is std_logic_vector(W - 1 downto 0);
-  subtype bword is std_logic_vector(BW - 1 downto 0);
   subtype bits is std_logic_vector(SIZE - 1 downto 0);
   subtype idx is std_logic_vector(IW - 1 downto 0);
-  subtype count is std_logic_vector(CW - 1 downto 0);
   signal clk : std_logic := '0';
   signal rst : std_logic := '1';
   -- stimulus, shared by the units
@@ -40,9 +32,6 @@ architecture sim of tb is
   signal sel                   : idx       := (others => '0');
   signal sel_valid, outs_ready : std_logic := '0';
   signal index_ready           : std_logic := '0';
-  signal d                     : bword     := (others => '0');
-  signal k                     : count     := (others => '0');
-  signal v, r                  : std_logic := '0';
   -- mux, with and without its slot, with and without data
   signal gm_o, hm_o, gb_o, hb_o                         : word;
   signal gm_r, hm_r, gb_r, hb_r, gc_r, hc_r, gd_r, hd_r : bits;
@@ -54,12 +43,6 @@ architecture sim of tb is
   signal gx_r, hx_r, gy_r, hy_r         : bits;
   signal gx_v, hx_v, gy_v, hy_v         : std_logic;
   signal gx_iv, hx_iv, gy_iv, hy_iv     : std_logic;
-  -- bundle and unbundle
-  signal g1_o, h1_o, g2_o, h2_o, g3_d, h3_d, g4_d, h4_d : bword;
-  signal g2_k, h2_k, g4_k, h4_k                         : count;
-  signal g1_v, h1_v, g1_r, h1_r, g2_v, h2_v, g2_r, h2_r : std_logic;
-  signal g3_v, h3_v, g3_r, h3_r, g4_v, h4_v, g4_r, h4_r : std_logic;
-  signal g5_v, h5_v, g5_r, h5_r, g6_v, h6_v, g6_r, h6_r : std_logic;
 begin
   g_mux : entity work.gen_mux
     port map(clk => clk, rst => rst, ins => ins, ins_valid => ins_valid, ins_ready => gm_r,
@@ -111,39 +94,6 @@ begin
              outs_valid => hy_v, outs_ready => outs_ready,
              index => hy_i, index_valid => hy_iv, index_ready => index_ready);
 
-  g_bundle : entity work.gen_bundle
-    port map(clk => clk, rst => rst, ctrl_valid => v, ctrl_ready => g1_r, data => d,
-             outs => g1_o, outs_valid => g1_v, outs_ready => r);
-  h_bundle : entity work.handshake_bundle(arch) generic map(BW)
-    port map(clk => clk, rst => rst, ctrl_valid => v, ctrl_ready => h1_r, data => d,
-             outs => h1_o, outs_valid => h1_v, outs_ready => r);
-  g_bundle_space : entity work.gen_bundle_space
-    port map(clk => clk, rst => rst, ctrl_valid => v, ctrl_ready => g2_r, data => d, space => g2_k,
-             outs => g2_o, outs_valid => g2_v, outs_ready => r, outs_space => k);
-  h_bundle_space : entity work.handshake_bundle_space(arch) generic map(BW, CW)
-    port map(clk => clk, rst => rst, ctrl_valid => v, ctrl_ready => h2_r, data => d, space => h2_k,
-             outs => h2_o, outs_valid => h2_v, outs_ready => r, outs_space => k);
-  g_unbundle : entity work.gen_unbundle
-    port map(clk => clk, rst => rst, ins => d, ins_valid => v, ins_ready => g3_r,
-             ctrl_valid => g3_v, ctrl_ready => r, data => g3_d);
-  h_unbundle : entity work.handshake_unbundle(arch) generic map(BW)
-    port map(clk => clk, rst => rst, ins => d, ins_valid => v, ins_ready => h3_r,
-             ctrl_valid => h3_v, ctrl_ready => r, data => h3_d);
-  g_unbundle_size : entity work.gen_unbundle_size
-    port map(clk => clk, rst => rst, ins => d, ins_valid => v, ins_ready => g4_r, ins_size => k,
-             ctrl_valid => g4_v, ctrl_ready => r, data => g4_d, size => g4_k);
-  h_unbundle_size : entity work.handshake_unbundle_size(arch) generic map(BW, CW)
-    port map(clk => clk, rst => rst, ins => d, ins_valid => v, ins_ready => h4_r, ins_size => k,
-             ctrl_valid => h4_v, ctrl_ready => r, data => h4_d, size => h4_k);
-  g_bundle_control : entity work.gen_bundle_control
-    port map(clk => clk, rst => rst, valid => v, ctrl_valid => g5_v, ctrl_ready => r, ready => g5_r);
-  h_bundle_control : entity work.handshake_bundle_control(arch)
-    port map(clk => clk, rst => rst, valid => v, ctrl_valid => h5_v, ctrl_ready => r, ready => h5_r);
-  g_unbundle_control : entity work.gen_unbundle_control
-    port map(clk => clk, rst => rst, ins_valid => v, ins_ready => g6_r, ready => r, valid => g6_v);
-  h_unbundle_control : entity work.handshake_unbundle_control(arch)
-    port map(clk => clk, rst => rst, ins_valid => v, ins_ready => h6_r, ready => r, valid => h6_v);
-
   process
     variable lfsr : unsigned(62 downto 0) := to_unsigned(12345, 63);
     variable compared, muxed, merged : natural := 0;
@@ -189,21 +139,6 @@ begin
       assert gy_i = hy_i and gy_r = hy_r and gy_v = hy_v and gy_iv = hy_iv
         report "the control merge without data differs from its generator's at step " & integer'image(compared)
         severity failure;
-      assert g1_o = h1_o and g1_v = h1_v and g1_r = h1_r
-        report "the bundle differs from its generator's at step " & integer'image(compared)
-        severity failure;
-      assert g2_o = h2_o and g2_v = h2_v and g2_r = h2_r and g2_k = h2_k
-        report "the bundle with a space differs from its generator's at step " & integer'image(compared)
-        severity failure;
-      assert g3_d = h3_d and g3_v = h3_v and g3_r = h3_r
-        report "the unbundle differs from its generator's at step " & integer'image(compared)
-        severity failure;
-      assert g4_d = h4_d and g4_v = h4_v and g4_r = h4_r and g4_k = h4_k
-        report "the unbundle with a size differs from its generator's at step " & integer'image(compared)
-        severity failure;
-      assert g5_v = h5_v and g5_r = h5_r and g6_v = h6_v and g6_r = h6_r
-        report "a bundle or unbundle of a control differs from its generator's at step " & integer'image(compared)
-        severity failure;
       compared := compared + 1;
     end procedure;
   begin
@@ -230,16 +165,6 @@ begin
       sel_valid   <= lfsr(4) or lfsr(5);
       outs_ready  <= lfsr(6) or lfsr(7);
       index_ready <= lfsr(8) or lfsr(9);
-      for i in 0 to BW - 1 loop
-        if i mod 60 = 0 then
-          step;
-        end if;
-        d(i) <= lfsr(i mod 60);
-      end loop;
-      step;
-      k <= std_logic_vector(resize(lfsr(40 downto 10), CW));
-      v <= lfsr(0);
-      r <= lfsr(1);
       -- a reset at the start and now and then
       if c < 2 or c mod 509 = 508 then
         rst <= '1';

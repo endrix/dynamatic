@@ -740,9 +740,7 @@ static GIIDStatus isGIIDRec(
                 // predecessor.
                 return GIIDStatus::FAIL_ON_PATH;
               })
-          .Case<handshake::QueueOp, handshake::FirstOp, handshake::PriorityOp,
-                handshake::RaceOp, handshake::CommitOp, handshake::StandInOp,
-                handshake::BundleOp, handshake::UnbundleOp,
+          .Case<handshake::QueueOp, handshake::BundleOp, handshake::UnbundleOp,
                 handshake::InstanceOp>([&](auto) {
             // Units a kernel never has but an actor network does. Which input
             // a result comes from is not known here, so the dependence stays.

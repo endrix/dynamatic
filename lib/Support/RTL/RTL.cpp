@@ -49,7 +49,6 @@ static constexpr StringLiteral KEY_PARAMETERS("parameters"),
     KEY_MODULE_NAME("module-name"), KEY_ARCH_NAME("arch-name"), KEY_HDL("hdl"),
     KEY_USE_JSON_CONFIG("use-json-config"), KEY_IO_KIND("io-kind"),
     KEY_IO_MAP("io-map"), KEY_IO_SIGNALS("io-signals"),
-    KEY_RAW_VECTOR_PORTS("raw-vector-ports"),
     KEY_NO_EXTRA_SIGNALS("no-extra-signals");
 
 /// JSON path errors.
@@ -336,9 +335,7 @@ LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
                                                   llvm::StringRef handshakeOp,
                                                   hw::ModuleType &modType) {
   // A unit of another dialect carries its widths as parameters of its own,
-  // which its lowering set: nothing is derived from its ports. Those of a unit
-  // on raw wires (`arith.*`) are bare integers, which the machinery below could
-  // not read.
+  // which its lowering set: nothing is derived from its ports.
   if (isForeignUnit(handshakeOp))
     return success();
   if (
@@ -352,10 +349,6 @@ LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
       handshakeOp == "handshake.fork" ||
       handshakeOp == "handshake.lazy_fork" ||
       handshakeOp == "handshake.merge" ||
-      handshakeOp == "handshake.first" ||
-      handshakeOp == "handshake.priority" ||
-      handshakeOp == "handshake.commit" ||
-      handshakeOp == "handshake.stand_in" ||
       handshakeOp == "handshake.muli" ||
       handshakeOp == "handshake.sink" ||
       handshakeOp == "handshake.formal.dead_buffer" ||
@@ -396,10 +389,7 @@ LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
   } else if (handshakeOp == "handshake.cond_br" ||
              handshakeOp == "handshake.select") {
     serializedParams["BITWIDTH"] = getBitwidthString(modType.getInputType(1));
-  } else if (handshakeOp == "handshake.constant" ||
-             // the decision's width; its flags are one bit, and it may have
-             // no token input to read the width from
-             handshakeOp == "handshake.race") {
+  } else if (handshakeOp == "handshake.constant") {
     serializedParams["BITWIDTH"] = getBitwidthString(modType.getOutputType(0));
   } else if (handshakeOp == "handshake.control_merge") {
     serializedParams["DATA_BITWIDTH"] =
@@ -466,21 +456,12 @@ LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
     serializedParams["RIGHT_BITWIDTH"] =
         getBitwidthString(modType.getInputType(1));
   } else if (handshakeOp == "handshake.source" ||
-             // bundle/unbundle carry their width as an explicit DATA_WIDTH
-             // parameter, set by the module discriminator, because the generic
-             // machinery here cannot read it off a port list that mixes
-             // channels with bare signals.
-             handshakeOp == "handshake.bundle" ||
-             handshakeOp == "handshake.unbundle" ||
              handshakeOp == "mem_controller" ||
              handshakeOp == "handshake.truncf" ||
              handshakeOp == "handshake.extf" ||
              handshakeOp == "handshake.maximumf" ||
              handshakeOp == "handshake.minimumf" ||
-             handshakeOp == "handshake.join" || handshakeOp == "ii_monitor" ||
-             // the OR of a kill domain's commits, a lowering's own unit: its
-             // SIZE is its one parameter
-             handshakeOp == "kill_or") {
+             handshakeOp == "handshake.join" || handshakeOp == "ii_monitor") {
     // Skip
   } else if (handshakeOp == "handshake.ram") {
     // NOTE: this port order is currently hardcoded in HandshakeToHW.cpp
@@ -511,8 +492,7 @@ LogicalResult
 RTLMatch::registerExtraSignalParameters(hw::HWModuleExternOp &modOp,
                                         llvm::StringRef handshakeOp,
                                         hw::ModuleType &modType) {
-  // Raw wires carry no extra signals, and a unit of another dialect whose
-  // channels carry some describes them in parameters of its own.
+  // A unit of another dialect whose channels carry extra signals describes them in parameters of its own.
   if (isForeignUnit(handshakeOp))
     return success();
 
@@ -530,10 +510,6 @@ RTLMatch::registerExtraSignalParameters(hw::HWModuleExternOp &modOp,
       handshakeOp == "handshake.extsi" ||
       handshakeOp == "handshake.fork" ||
       handshakeOp == "handshake.merge" ||
-      handshakeOp == "handshake.first" ||
-      handshakeOp == "handshake.priority" ||
-      handshakeOp == "handshake.commit" ||
-      handshakeOp == "handshake.stand_in" ||
       handshakeOp == "handshake.mulf" ||
       handshakeOp == "handshake.muli" ||
       handshakeOp == "handshake.select" ||
@@ -592,10 +568,7 @@ RTLMatch::registerExtraSignalParameters(hw::HWModuleExternOp &modOp,
   } else if (
       // clang-format off
       handshakeOp == "handshake.source" ||
-      handshakeOp == "handshake.non_spec" ||
-      // the decision's: a race's inputs are of two widths, and it may have
-      // no token input (its verifier refuses extra signals anywhere)
-      handshakeOp == "handshake.race"
+      handshakeOp == "handshake.non_spec"
       // clang-format on
   ) {
     serializedParams["EXTRA_SIGNALS"] =
@@ -636,15 +609,9 @@ RTLMatch::registerExtraSignalParameters(hw::HWModuleExternOp &modOp,
       // clang-format off
       handshakeOp == "handshake.mem_controller" ||
       handshakeOp == "mem_to_bram" ||
-      // raw wires: the kills of a domain's commits and their OR
-      handshakeOp == "kill_or" ||
       handshakeOp == "handshake.lsq" ||
       handshakeOp == "handshake.sharing_wrapper" ||
       handshakeOp == "handshake.ram" ||
-      // Rejected earlier, in the module discriminator, if the channel
-      // actually carries extra signals -- these two only rewire.
-      handshakeOp == "handshake.bundle" ||
-      handshakeOp == "handshake.unbundle" ||
       // A queue's extra signals are its own occupancy, described by
       // SIZE_WIDTH/SPACE_WIDTH rather than tunneled through.
       handshakeOp == "handshake.queue"
@@ -739,7 +706,6 @@ bool RTLComponent::fromJSON(const ljson::Value &value, ljson::Path path) {
       !mapper.mapOptional(KEY_IO_KIND, ioKind) ||
       !mapper.mapOptional(KEY_IO_MAP, ioMap) ||
       !mapper.mapOptional(KEY_IO_SIGNALS, ioSignals) ||
-      !mapper.mapOptional(KEY_RAW_VECTOR_PORTS, rawVectorPorts) ||
       !mapper.mapOptional(KEY_NO_EXTRA_SIGNALS, noExtraSignals)) {
     return false;
   }

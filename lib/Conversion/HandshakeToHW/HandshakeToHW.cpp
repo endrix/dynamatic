@@ -562,11 +562,6 @@ private:
   /// Adds the value's type as a dataflow-type parameter.
   void addType(const Twine &name, Value val) { addType(name, val.getType()); };
 
-  /// The width of a raw wire -- a plain integer, not a channel.
-  static unsigned rawWidth(Value val) {
-    return cast<IntegerType>(val.getType()).getWidth();
-  }
-
   /// Adds a string parameter.
   void addString(const Twine &name, const Twine &txt) {
     addParam(name, StringAttr::get(ctx, txt));
@@ -649,42 +644,6 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         addUnsigned("SIZE", cmergeOp.getDataOperands().size());
         addType("DATA_TYPE", cmergeOp.getResult());
         addType("INDEX_TYPE", cmergeOp.getIndex());
-      })
-      .Case<handshake::FirstOp>([&](auto) {
-        // Number of input channels and bitwidth
-        addUnsigned("SIZE", op->getNumOperands());
-        addType("DATA_TYPE", op->getResult(0));
-      })
-      .Case<handshake::PriorityOp>([&](auto) {
-        // Two inputs always, `hi` and `lo`: the bitwidth alone
-        addType("DATA_TYPE", op->getResult(0));
-      })
-      .Case<handshake::RaceOp>([&](handshake::RaceOp race) {
-        // The inputs of each kind, the bitwidth, and the decision's
-        // structure, which the generators read (RaceOp::getCandidatesEncoding)
-        addUnsigned("SIZE_TOKENS", race.getTokens().size());
-        addUnsigned("SIZE_FLAGS", race.getFlags().size());
-        addType("DATA_TYPE", race.getResult());
-        addString("CANDIDATES", race.getCandidatesEncoding());
-        // A race whose inputs reopen only after its answer was taken is
-        // another circuit (no input's ready reads the output's); named only
-        // where set, so that the plain race's module is unchanged
-        if (race.getReopenAfterTaken())
-          addUnsigned("REOPEN_AFTER_TAKEN", 1);
-      })
-      .Case<handshake::CommitOp>([&](handshake::CommitOp commit) {
-        // A wire and its kill: the bitwidth, and, where the kill comes when
-        // the token is first offered rather than when it passes (one
-        // flip-flop more), that -- named only where set, so that the
-        // transfer's commit keeps its module
-        addType("DATA_TYPE", op->getOperand(0));
-        if (commit.getKillAtValid())
-          addUnsigned("KILL_AT_VALID", 1);
-      })
-      .Case<handshake::StandInOp>([&](handshake::StandInOp standIn) {
-        // The number of kills it ORs, and the bitwidth
-        addUnsigned("SIZE", standIn.getKills().size());
-        addType("DATA_TYPE", standIn.getIns());
       })
       .Case<handshake::MergeOp>([&](handshake::MergeOp mergeOp) {
         // Number of input channels and bitwidth; and whether the unit keeps
@@ -967,64 +926,6 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         }
         addString("INITIAL_TOKENS", tokens.empty() ? "none" : tokens);
       })
-      .Case<handshake::UnbundleOp, handshake::BundleOp>([&](auto op) {
-        // Both ops come in two forms -- one that splits/joins a channel into a
-        // control and a data signal, and one that splits/joins a control into
-        // its valid and ready wires. They share an op name, so the form has to
-        // reach the discriminator or the two would collide on one external
-        // module with incompatible port lists.
-        //
-        // The port list itself is derived from the operand and result types by
-        // ConvertToHWInstance, so all that is needed here is a name that
-        // distinguishes them and the width the generator has to emit.
-        Type channelLike = isa<handshake::UnbundleOp>(op.getOperation())
-                               ? op->getOperand(0).getType()
-                               : op->getResult(0).getType();
-        // Extra signals get one port each, keeping their own name, so a
-        // circuit can read one by name. That needs their DIRECTION, which the
-        // shared EXTRA_SIGNALS serialization drops -- it carries only
-        // name -> bitwidth -- so the two directions are serialized separately
-        // here. Direction is what decides whether a signal is a port in or
-        // out, so getting it from a lookup that does not record it is not an
-        // option.
-        auto extras = cast<handshake::ExtraSignalsTypeInterface>(channelLike)
-                          .getExtraSignals();
-        std::string downStr = "{", upStr = "{";
-        bool firstDown = true, firstUp = true;
-        for (const handshake::ExtraSignal &extra : extras) {
-          std::string &into = extra.downstream ? downStr : upStr;
-          bool &first = extra.downstream ? firstDown : firstUp;
-          if (!first)
-            into += ", ";
-          first = false;
-          into += "\"" + extra.name.str() +
-                  "\": " + std::to_string(extra.getBitWidth());
-        }
-        addString("EXTRA_DOWN", downStr + "}");
-        addString("EXTRA_UP", upStr + "}");
-        // For the generic entities: the channel's type, on which the RTL
-        // config constrains the extra signals, and the widths of the two a
-        // generic entity has a port for, a queue's `size` downstream and its
-        // `space` upstream (zero where the channel does not carry it).
-        addType("DATA_TYPE", channelLike);
-        unsigned sizeWidth = 0, spaceWidth = 0;
-        for (const handshake::ExtraSignal &extra : extras) {
-          if (extra.downstream && extra.name == handshake::QueueOp::kSizeName)
-            sizeWidth = extra.getBitWidth();
-          if (!extra.downstream && extra.name == handshake::QueueOp::kSpaceName)
-            spaceWidth = extra.getBitWidth();
-        }
-        addUnsigned("SIZE_WIDTH", sizeWidth);
-        addUnsigned("SPACE_WIDTH", spaceWidth);
-
-        if (auto channelType = dyn_cast<handshake::ChannelType>(channelLike)) {
-          addString("FORM", "channel");
-          addUnsigned("DATA_WIDTH", channelType.getDataBitWidth());
-        } else {
-          addString("FORM", "control");
-          addUnsigned("DATA_WIDTH", 0);
-        }
-      })
       .Case<handshake::InitOp>([&](handshake::InitOp initOp) {
         // The token the unit holds at reset: `INIT_VALUE`, an integer, when
         // the op says one (an actor's state variable starting at 4); else
@@ -1073,45 +974,6 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         // init with data from one without, and one with extra signals.
         addType("DATA_TYPE", initOp.getType());
       })
-      // arith on raw wires -- the logic a function holds between an unbundle
-      // and a bundle. The unit carries the wires and nothing else, so its
-      // parameters are widths, plus what the handshake unit of the same name
-      // takes: a comparison its predicate, a constant its value.
-      .Case<arith::AndIOp, arith::OrIOp, arith::XOrIOp, arith::AddIOp,
-            arith::SubIOp, arith::MulIOp, arith::ShLIOp, arith::ShRUIOp,
-            arith::ShRSIOp, arith::SelectOp>(
-          [&](auto) { addUnsigned("DATA_WIDTH", rawWidth(op->getResult(0))); })
-      .Case<arith::CmpIOp>([&](arith::CmpIOp cmpOp) {
-        addString("PREDICATE",
-                  arith::stringifyCmpIPredicate(cmpOp.getPredicate()));
-        addUnsigned("DATA_WIDTH", rawWidth(cmpOp.getLhs()));
-      })
-      .Case<arith::TruncIOp, arith::ExtUIOp, arith::ExtSIOp>([&](auto) {
-        addUnsigned("INPUT_WIDTH", rawWidth(op->getOperand(0)));
-        addUnsigned("OUTPUT_WIDTH", rawWidth(op->getResult(0)));
-      })
-      // the same bits as another type of their width: a wire
-      .Case<arith::BitcastOp>([&](arith::BitcastOp castOp) {
-        addUnsigned("DATA_WIDTH",
-                    castOp.getIn().getType().getIntOrFloatBitWidth());
-      })
-      .Case<arith::ConstantOp>([&](arith::ConstantOp cstOp) {
-        // The bit string of the wire's width, as the handshake constant's.
-        auto intAttr = dyn_cast<mlir::IntegerAttr>(cstOp.getValue());
-        if (!intAttr) {
-          cstOp.emitError() << "only an integer constant lowers to a unit "
-                               "on raw wires";
-          unsupported = true;
-          return;
-        }
-        unsigned bitwidth = rawWidth(cstOp.getResult());
-        APInt value = intAttr.getValue().sextOrTrunc(bitwidth);
-        std::string bitValue =
-            llvm::toString(value, /*Radix=*/2, /*Signed=*/false);
-        bitValue.insert(0, bitwidth - bitValue.size(), '0');
-        addUnsigned("DATA_WIDTH", bitwidth);
-        addString("VALUE", bitValue);
-      })
       .Default([&](auto) {
         op->emitError() << "This operation cannot be lowered to RTL "
                            "due to a lack of an RTL implementation for it.";
@@ -1137,14 +999,6 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
     }
     addUnsigned("LATENCY", latency.value());
   }
-
-  // A unit a commit stops (`handshake.kill_domain`) is the same circuit as
-  // any other, its reset another wire (see `wireKillDomains`): KILL_RESET
-  // tells its module apart only for the backends that model the reset as an
-  // input (SMV, where `rst` is otherwise dropped). A load with the attribute
-  // is another circuit: a `kill` input and the count of the words it drops.
-  if (op->hasAttr(handshake::KILL_DOMAIN_ATTR))
-    addUnsigned(isa<handshake::LoadOp>(op) ? "KILL_DROP" : "KILL_RESET", 1);
 }
 
 ModuleDiscriminator::ModuleDiscriminator(FuncMemoryPorts &ports) {
@@ -1399,30 +1253,6 @@ void ModuleDiscriminator::setParameters(hw::HWModuleExternOp modOp) {
                  DictionaryAttr::get(ctx, parameters));
 }
 
-/// The attribute a commit's instance carries: the domain whose units its
-/// `kill` resets, alone or ORed with the domain's other commits' kills
-/// (`wireKillDomains` reads it, then drops it).
-static constexpr llvm::StringLiteral KILL_SOURCE_ATTR("handshake.kill_source");
-
-/// The attribute a killed load's instance carries in place of
-/// `handshake.kill_domain`: the domain whose kill goes to its own `kill`
-/// input, its reset left alone (`wireKillDomains` reads it, then drops it).
-static constexpr llvm::StringLiteral KILL_DROP_ATTR("handshake.kill_drop");
-
-/// Carries a unit's kill domain over to its hardware instance, and a commit's
-/// domain as the source of that domain's kill: the rewiring is done once the
-/// whole module is converted (`wireKillDomains`), when every instance exists
-/// whatever order the conversion took the operations in. A load's domain is
-/// carried apart, so that only a load's `kill` input is ever looked for.
-static void markKillDomain(Operation *op, hw::InstanceOp instOp) {
-  if (auto commit = dyn_cast<handshake::CommitOp>(op))
-    instOp->setAttr(KILL_SOURCE_ATTR, commit.getDomainAttr());
-  else if (Attribute domain = op->getAttr(handshake::KILL_DOMAIN_ATTR))
-    instOp->setAttr(isa<handshake::LoadOp>(op) ? KILL_DROP_ATTR
-                                               : handshake::KILL_DOMAIN_ATTR,
-                    domain);
-}
-
 namespace {
 
 /// Builder for hardware instances (`hw::InstanceOp`) and their associated
@@ -1496,7 +1326,6 @@ public:
     hw::InstanceOp instOp = createInstanceFromOp(opToConvert, rewriter);
     if (!instOp)
       return nullptr;
-    markKillDomain(opToConvert, instOp);
     rewriter.replaceOp(opToConvert, instOp);
     return instOp;
   }
@@ -1510,9 +1339,7 @@ protected:
     ModuleDiscriminator discriminator(op);
     StringRef name = getUniqueName(op);
     // A guard that should never fire: the pass names every operation before
-    // converting, and the only operations made after that are the constants
-    // the conversion's folding materializes, which ConvertRawToHWInstance
-    // names. An instance with no name would export as signals named after its
+    // converting. An instance with no name would export as signals named after its
     // ports alone (`_outs`), which no HDL accepts; stop here, by name, instead.
     if (name.empty()) {
       op->emitError() << "operation has no name to give its hardware instance";
@@ -2265,12 +2092,6 @@ LogicalResult ConvertToHWInstance<T>::matchAndRewrite(
   for (auto [idx, oprd] : llvm::enumerate(adaptor.getOperands()))
     converter.addInput(namedIOInterface.getOperandName(idx), oprd);
   auto parentModOp = ((Operation *)op)->getParentOfType<hw::HWModuleOp>();
-  // A load a commit stops drops what it still owes on the commit's `kill`,
-  // an input of its own; the module's reset holds its place until
-  // `wireKillDomains` connects it.
-  if (isa<handshake::LoadOp>(op.getOperation()) &&
-      op->hasAttr(handshake::KILL_DOMAIN_ATTR))
-    converter.addInput("kill", getClkAndRst(parentModOp).second);
   converter.addClkAndRst(parentModOp);
 
   // Add all operation results to the outputs
@@ -2280,77 +2101,7 @@ LogicalResult ConvertToHWInstance<T>::matchAndRewrite(
   return instOp ? success() : failure();
 }
 
-/// The port names of an arith operation on raw wires, which has no
-/// `NamedIOInterface` to ask. They are the handshake units' names for the same
-/// operands -- `lhs`/`rhs`/`result`, `ins`/`outs` -- and a select names its
-/// arms. Named individually, never `ins_0`/`ins_1`: the netlist printer reads
-/// that suffix as vector packing.
-static void rawPortNames(Operation *op, SmallVectorImpl<std::string> &inputs,
-                         SmallVectorImpl<std::string> &outputs) {
-  llvm::TypeSwitch<Operation *, void>(op)
-      .Case<arith::SelectOp>([&](auto) {
-        inputs.assign({"condition", "true_value", "false_value"});
-        outputs.assign({"result"});
-      })
-      .Case<arith::CmpIOp, arith::AndIOp, arith::OrIOp, arith::XOrIOp,
-            arith::AddIOp, arith::SubIOp, arith::MulIOp, arith::ShLIOp,
-            arith::ShRUIOp, arith::ShRSIOp>([&](auto) {
-        inputs.assign({"lhs", "rhs"});
-        outputs.assign({"result"});
-      })
-      .Case<arith::TruncIOp, arith::ExtUIOp, arith::ExtSIOp,
-            arith::BitcastOp>([&](auto) {
-        inputs.assign({"ins"});
-        outputs.assign({"outs"});
-      })
-      .Case<arith::ConstantOp>([&](auto) { outputs.assign({"outs"}); });
-}
-
 namespace {
-
-/// An arith operation on raw wires becomes an instance the way a handshake
-/// operation does; only the port names come from elsewhere.
-///
-/// The operation may have been created after the pass named every operation:
-/// the conversion driver folds an illegal operation before it tries a pattern,
-/// and the arith dialect materializes a folded result as a fresh
-/// `arith.constant` (an `arith.xori %true, %true` becomes a `false`). Such an
-/// operation carries no name, and an instance without one exports as a signal
-/// named `_outs`, which no HDL accepts; it is named here instead.
-template <typename T>
-class ConvertRawToHWInstance : public OpConversionPattern<T> {
-public:
-  ConvertRawToHWInstance(ChannelTypeConverter &typeConverter, MLIRContext *ctx,
-                         NameAnalysis &namer)
-      : OpConversionPattern<T>(typeConverter, ctx), namer(namer) {}
-  using OpAdaptor = typename T::Adaptor;
-
-  LogicalResult
-  matchAndRewrite(T op, OpAdaptor adaptor,
-                  ConversionPatternRewriter &rewriter) const override {
-    HWConverter converter(this->getContext());
-    SmallVector<std::string> inputs, outputs;
-    rawPortNames(op, inputs, outputs);
-    if (inputs.size() != adaptor.getOperands().size() ||
-        outputs.size() != op->getNumResults())
-      return rewriter.notifyMatchFailure(op, "no unit on raw wires for it");
-    if (getUniqueName(op).empty())
-      rewriter.modifyOpInPlace(op, [&] { namer.setName(op); });
-
-    for (auto [name, oprd] : llvm::zip(inputs, adaptor.getOperands()))
-      converter.addInput(name, oprd);
-    converter.addClkAndRst(
-        ((Operation *)op)->getParentOfType<hw::HWModuleOp>());
-    for (auto [name, type] : llvm::zip(outputs, op->getResultTypes()))
-      converter.addOutput(name, lowerType(type));
-    hw::InstanceOp instOp = converter.convertToInstance(op, rewriter);
-    return instOp ? success() : failure();
-  }
-
-private:
-  NameAnalysis &namer;
-};
-
 /// Converts a Handshake-level instance operation to an equivalent HW-level one.
 /// The module the instance references may already exist (an external module,
 /// or a generated one converted before this instance was reached) or still be
@@ -2442,7 +2193,6 @@ ConvertInstance::matchAndRewrite(handshake::InstanceOp instOp,
     return instOp.emitOpError()
            << "has " << numResults << " results but '" << instOp.getModule()
            << "' has " << hwInstOp.getNumResults() << " outputs";
-  markKillDomain(instOp, hwInstOp);
   rewriter.replaceOp(instOp, hwInstOp.getResults().take_front(numResults));
   return success();
 }
@@ -3076,676 +2826,6 @@ static void insertIIMonitors(hw::HWModuleOp hwModOp,
   }
 }
 
-/// THE BOUNDARY OF A KILL DOMAIN (`handshake.commit`), before the lowering
-/// rewires its resets. A unit put on a channel between units of a domain
-/// after they were marked -- a buffer the placer placed, a fork
-/// materialization added -- holds the domain's tokens and is reset with it:
-/// it joins the domain, whatever it is (a memory interface, a commit, a
-/// stand-in or an end never do). The domain must then be closed where its
-/// reset would show: a channel out of it goes to a unit of the domain, to a
-/// `stand_in` on its commits' kills (the producer's result), or into a load of
-/// the domain as its address; a load's word goes only into the domain, and
-/// its address comes only from it, and its address goes only to a memory
-/// controller. What goes INTO a domain is not checked
-/// here: a reset unit drops what it took, and whether that is invisible --
-/// the unit writes nothing, pops and pushes nothing -- is the producer's
-/// promise, not something a lowering can see. A unit is in a domain only if
-/// its kind is one the closure knows: one whose reset is synchronous, or one
-/// that holds nothing. Any other kind, marked or joined, is refused.
-///
-/// A domain may have several commits (`wireKillDomains` ORs their kills),
-/// and has at least one: a unit of a domain no commit names has no reset to
-/// take. A commit's domain has a unit or a stand-in, or its kill would reset
-/// nothing. A stand-in takes the kills of all the commits of one domain, the
-/// one its producer is in: a commit it left out would reset the producer
-/// with no zero owed. That the rounds of a domain never overlap -- a round of
-/// the domain starts only after the previous commit of the domain has killed,
-/// at its transfer or, with `kill_at_valid`, in its token's first valid cycle
-/// -- is the producer's promise too (`handshake.commit`).
-static LogicalResult closeKillDomains(handshake::FuncOp funcOp) {
-  auto domainOf = [](Operation *op) -> std::optional<uint64_t> {
-    if (auto attr = op->getAttrOfType<IntegerAttr>(handshake::KILL_DOMAIN_ATTR))
-      return attr.getValue().getZExtValue();
-    return std::nullopt;
-  };
-  auto isChannel = [](Value v) {
-    return isa<handshake::ChannelType, handshake::ControlType>(v.getType());
-  };
-  // The domain a stand-in answers for: its commits', when every kill it takes
-  // is a commit's and the commits name one domain.
-  auto standInDomain =
-      [](handshake::StandInOp standIn) -> std::optional<uint64_t> {
-    std::optional<uint64_t> domain;
-    for (Value kill : standIn.getKills()) {
-      auto commit = kill.getDefiningOp<handshake::CommitOp>();
-      if (!commit || (domain && *domain != commit.getDomain()))
-        return std::nullopt;
-      domain = commit.getDomain();
-    }
-    return domain;
-  };
-  // What a unit of domain N may receive from (a unit of N, a load of N's
-  // word) and hand on to (a unit of N, N's stand-in's input, N's load's
-  // address).
-  auto fromInside = [&](Value v, uint64_t n) {
-    Operation *def = v.getDefiningOp();
-    if (!def || domainOf(def) != n)
-      return false;
-    if (auto load = dyn_cast<handshake::LoadOp>(def))
-      return v == load.getDataResult();
-    return true;
-  };
-  auto intoInside = [&](OpOperand &use, uint64_t n) {
-    Operation *user = use.getOwner();
-    if (auto standIn = dyn_cast<handshake::StandInOp>(user))
-      return use.getOperandNumber() == 0 && standInDomain(standIn) == n;
-    if (domainOf(user) != n)
-      return false;
-    if (auto load = dyn_cast<handshake::LoadOp>(user))
-      return use.get() == load.getAddress();
-    return true;
-  };
-  auto mayJoin = [](Operation *op) {
-    return !isa<handshake::MemoryOpInterface, handshake::LoadOp,
-                handshake::StoreOp, handshake::CommitOp, handshake::StandInOp,
-                handshake::EndOp>(op);
-  };
-
-  // What a commit's kill does to a unit of its domain. A unit that holds
-  // something is reset by it, and its reset must be synchronous: a reset made
-  // by logic glitches, and a unit that takes it asynchronously would take the
-  // glitches too. A unit that holds nothing has nothing to reset. Every other
-  // kind -- one with an asynchronous reset (ndwire, the speculation units), a
-  // formal one, or one this list does not know -- is refused in a domain
-  // rather than left with the module's reset beside units that lose theirs.
-  enum class KillReset { State, Nothing, Unknown };
-  auto killResetOf = [](Operation *op) {
-    if (isa<handshake::BufferOp, handshake::ForkOp, handshake::MergeOp,
-            handshake::MuxOp, handshake::ControlMergeOp, handshake::InitOp,
-            handshake::InstanceOp, handshake::SelectOp, handshake::FirstOp,
-            handshake::PriorityOp, handshake::RaceOp, handshake::QueueOp>(op))
-      return KillReset::State;
-    // A pipelined operator: its stages are Dynamatic's delay buffer, reset
-    // synchronously.
-    if (auto latency = dyn_cast<handshake::LatencyInterface>(op)) {
-      FailureOr<unsigned> cycles = latency.getLatency();
-      if (failed(cycles) || *cycles > 0)
-        return KillReset::State;
-    }
-    if (isa<handshake::ArithOpInterface, handshake::SinkOp, handshake::SourceOp,
-            handshake::JoinOp, handshake::LazyForkOp, handshake::BranchOp,
-            handshake::ConditionalBranchOp, handshake::BlockerOp,
-            handshake::NotIOp, handshake::BundleOp, handshake::UnbundleOp>(op))
-      return KillReset::Nothing;
-    return KillReset::Unknown;
-  };
-  auto refuseKillReset = [](Operation *op, uint64_t n,
-                            bool joined) -> LogicalResult {
-    return op->emitError()
-           << (joined ? "joins kill domain " : "is marked with kill domain ")
-           << n << (joined ? ", sitting between units of it" : "")
-           << ", and a '" << op->getName()
-           << "' is no unit a commit's kill may reset: a unit of a domain "
-              "holds nothing or is reset synchronously (a reset made by logic "
-              "glitches), and the closure knows no such reset of it";
-  };
-
-  // Never in a domain, whatever marks it: the commit is the domain's kill, a
-  // stand-in answers for the domain from outside it, a store's write cannot
-  // be taken back, a memory interface serves what is outside the domain as
-  // well, and the function's outputs leave every domain. (A load is in one
-  // as a load: it drops what it owes, see below.)
-  WalkResult marks = funcOp.walk([&](Operation *op) -> WalkResult {
-    std::optional<uint64_t> n = domainOf(op);
-    if (!n || op == funcOp)
-      return WalkResult::advance();
-    StringRef why;
-    if (isa<handshake::CommitOp>(op))
-      why = "it is the kill of a domain, not a unit of one";
-    else if (isa<handshake::StandInOp>(op))
-      why = "it answers for a domain from outside it, its reset the "
-            "module's";
-    else if (isa<handshake::StoreOp>(op))
-      why = "a write it made cannot be taken back";
-    else if (isa<handshake::MemoryOpInterface>(op))
-      why = "it serves units outside the domain as well";
-    else if (isa<handshake::EndOp>(op))
-      why = "the function's outputs leave every domain";
-    if (!why.empty())
-      return op->emitError()
-             << "is marked with kill domain " << *n << ", and a '"
-             << op->getName() << "' is never in one: " << why;
-    if (!isa<handshake::LoadOp>(op) && killResetOf(op) == KillReset::Unknown)
-      return refuseKillReset(op, *n, /*joined=*/false);
-    return WalkResult::advance();
-  });
-  if (marks.wasInterrupted())
-    return failure();
-
-  // Each domain's commits, in the function's order: a stand-in of the domain
-  // takes the kill of every one of them.
-  llvm::MapVector<uint64_t, SmallVector<handshake::CommitOp>> commitsOf;
-  funcOp.walk([&](handshake::CommitOp commit) {
-    commitsOf[commit.getDomain()].push_back(commit);
-  });
-
-  // A decision stops a domain through ONE commit. Commits in series on one
-  // channel are wires that see one transfer: two of one domain there end one
-  // round with two kills, the second redundant, and a stand-in on both would
-  // see two kills high in a cycle that ends one round.
-  WalkResult series =
-      funcOp.walk([&](handshake::CommitOp commit) -> WalkResult {
-        llvm::SmallPtrSet<Operation *, 4> seen;
-        for (auto prev = commit.getIns().getDefiningOp<handshake::CommitOp>();
-             prev && seen.insert(prev).second;
-             prev = prev.getIns().getDefiningOp<handshake::CommitOp>()) {
-          if (prev.getDomain() != commit.getDomain())
-            continue;
-          InFlightDiagnostic diag =
-              commit.emitError()
-              << "is a commit of kill domain " << commit.getDomain()
-              << " in series after another commit of it: the two see one "
-                 "transfer and end one round, so one of them is all the "
-                 "decision needs";
-          diag.attachNote(prev.getLoc())
-              << "the commit of kill domain " << commit.getDomain()
-              << " before it on the channel";
-          return diag;
-        }
-        return WalkResult::advance();
-      });
-  if (series.wasInterrupted())
-    return failure();
-
-  // A stand-in answers for the domain whose commits' kills it takes: every
-  // kill a commit's, the commits of one domain, each once, and every commit
-  // of that domain. A commit whose kill it does not take resets its producer
-  // and owes nothing here, so the round that commit ends gets no token from
-  // it.
-  WalkResult kills =
-      funcOp.walk([&](handshake::StandInOp standIn) -> WalkResult {
-        std::optional<uint64_t> first;
-        // Each commit whose kill it takes, and the index it takes it at.
-        llvm::SmallDenseMap<Operation *, unsigned, 4> taken;
-        for (auto [idx, kill] : llvm::enumerate(standIn.getKills())) {
-          auto commit = kill.getDefiningOp<handshake::CommitOp>();
-          if (!commit)
-            return standIn.emitError()
-                   << "stands in for a producer, and its kill #" << idx
-                   << " is no commit's: a stand-in answers for the domain "
-                      "whose commits' kills it takes";
-          if (first && *first != commit.getDomain())
-            return standIn.emitError()
-                   << "stands in for kill domain " << *first
-                   << " (its kill #0 is a commit's of it), and its kill #"
-                   << idx << " is kill domain " << commit.getDomain()
-                   << "'s: a stand-in answers for one domain, its producer's";
-          first = commit.getDomain();
-          auto [at, fresh] = taken.try_emplace(commit, idx);
-          if (!fresh)
-            return standIn.emitError()
-                   << "stands in for kill domain " << *first
-                   << " and takes one commit's kill twice (#" << at->second
-                   << " and #" << idx
-                   << "): a commit's kill ends one round, so a stand-in "
-                      "takes each kill once";
-        }
-        // (At least one kill: the op's verifier.)
-        assert(first && "a stand-in with no kill");
-        const SmallVector<handshake::CommitOp> &all = commitsOf[*first];
-        if (taken.size() == all.size())
-          return WalkResult::advance();
-        InFlightDiagnostic diag =
-            standIn.emitError()
-            << "stands in for kill domain " << *first << " and takes the kills "
-            << "of " << taken.size() << " of its " << all.size()
-            << " commits: the kill of one it does not take resets its "
-               "producer with no zero owed here, and the round's reader waits "
-               "for ever; a stand-in takes the kill of every commit of its "
-               "domain";
-        for (handshake::CommitOp commit : all)
-          if (!taken.contains(commit))
-            diag.attachNote(commit.getLoc())
-                << "a commit of kill domain " << *first
-                << " whose kill the stand-in does not take";
-        return diag;
-      });
-  if (kills.wasInterrupted())
-    return failure();
-
-  // Joining: the units between units of domain N -- reached from it along
-  // channels, every channel of each coming from N or from another of them
-  // and going to N or to another of them -- the largest such set, so that a
-  // chain the lowering left there (an address narrowed, unbundled into wires
-  // and bundled back) joins as a whole.
-  Builder builder(funcOp.getContext());
-  DenseMap<Operation *, uint64_t> candidate;
-  SmallVector<std::pair<Operation *, uint64_t>> work;
-  funcOp.walk([&](Operation *op) {
-    if (std::optional<uint64_t> n = domainOf(op))
-      work.push_back({op, *n});
-  });
-  while (!work.empty()) {
-    auto [op, n] = work.pop_back_val();
-    for (Value out : op->getResults()) {
-      if (!isChannel(out))
-        continue;
-      if (auto load = dyn_cast<handshake::LoadOp>(op);
-          load && out != load.getDataResult())
-        continue;
-      for (Operation *user : out.getUsers())
-        if (!domainOf(user) && mayJoin(user) &&
-            candidate.try_emplace(user, n).second)
-          work.push_back({user, n});
-    }
-  }
-  auto inside = [&](Operation *op, uint64_t n) {
-    auto it = candidate.find(op);
-    return domainOf(op) == n || (it != candidate.end() && it->second == n);
-  };
-  // Why a unit reached from a domain was left out of it: the channel that
-  // disqualified it, for the error on the unit of the domain that hands it a
-  // channel.
-  DenseMap<Operation *, std::string> leftOut;
-  for (bool changed = true; changed;) {
-    changed = false;
-    SmallVector<std::pair<Operation *, std::string>> out;
-    for (auto [op, n] : candidate) {
-      std::optional<std::string> why;
-      for (Value in : op->getOperands()) {
-        if (!isChannel(in))
-          continue;
-        Operation *def = in.getDefiningOp();
-        if (!def) {
-          why = "it takes a channel from an argument of the function";
-          break;
-        }
-        if (!(fromInside(in, n) || inside(def, n))) {
-          why = ("it takes a channel from '" + def->getName().getStringRef() +
-                 "'")
-                    .str();
-          break;
-        }
-      }
-      for (Value res : op->getResults())
-        if (!why && isChannel(res))
-          for (OpOperand &use : res.getUses())
-            if (!intoInside(use, n) && !inside(use.getOwner(), n)) {
-              why = ("it hands a channel to '" +
-                     use.getOwner()->getName().getStringRef() + "'")
-                        .str();
-              break;
-            }
-      if (why)
-        out.push_back({op, *why});
-    }
-    for (auto &[op, why] : out) {
-      candidate.erase(op);
-      leftOut[op] = why;
-    }
-    changed = !out.empty();
-  }
-  auto whyOutside = [&](Operation *op) -> std::string {
-    auto it = leftOut.find(op);
-    if (it == leftOut.end())
-      return "";
-    return " (which joins no domain: " + it->second + ")";
-  };
-  // Joined, a unit that holds something is reset with the domain; one that
-  // holds nothing (a sink, a wire, a join, combinational logic) has nothing
-  // to reset, and keeps the module's reset -- and the backends that model the
-  // reset as an input need no reset model of it. A unit of a kind the
-  // closure does not know is refused (`killResetOf`).
-  WalkResult joined = funcOp.walk([&](Operation *op) -> WalkResult {
-    auto it = candidate.find(op);
-    if (it == candidate.end())
-      return WalkResult::advance();
-    switch (killResetOf(op)) {
-    case KillReset::State:
-      op->setAttr(handshake::KILL_DOMAIN_ATTR,
-                  builder.getUI32IntegerAttr(it->second));
-      return WalkResult::advance();
-    case KillReset::Nothing:
-      return WalkResult::advance();
-    case KillReset::Unknown:
-      return refuseKillReset(op, it->second, /*joined=*/true);
-    }
-    llvm_unreachable("unknown kill reset");
-  });
-  if (joined.wasInterrupted())
-    return failure();
-
-  // Closed: nothing of a domain shows outside it.
-  WalkResult result = funcOp.walk([&](Operation *op) -> WalkResult {
-    std::optional<uint64_t> n = domainOf(op);
-    if (auto standIn = dyn_cast<handshake::StandInOp>(op)) {
-      // (Its kills name one domain: checked before the closure.)
-      uint64_t m = *standInDomain(standIn);
-      Operation *insDef = standIn.getIns().getDefiningOp();
-      if (!fromInside(standIn.getIns(), m) && !(insDef && inside(insDef, m)))
-        return standIn.emitError()
-               << "stands in for kill domain " << m
-               << ", and its input does not come from a unit of it"
-               << (insDef ? whyOutside(insDef) : "")
-               << ": a token the domain's reset cannot take back would be "
-                  "taken for the round's";
-      return WalkResult::advance();
-    }
-    if (!n || op == funcOp)
-      return WalkResult::advance();
-    if (auto load = dyn_cast<handshake::LoadOp>(op)) {
-      Operation *addrDef = load.getAddress().getDefiningOp();
-      if (!fromInside(load.getAddress(), *n) &&
-          !(addrDef && inside(addrDef, *n)))
-        return load.emitError()
-               << "drops on kill domain " << *n
-               << "'s kill, and its address does not come from a unit of it"
-               << (addrDef ? whyOutside(addrDef) : "")
-               << ": it would count an address it is not owed for";
-      // The drop counter's two bits count what a memory controller can owe a
-      // load port (the load's address slot, the controller's word register
-      // for the port, the load's word slot); an interface with a queue of its
-      // own (an LSQ), or any unit in between, can hold more, and the count
-      // would wrap.
-      for (OpOperand &use : load.getAddressResult().getUses())
-        if (!isa<handshake::MemoryControllerOp>(use.getOwner()))
-          return load.emitError()
-                 << "drops on kill domain " << *n << "'s kill, and its "
-                 << "address goes to '" << use.getOwner()->getName()
-                 << "': only a memory controller bounds what the load can owe "
-                    "(3, the range of its drop counter)";
-      for (OpOperand &use : load.getDataResult().getUses())
-        if (!intoInside(use, *n) && !inside(use.getOwner(), *n))
-          return load.emitError()
-                 << "drops on kill domain " << *n << "'s kill, and its word "
-                 << "goes to '" << use.getOwner()->getName() << "' outside it"
-                 << whyOutside(use.getOwner())
-                 << ": a word it drops would never reach it";
-      return WalkResult::advance();
-    }
-    for (Value out : op->getResults())
-      if (isChannel(out))
-        for (OpOperand &use : out.getUses())
-          if (!intoInside(use, *n) && !inside(use.getOwner(), *n))
-            return op->emitError()
-                   << "is in kill domain " << *n << " and hands a channel to '"
-                   << use.getOwner()->getName() << "' outside it"
-                   << whyOutside(use.getOwner())
-                   << ": the domain's reset would withdraw a "
-                      "token offered there; a channel leaves a domain through "
-                      "a stand_in, or as a load's address";
-    return WalkResult::advance();
-  });
-  if (result.wasInterrupted())
-    return failure();
-
-  // Every unit's domain has a commit (one or several), and every commit's
-  // domain has a unit or a stand-in.
-  llvm::SmallDenseSet<uint64_t> committed, used;
-  funcOp.walk([&](Operation *op) {
-    if (auto commit = dyn_cast<handshake::CommitOp>(op))
-      committed.insert(commit.getDomain());
-    else if (auto standIn = dyn_cast<handshake::StandInOp>(op))
-      used.insert(*standInDomain(standIn));
-    else if (std::optional<uint64_t> n = domainOf(op); n && op != funcOp)
-      used.insert(*n);
-  });
-  WalkResult paired = funcOp.walk([&](Operation *op) -> WalkResult {
-    std::optional<uint64_t> n = domainOf(op);
-    if (n && op != funcOp && !committed.contains(*n))
-      return op->emitError()
-             << "is in kill domain " << *n
-             << " and no commit of this function names that domain: it has "
-                "no reset to take";
-    return WalkResult::advance();
-  });
-  if (paired.wasInterrupted())
-    return failure();
-  paired = funcOp.walk([&](handshake::CommitOp commit) -> WalkResult {
-    if (!used.contains(commit.getDomain()))
-      return commit.emitError()
-             << "is a commit of kill domain " << commit.getDomain()
-             << ", and no unit of this function is in that domain and no "
-                "stand-in answers for it: its kill would reset nothing";
-    return WalkResult::advance();
-  });
-  return failure(paired.wasInterrupted());
-}
-
-/// The OR of a kill domain's kills (`wireKillDomains`): `size` one-bit inputs
-/// `ins_0` ... and one output `outs`, combinational, no clock and no reset
-/// (each kill has the reset in it already: a commit's is its transfer, or its
-/// token's first valid cycle under `kill_at_valid`, or the reset). Not a
-/// Handshake unit: the lowering's own, as `mem_to_bram` is; the RTL
-/// configurations name it `kill_or`. One extern module a size.
-static hw::HWModuleExternOp getKillOrExtern(mlir::ModuleOp topModOp,
-                                            unsigned size, Location loc) {
-  static constexpr llvm::StringLiteral HW_NAME = "kill_or";
-  std::string name = HW_NAME.str() + "_" + std::to_string(size);
-  if (hw::HWModuleExternOp extModOp = findExternMod(topModOp, name))
-    return extModOp;
-  MLIRContext *ctx = topModOp.getContext();
-  Type i1 = IntegerType::get(ctx, 1);
-  ModuleBuilder modBuilder(ctx);
-  for (unsigned idx = 0; idx < size; ++idx)
-    modBuilder.addInput("ins_" + std::to_string(idx), i1);
-  modBuilder.addOutput("outs", i1);
-  OpBuilder builder(ctx);
-  builder.setInsertionPointToEnd(topModOp.getBody());
-  auto extModOp = hw::HWModuleExternOp::create(
-      builder, loc, builder.getStringAttr(name), modBuilder.getPortInfo());
-  extModOp->setAttr(RTL_NAME_ATTR_NAME, builder.getStringAttr(HW_NAME));
-  Type ui32 = IntegerType::get(ctx, 32, IntegerType::Unsigned);
-  extModOp->setAttr(RTL_PARAMETERS_ATTR_NAME,
-                    builder.getDictionaryAttr({builder.getNamedAttr(
-                        "SIZE", IntegerAttr::get(ui32, size))}));
-  return extModOp;
-}
-
-/// THE KILL DOMAINS of a converted module (`handshake.commit`): every
-/// instance of a unit marked with a domain gets that domain's kill as its
-/// `rst` -- the reset every unit applies on the clock edge, so the unit is
-/// back in its reset state the cycle after the transfer -- and a load marked
-/// so gets it on its `kill` input instead, its reset untouched. A domain's
-/// kill is its commit's `kill`, or, when the domain has several commits, the
-/// OR of their kills: one `kill_or` instance, `kill_domain<N>`, beside them.
-/// Done here, on the finished module, because the commits and the units they
-/// stop are converted in whatever order the conversion takes them.
-static LogicalResult wireKillDomains(hw::HWModuleOp hwModOp) {
-  auto portIndex = [](ArrayAttr names,
-                      StringRef name) -> std::optional<unsigned> {
-    for (auto [idx, attr] : llvm::enumerate(names))
-      if (cast<StringAttr>(attr).getValue() == name)
-        return idx;
-    return std::nullopt;
-  };
-  auto domainOf = [](Operation *op, StringRef name) -> std::optional<uint64_t> {
-    if (auto attr = op->getAttrOfType<IntegerAttr>(name))
-      return attr.getValue().getZExtValue();
-    return std::nullopt;
-  };
-  // Each domain's commits, in the module's order, and the last of them.
-  llvm::MapVector<uint64_t, SmallVector<Value>> commitKills;
-  DenseMap<uint64_t, hw::InstanceOp> lastCommit;
-  for (hw::InstanceOp instOp : hwModOp.getOps<hw::InstanceOp>()) {
-    std::optional<uint64_t> domain = domainOf(instOp, KILL_SOURCE_ATTR);
-    if (!domain)
-      continue;
-    instOp->removeAttr(KILL_SOURCE_ATTR);
-    std::optional<unsigned> out = portIndex(instOp.getResultNames(), "kill");
-    if (!out)
-      return instOp.emitError() << "a commit's instance with no 'kill' output";
-    commitKills[*domain].push_back(instOp.getResult(*out));
-    lastCommit[*domain] = instOp;
-  }
-  DenseMap<uint64_t, Value> kills;
-  auto topModOp = hwModOp->getParentOfType<mlir::ModuleOp>();
-  for (auto &[domain, values] : commitKills) {
-    if (values.size() == 1) {
-      kills[domain] = values.front();
-      continue;
-    }
-    hw::InstanceOp after = lastCommit[domain];
-    hw::HWModuleExternOp extModOp =
-        getKillOrExtern(topModOp, values.size(), after.getLoc());
-    OpBuilder builder(after);
-    builder.setInsertionPointAfter(after);
-    auto orOp = hw::InstanceOp::create(
-        builder, after.getLoc(), extModOp,
-        builder.getStringAttr("kill_domain" + std::to_string(domain)), values);
-    kills[domain] = orOp.getResult(0);
-  }
-  for (hw::InstanceOp instOp : hwModOp.getOps<hw::InstanceOp>()) {
-    // A load's domain goes to its `kill` input (`KILL_DROP_ATTR`), every other
-    // unit's to its reset.
-    bool load = instOp->hasAttr(KILL_DROP_ATTR);
-    StringRef attrName = load ? StringRef(KILL_DROP_ATTR)
-                              : StringRef(handshake::KILL_DOMAIN_ATTR);
-    std::optional<uint64_t> domain = domainOf(instOp, attrName);
-    if (!domain)
-      continue;
-    instOp->removeAttr(attrName);
-    // (`closeKillDomains` refused a domain with no commit already; a module
-    // that was not closed is refused here.)
-    Value kill = kills.lookup(*domain);
-    if (!kill)
-      return instOp.emitError()
-             << "is in kill domain " << *domain
-             << " and no commit of this module names that domain";
-    std::optional<unsigned> in = portIndex(
-        instOp.getArgNames(), load ? StringRef("kill") : StringRef(RST_PORT));
-    if (!in)
-      return instOp.emitError()
-             << (load ? "a load in a kill domain with no 'kill' input"
-                      : "a unit in a kill domain with no reset");
-    instOp->setOperand(*in, kill);
-  }
-  return success();
-}
-
-/// The hw.parameters entry by which the init and the slot of a state
-/// register's loop are given their own units (`markStateLoops`).
-static constexpr llvm::StringLiteral STATE_LOOP_PARAM("STATE_LOOP");
-
-/// Writes or removes `STATE_LOOP` in the operation's hw.parameters, which
-/// `ModuleDiscriminator` copies into its module's.
-static void setStateLoopParam(Operation *op, bool inLoop) {
-  auto paramsAttr = op->getAttrOfType<DictionaryAttr>(RTL_PARAMETERS_ATTR_NAME);
-  if (!inLoop && !(paramsAttr && paramsAttr.contains(STATE_LOOP_PARAM)))
-    return;
-  MLIRContext *ctx = op->getContext();
-  SmallVector<NamedAttribute> params;
-  if (paramsAttr)
-    for (NamedAttribute param : paramsAttr)
-      if (param.getName() != STATE_LOOP_PARAM)
-        params.push_back(param);
-  if (inLoop)
-    params.emplace_back(
-        StringAttr::get(ctx, STATE_LOOP_PARAM),
-        IntegerAttr::get(IntegerType::get(ctx, 32, IntegerType::Unsigned), 1));
-  if (params.empty())
-    op->removeAttr(RTL_PARAMETERS_ATTR_NAME);
-  else
-    op->setAttr(RTL_PARAMETERS_ATTR_NAME, DictionaryAttr::get(ctx, params));
-}
-
-/// The slot of the state register's loop the init is in, or null.
-///
-/// A state variable of an actor is a token that never leaves a closed loop:
-///
-///   %b = bundle %c, %next        : _ to <iN>     the next value, a bare wire
-///   %i = init %b                 : <iN>          the value at reset
-///   %s = buffer %i, ONE_SLOT_BREAK_DV, 1 slot    the register
-///   %c, %value = unbundle %s     : <iN> to _     the value read, a bare wire
-///
-/// The control `%c` goes from the unbundle to the bundle and nowhere else,
-/// so nothing outside the loop sees or drives the valid or the ready of any
-/// of its three channels. Then the token is in the slot at every cycle but
-/// the first after reset: the init, emptied in that cycle, is never filled
-/// again (the slot's ins_ready is `not outputValid or outs_ready`, and that
-/// outs_ready is the init's own ins_ready, so the slot takes whatever the
-/// init offers), the slot loads at every clock, and the logic of both that
-/// waits for a transfer computes constants. Seeing that takes an argument
-/// over cycles, which the synthesis recipes in use (yosys, abc) do not make.
-/// `handshake_init_state` and `handshake_buffer_state` are the two units
-/// with that logic left out; they are an init and a buffer in such a loop
-/// only, and with a slot of that type only: beside a slot that also
-/// registers the ready, the init would put out another value.
-///
-/// The loop's shape is all the condition: what computes the next value, and
-/// in how many cycles, is outside it. (That each of the three channels and
-/// the control has one reader is the materialized function's, which the
-/// lowering has checked; a slot of that type has one slot, by the buffer's
-/// own verifier.) A loop in a kill domain keeps the generic units. The
-/// closure puts the four units of a loop in a domain together, so they
-/// would share the commit's kill as their reset; but no state register is
-/// in a domain today, and the two units have not been run under a kill.
-static handshake::BufferOp getStateLoopSlot(handshake::InitOp initOp) {
-  auto channelType = dyn_cast<handshake::ChannelType>(initOp.getType());
-  if (!channelType || channelType.getDataBitWidth() == 0 ||
-      channelType.getNumExtraSignals() != 0)
-    return nullptr;
-
-  // The bundle of a control and the next value into the init, and nothing
-  // handed back upstream (a channel with `space` is a port's, not a state's)
-  auto bundleOp = initOp.getOperand().getDefiningOp<handshake::BundleOp>();
-  if (!bundleOp || bundleOp->getNumOperands() != 2 ||
-      bundleOp->getNumResults() != 1 || !bundleOp->getResult(0).hasOneUse())
-    return nullptr;
-
-  // The slot, alone on the init's output
-  if (!initOp.getResult().hasOneUse())
-    return nullptr;
-  auto bufferOp =
-      dyn_cast<handshake::BufferOp>(*initOp.getResult().getUsers().begin());
-  if (!bufferOp ||
-      bufferOp.getBufferType() != handshake::BufferType::ONE_SLOT_BREAK_DV)
-    return nullptr;
-
-  // The unbundle, alone on the slot's output: a control and the value
-  if (!bufferOp.getResult().hasOneUse())
-    return nullptr;
-  auto unbundleOp =
-      dyn_cast<handshake::UnbundleOp>(*bufferOp.getResult().getUsers().begin());
-  if (!unbundleOp || unbundleOp->getNumOperands() != 1 ||
-      unbundleOp->getNumResults() != 2)
-    return nullptr;
-
-  // The control closes the loop: read once, by the bundle
-  Value control = unbundleOp->getResult(0);
-  if (!isa<handshake::ControlType>(control.getType()) || !control.hasOneUse() ||
-      bundleOp->getOperand(0) != control)
-    return nullptr;
-
-  for (Operation *op : {bundleOp.getOperation(), initOp.getOperation(),
-                        bufferOp.getOperation(), unbundleOp.getOperation()})
-    if (op->hasAttr(handshake::KILL_DOMAIN_ATTR))
-      return nullptr;
-  return bufferOp;
-}
-
-/// Names the init and the slot of every state register's loop of the
-/// function (`getStateLoopSlot`) in their hw.parameters, and no other init
-/// or buffer: the name is the lowering's own, and one that came with the IR
-/// on an init or a buffer is removed (no other unit's RTL reads it).
-/// The loops are found here, on the function as it is lowered, so that no
-/// pass can run between the finding and the choice of the units and open a
-/// loop that was found closed.
-static void markStateLoops(handshake::FuncOp funcOp, bool enable) {
-  llvm::SmallPtrSet<Operation *, 32> inLoop;
-  if (enable) {
-    for (handshake::InitOp initOp : funcOp.getOps<handshake::InitOp>()) {
-      if (handshake::BufferOp slotOp = getStateLoopSlot(initOp)) {
-        inLoop.insert(initOp);
-        inLoop.insert(slotOp);
-      }
-    }
-  }
-  for (Operation &op : funcOp.getOps())
-    if (isa<handshake::InitOp, handshake::BufferOp>(op))
-      setStateLoopParam(&op, inLoop.contains(&op));
-}
-
 namespace {
 
 /// Conversion pass driver. Every non-external handshake function
@@ -3790,10 +2870,6 @@ public:
         f.emitError() << ERR_NON_MATERIALIZED_FUNC;
         return signalPassFailure();
       }
-      if (failed(closeKillDomains(f)))
-        return signalPassFailure();
-      // after the domains are closed: a unit may have joined one
-      markStateLoops(f, stateRegisters);
     }
 
     // Make sure all operations are named
@@ -3826,18 +2902,11 @@ public:
         ConvertToHWInstance<handshake::ConditionalBranchOp>,
         ConvertToHWInstance<handshake::BranchOp>,
         ConvertToHWInstance<handshake::MergeOp>,
-        ConvertToHWInstance<handshake::FirstOp>,
-        ConvertToHWInstance<handshake::PriorityOp>,
-        ConvertToHWInstance<handshake::RaceOp>,
-        ConvertToHWInstance<handshake::CommitOp>,
-        ConvertToHWInstance<handshake::StandInOp>,
         ConvertToHWInstance<handshake::ControlMergeOp>,
         ConvertToHWInstance<handshake::MuxOp>,
         ConvertToHWInstance<handshake::JoinOp>,
         ConvertToHWInstance<handshake::BlockerOp>,
         ConvertToHWInstance<handshake::QueueOp>,
-        ConvertToHWInstance<handshake::UnbundleOp>,
-        ConvertToHWInstance<handshake::BundleOp>,
         ConvertToHWInstance<handshake::InitOp>,
         ConvertToHWInstance<handshake::SourceOp>,
         ConvertToHWInstance<handshake::ConstantOp>,
@@ -3899,44 +2968,17 @@ public:
         ConvertToHWInstance<handshake::NonSpecOp>
         // clang-format on
         >(typeConverter, ctx);
-    // arith on raw wires, named on the way when the conversion's folding
-    // created them after the pass named everything
-    patterns.insert<
-        // clang-format off
-        ConvertRawToHWInstance<arith::AndIOp>,
-        ConvertRawToHWInstance<arith::OrIOp>,
-        ConvertRawToHWInstance<arith::XOrIOp>,
-        ConvertRawToHWInstance<arith::AddIOp>,
-        ConvertRawToHWInstance<arith::SubIOp>,
-        ConvertRawToHWInstance<arith::MulIOp>,
-        ConvertRawToHWInstance<arith::ShLIOp>,
-        ConvertRawToHWInstance<arith::ShRUIOp>,
-        ConvertRawToHWInstance<arith::ShRSIOp>,
-        ConvertRawToHWInstance<arith::SelectOp>,
-        ConvertRawToHWInstance<arith::CmpIOp>,
-        ConvertRawToHWInstance<arith::TruncIOp>,
-        ConvertRawToHWInstance<arith::ExtUIOp>,
-        ConvertRawToHWInstance<arith::ExtSIOp>,
-        ConvertRawToHWInstance<arith::BitcastOp>,
-        ConvertRawToHWInstance<arith::ConstantOp>
-        // clang-format on
-        >(typeConverter, ctx, namer);
-
     // Everything must be converted to operations in the hw dialect
     ConversionTarget target(*ctx);
     target.addLegalOp<hw::HWModuleOp, hw::HWModuleExternOp, hw::InstanceOp,
                       hw::OutputOp>();
-    // arith is illegal too: an operation on raw wires either has a unit or
-    // stops the lowering here, by name, rather than reaching the exporter.
+    // arith is illegal too: an operation on raw wires has no unit, and stops
+    // the lowering here, by name, rather than reaching the exporter.
     target.addIllegalDialect<handshake::HandshakeDialect, memref::MemRefDialect,
                              arith::ArithDialect>();
 
     if (failed(applyPartialConversion(modOp, target, std::move(patterns))))
       return signalPassFailure();
-
-    for (hw::HWModuleOp hwModOp : modOp.getOps<hw::HWModuleOp>())
-      if (failed(wireKillDomains(hwModOp)))
-        return signalPassFailure();
 
     // Insert the II monitors into the lowered circuit module(s) before
     // wrapping.

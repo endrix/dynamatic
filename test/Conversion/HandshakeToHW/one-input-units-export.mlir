@@ -13,7 +13,7 @@
 // RUN: FileCheck %s --input-file=%t/smvprops/oneprops.smv --check-prefix=PROPS
 // RUN: cat %t/smvprops/handshake_fork_*.smv | FileCheck %s --check-prefix=FORK
 
-// The units of one-input-units.mlir, exported: a merge, a first, a mux, a
+// The units of one-input-units.mlir, exported: a merge, a mux, a
 // control merge, a blocker and a join of one input and a fork of one output,
 // with and without data, and a merge and a fork on speculative channels,
 // which are generated. Each is bound as an array of one, data, valid and
@@ -44,10 +44,6 @@
 // CHECK:        outs(0) => lfork0_outs_0,
 // CHECK-NEXT:   outs_valid(0) => lfork0_outs_0_valid,
 // CHECK-NEXT:   outs_ready(0) => lfork0_outs_0_ready
-// CHECK:      first0 : entity work.handshake_first_{{[0-9]+}}(arch)
-// CHECK:        ins(0) => i,
-// CHECK-NEXT:   ins_valid(0) => i_valid,
-// CHECK-NEXT:   ins_ready(0) => i_ready,
 // CHECK:      merge3 : entity work.handshake_merge_{{[0-9]+}}(arch)
 // CHECK:        ins(0) => s,
 // CHECK-NEXT:   ins_valid(0) => s_valid,

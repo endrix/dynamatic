@@ -8,7 +8,7 @@ from report_parser import extract_rpt_data, read_reference_latencies
 from hdl_manager import get_hdl_files
 from pdk_backend import is_pdk
 from run_synthesis import run_synthesis
-from utils import VhdlInterfaceInfo, skipping_units, skipping_units_vivado, skipping_units_generated, impl_variants, unit_widths, lowering_units
+from utils import VhdlInterfaceInfo, skipping_units, skipping_units_vivado, skipping_units_generated, impl_variants, unit_widths
 from unit_characterization import run_unit_characterization
 
 
@@ -125,8 +125,7 @@ def characterize_generated(unit_name, entries, dirs, dynamatic_dir,
         dict: model key -> List[UnitCharacterization]. A unit with a SIZE
             attribute has an entry per size (generated_units.sizes_of), and
             its base entry is the base size's; any other unit has its base
-            entry. A point generated_units.VARIANT_KEYS names (a load that
-            drops on a kill) goes to its own entry instead.
+            entry.
     """
     os.system(f"rm -rf {dirs['hdl']}/*")
     os.system(f"rm -rf {dirs['tcl']}/*")
@@ -136,7 +135,7 @@ def characterize_generated(unit_name, entries, dirs, dynamatic_dir,
     sized = any(param["name"] == "SIZE"
                 for entry in entries for param in entry.get("parameters", []))
     # A structured unit is sized by a dimension of its structure, at the
-    # shapes of generated_units.STRUCTURES: a race by its inputs.
+    # shapes of generated_units.STRUCTURES.
     structured = generated_units.structure_sizes(unit_name)
     base = structured[0] if structured else generated_units.base_size(entries)
     keyed, scripts = {}, []
@@ -162,9 +161,6 @@ def characterize_generated(unit_name, entries, dirs, dynamatic_dir,
             keys = [generated_units.size_key(key_base, size)]
             if size == base:
                 keys.append(key_base)
-        variant = generated_units.variant_key(unit_name, variables)
-        if variant:
-            keys = [variant]
         if "BUFFER_TYPE" in variables:
             # a slot type's own entry beside the base one, which reduces over
             # all six
@@ -243,7 +239,7 @@ def run_characterization(json_input, json_output, dynamatic_dir, synth_tool, clo
             print(f"Skipping unit {unit_name} as it is in the skipping list.")
             continue
         if unit_name in skipping_units_generated or not (
-                unit_name.startswith("handshake.") or unit_name in lowering_units
+                unit_name.startswith("handshake.")
                 or generated_units.structure_sizes(unit_name)):
             print(f"Skipping unit {unit_name}: no model entry for it yet.")
             continue
@@ -253,10 +249,7 @@ def run_characterization(json_input, json_output, dynamatic_dir, synth_tool, clo
         # divider).
         # A generic entity listed ahead of the unit's generator is the
         # generator's logic without extra signals (rtl-config-vhdl.json): the
-        # unit is measured once, from the generator. (One generic entry is
-        # not: the buffer of a state register's loop, STATE_LOOP, is less
-        # than its generator's logic. It is not measured, and the buffer's
-        # model bounds it.)
+        # unit is measured once, from the generator.
         if generic and generated_entries(dataflow_units, unit_name):
             continue
         if generated_units.bakes_types(unit_info):
@@ -363,7 +356,7 @@ if __name__ == "__main__":
         "--units",
         type=str,
         default=None,
-        help="Comma-separated units to characterize, by the names the RTL config gives them (handshake.first,kill_or); every unit when unspecified",
+        help="Comma-separated units to characterize, by the names the RTL config gives them (handshake.fork,handshake.mux); every unit when unspecified",
     )
     parser.add_argument(
         "--shapes",
@@ -405,7 +398,7 @@ if __name__ == "__main__":
             parser.error("--units measures some units only, so it needs --update: without it the "
                          "other entries would be the reference model's, not this PDK's")
         with open(json_input, 'r') as f:
-            known = ({unit.get("name") for unit in json.load(f)} | set(lowering_units)
+            known = ({unit.get("name") for unit in json.load(f)}
                      | {variant["name"] for variant in impl_variants})
         unknown = sorted(units - known)
         if unknown:

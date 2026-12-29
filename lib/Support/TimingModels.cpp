@@ -54,18 +54,6 @@ unsigned dynamatic::getOpDatawidth(Operation *op) {
             return getHandshakeTypeBitWidth(
                 mergeLikeOp.getDataOperands().front().getType());
           })
-      .Case<handshake::PriorityOp>([&](handshake::PriorityOp priorityOp) {
-        // both inputs and the output are one type
-        return getHandshakeTypeBitWidth(priorityOp.getHi().getType());
-      })
-      .Case<handshake::RaceOp>([&](handshake::RaceOp race) {
-        // the decision's: the tokens are of its type, the flags one bit
-        return getHandshakeTypeBitWidth(race.getResult().getType());
-      })
-      .Case<handshake::CommitOp, handshake::StandInOp>([&](auto) {
-        // the channel through it; the kill is a raw wire beside it
-        return getHandshakeTypeBitWidth(op->getOperand(0).getType());
-      })
       .Case<handshake::BufferOp, handshake::ForkOp, handshake::LazyForkOp,
             handshake::BranchOp, handshake::SinkOp>([&](auto) {
         return getHandshakeTypeBitWidth(op->getOperand(0).getType());
@@ -150,8 +138,7 @@ const TimingModel *TimingDatabase::getModel(StringRef timingModelKey) const {
 /// The number of channels a unit joins or splits, as its RTL's SIZE parameter
 /// counts them (HandshakeToHW sets it the same way), for the units whose
 /// handshake grows with it: a fork's ready is an AND over its outputs, a
-/// mux's data a select tree over its inputs; and a stand-in's kills, an OR
-/// into its registers. 0 for every other unit.
+/// mux's data a select tree over its inputs. 0 for every other unit.
 static unsigned getUnitSize(Operation *op) {
   return llvm::TypeSwitch<Operation *, unsigned>(op)
       .Case<handshake::ForkOp, handshake::LazyForkOp>(
@@ -161,22 +148,8 @@ static unsigned getUnitSize(Operation *op) {
       .Case<handshake::ControlMergeOp>([](handshake::ControlMergeOp cmergeOp) {
         return cmergeOp.getDataOperands().size();
       })
-      .Case<handshake::MergeOp, handshake::FirstOp, handshake::JoinOp,
-            handshake::BlockerOp>(
+      .Case<handshake::MergeOp, handshake::JoinOp, handshake::BlockerOp>(
           [](auto joinOp) { return joinOp->getNumOperands(); })
-      // a race by its inputs, tokens and flags together, as a first by its
-      // operands -- each input's ready reads the others' valids -- or by its
-      // candidates where it has more (ALTERNATIVES: candidates of one answer
-      // add terms, not inputs): a size's shapes have as many inputs and at
-      // most as many candidates, so the larger of the two is a bound from
-      // above
-      .Case<handshake::RaceOp>([](handshake::RaceOp race) {
-        return std::max<unsigned>(race->getNumOperands(),
-                                  race.getCandidates().size());
-      })
-      .Case<handshake::StandInOp>([](handshake::StandInOp standIn) {
-        return static_cast<unsigned>(standIn.getKills().size());
-      })
       .Default([](Operation *) { return 0u; });
 }
 
@@ -237,39 +210,6 @@ const TimingModel *TimingDatabase::getModel(Operation *op) const {
     if (const TimingModel *model = getModel(StringRef(typeKey)))
       return model;
   }
-
-  // A load a commit stops (`handshake.kill_domain`) is another circuit, one
-  // that counts the words it owes and drops them on a kill (HandshakeToHW's
-  // KILL_DROP): its own entry, `handshake.load.kill_drop`, where the model
-  // has one; the base entry, the plain load's, otherwise.
-  if (isa<handshake::LoadOp>(op) && op->hasAttr(handshake::KILL_DOMAIN_ATTR)) {
-    if (const TimingModel *model =
-            getModel(StringRef((baseName + ".kill_drop").str())))
-      return model;
-  }
-
-  // A commit whose kill comes when its token is first offered
-  // (`kill_at_valid`) is another circuit too, a flip-flop more and its kill
-  // from the valid alone: `handshake.commit.at_valid`, where the model has
-  // one; the base entry, the transfer's, otherwise.
-  if (auto commit = dyn_cast<handshake::CommitOp>(op);
-      commit && commit.getKillAtValid()) {
-    if (const TimingModel *model =
-            getModel(StringRef((baseName + ".at_valid").str())))
-      return model;
-  }
-
-  // A race whose inputs reopen only after its answer was taken
-  // (`reopen_after_taken`) has NO entry of its own: it is timed by the plain
-  // race's entry at its size. The two forms differ in one term of the
-  // completing-round AND (`done_wo`), so every arc this model carries --
-  // valid, data, the valid-to-data and the input readies -- is the same logic
-  // in both, and the one arc that differs, the output's ready to an input's,
-  // the reopening race does not have at all: a consumer of the model drops it
-  // on the attribute (StreamBlocks' esa-cut-to-period) rather than reading a
-  // zero from an entry. An entry of its own would carry the two syntheses'
-  // ABC noise (+-100 ps, 300-400 at 64-128 inputs) as if it were a difference
-  // between the circuits, in both directions.
 
   // A unit whose delays grow with its size is characterised at several sizes,
   // each an entry `<name>.size.<N>` beside the base entry, for the same reason
@@ -1092,8 +1032,6 @@ static const std::string DELAY_CV[] = {"delay", "CV"};
 static const std::string DELAY_CR[] = {"delay", "CR"};
 static const std::string DELAY_VC[] = {"delay", "VC"};
 static const std::string DELAY_VD[] = {"delay", "VD"};
-static const std::string DELAY_VK[] = {"delay", "VK"};
-static const std::string DELAY_RK[] = {"delay", "RK"};
 
 bool dynamatic::fromJSON(const ljson::Value &value,
                          TimingModel::PortModel &model, ljson::Path path) {
@@ -1139,14 +1077,6 @@ bool dynamatic::fromJSON(const ljson::Value &value, TimingModel &model,
   FW_FALSE(deserializeNested(DELAY_CR, object, model.condToReady, path));
   FW_FALSE(deserializeNested(DELAY_VC, object, model.validToCond, path));
   FW_FALSE(deserializeNested(DELAY_VD, object, model.validToData, path));
-  // A commit's kill (`handshake.commit`), where the model has it: optional,
-  // since no other unit has a kill out.
-  if (const ljson::Object *delays = object->getObject("delay")) {
-    if (delays->get("VK"))
-      FW_FALSE(deserializeNested(DELAY_VK, object, model.validToKill, path));
-    if (delays->get("RK"))
-      FW_FALSE(deserializeNested(DELAY_RK, object, model.readyToKill, path));
-  }
 
   // Deserialize the input ports' model
   if (const ljson::Value *value = object->get("inport")) {

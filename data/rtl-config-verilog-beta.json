@@ -33,7 +33,7 @@
   {
     "name": "handshake.remui",
     "parameters": [
-      {"name": "LATENCY","type": "unsigned"}
+      { "name": "LATENCY", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t remui -p bitwidth=$BITWIDTH  latency=$LATENCY extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
@@ -199,89 +199,6 @@
     "hdl": "verilog"
   },
   {
-    "name": "handshake.first",
-    "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned"
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t first -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.priority",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t priority -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.race",
-    "parameters": [
-      { "name": "SIZE_TOKENS", "type": "unsigned" },
-      { "name": "SIZE_FLAGS", "type": "unsigned" },
-      { "name": "CANDIDATES", "type": "string" },
-      { "name": "REOPEN_AFTER_TAKEN", "type": "unsigned", "eq": 1 }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t race -p size_tokens=$SIZE_TOKENS size_flags=$SIZE_FLAGS bitwidth=$BITWIDTH candidates=\"'$CANDIDATES'\" extra_signals=$EXTRA_SIGNALS reopen_after_taken=$REOPEN_AFTER_TAKEN",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.race",
-    "parameters": [
-      {
-        "name": "SIZE_TOKENS",
-        "type": "unsigned"
-      },
-      {
-        "name": "SIZE_FLAGS",
-        "type": "unsigned"
-      },
-      {
-        "name": "CANDIDATES",
-        "type": "string"
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t race -p size_tokens=$SIZE_TOKENS size_flags=$SIZE_FLAGS bitwidth=$BITWIDTH candidates=\"'$CANDIDATES'\" extra_signals=$EXTRA_SIGNALS",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.commit",
-    "parameters": [
-      { "name": "KILL_AT_VALID", "type": "unsigned", "eq": 1 }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t commit -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS kill_at_valid=$KILL_AT_VALID",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.commit",
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t commit -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.stand_in",
-    "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t stand_in -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "hdl": "verilog"
-  },
-  {
-    "name": "kill_or",
-    "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 2
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t kill_or -p size=$SIZE",
-    "hdl": "verilog"
-  },
-  {
     "name": "handshake.merge",
     "parameters": [
       { "name": "SIZE", "type": "unsigned"}
@@ -319,14 +236,6 @@
       }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t constant -p value=\"'$VALUE'\" bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS"
-  },
-  {
-    "name": "handshake.load",
-    "parameters": [
-      { "name": "KILL_DROP", "type": "unsigned", "eq": 1 }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t load -p addr_bitwidth=$ADDR_BITWIDTH data_bitwidth=$DATA_BITWIDTH extra_signals=$EXTRA_SIGNALS kill_drop=$KILL_DROP",
-    "hdl": "verilog"
   },
   {
     "name": "handshake.load",

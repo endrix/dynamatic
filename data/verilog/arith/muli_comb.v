@@ -1,8 +1,6 @@
 `timescale 1ns/1ps
 // The product of no latency: the low DATA_TYPE bits of lhs * rhs on the
-// operands' wires, the two operands joined -- what an unbundle of each
-// operand, a join of their controls, a raw multiplication and a bundle of
-// the join and the product compute, as one unit. The low bits of a product
+// operands' wires, the two operands joined. The low bits of a product
 // do not depend on the operands' sign. The same unit the VHDL generator
 // writes for IMPL = "comb" (tools/unit-generators/vhdl/generators/handshake/
 // muli.py).

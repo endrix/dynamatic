@@ -3,7 +3,7 @@ import os
 import re
 import json
 
-from generated_units import base_unit, type_base, VARIANT_KEYS
+from generated_units import base_unit, type_base
 from pdk_backend import is_pdk, units_per_ns
 from utils import WIDE_WIDTHS, UnitCharacterization
 
@@ -49,15 +49,8 @@ ZERO_PORT_MODEL = {"delay": {"data": {"64": 0},
 # valid and ready delays grow with it too -- and the deserializer reads the
 # valid and ready ones at "1", which is always written. A condition port (a
 # select, an index) is a data channel and goes to the data delays.
-PORT_SIGNALS = {"data": "data", "condition": "data", "valid": "valid", "ready": "ready",
-                "kill": "kill"}
+PORT_SIGNALS = {"data": "data", "condition": "data", "valid": "valid", "ready": "ready"}
 
-# A commit's kill out (`handshake.commit`): the transfer, the AND of its valid
-# in and its ready out, from each of them. Written only for a unit that has
-# a kill out, under keys of their own beside VR..VD; the deserializer reads
-# none of them (no Dynamatic consumer times a kill), a consumer that times the
-# kill arc reads them by name.
-KILL_DELAYS = {("valid", "kill"): "VK", ("ready", "kill"): "RK"}
 RE_SLACK_OPENSTA = re.compile(r'^\s+(-?[\d.]+)\s+slack \((MET|VIOLATED)\)\s*$')
 
 # This function extracts the delay from a line in the report file.
@@ -167,10 +160,7 @@ def port_model(by_signal):
     if not any(v > 0.0 for widths in by_signal.values() for v in widths.values()):
         return ZERO_PORT_MODEL
     delay = {"VR": 0, "CV": 0, "CR": 0, "VC": 0, "VD": 0}
-    # the kills into the registers (a stand-in's, a drop-counting load's)
-    # only where the unit takes kills: no other entry changes
-    signals = ("data", "valid", "ready") + (("kill",) if "kill" in by_signal else ())
-    for signal in signals:
+    for signal in ("data", "valid", "ready"):
         widths = dict(sorted(by_signal.get(signal, {}).items(), key=lambda kv: int(kv[0])))
         if signal != "data" and widths and "1" not in widths:
             # the deserializer reads valid and ready at "1": the narrowest
@@ -242,8 +232,6 @@ def extract_rpt_data(map_unit_to_list_unit_chars, json_output,
         CRDelayFinal = 0.0
         VCDelayFinal = 0.0
         VDDelayFinal = 0.0
-        # a kill out's (KILL_DELAYS), only for a unit that has one
-        killDelays = {}
         # the port models: "in"/"out" -> signal -> bitwidth -> ns
         ports = {"in": {}, "out": {}}
         traversedUnitOnce = False
@@ -312,16 +300,6 @@ def extract_rpt_data(map_unit_to_list_unit_chars, json_output,
                     VCDelayFinal = max(VCDelayFinal, delay)
                 elif delay_type == ("valid", "data"):
                     VDDelayFinal = max(VDDelayFinal, delay)
-                # The payload's zero-detect (utils.payload_condition_units):
-                # the payload is the unit's condition, so the path from it is
-                # the condition's.
-                elif delay_type == ("data", "valid"):
-                    CVDelayFinal = max(CVDelayFinal, delay)
-                elif delay_type == ("data", "ready"):
-                    CRDelayFinal = max(CRDelayFinal, delay)
-                elif delay_type in KILL_DELAYS:
-                    name = KILL_DELAYS[delay_type]
-                    killDelays[name] = max(killDelays.get(name, 0.0), delay)
                 else:
                     print("\033[91m" + f"[ERROR] Unknown delay type {delay_type} in report file {rpt_filename} for unit {unit_name}. Skipping." + "\033[0m")
                     continue
@@ -341,10 +319,8 @@ def extract_rpt_data(map_unit_to_list_unit_chars, json_output,
                 bitwidth: {f"{stages[unit_name][bitwidth]:.6f}": cycles}
                 for bitwidth, cycles in measured_latency[unit_name].items()}}
         else:
-            # An entry at one size of a unit (`handshake.fork.size.8`) or a
-            # variant of it (`handshake.load.kill_drop`) has the unit's
-            # latency: a size adds channels, not stages, and the dropping
-            # load is the load's two slots with a counter beside them.
+            # An entry at one size of a unit (`handshake.fork.size.8`) has
+            # the unit's latency: a size adds channels, not stages.
             latency_table = latencies.get(
                 unit_name, latencies.get(unit_of_key(unit_name), DEFAULT_LATENCY))
 
@@ -356,8 +332,7 @@ def extract_rpt_data(map_unit_to_list_unit_chars, json_output,
                                             "CV": CVDelayFinal,
                                             "CR": CRDelayFinal,
                                             "VC": VCDelayFinal,
-                                            "VD": VDDelayFinal,
-                                            **killDelays},
+                                            "VD": VDDelayFinal},
                                   "inport": port_model(ports["in"]),
                                   "outport": port_model(ports["out"])}
 
@@ -435,7 +410,7 @@ def bound_sizes(output_data):
                 for signal in ("valid", "ready"):
                     delay[signal]["1"] = max(delay[signal]["1"],
                                              bound[signal]["1"])
-                for name in ("VR", "CV", "CR", "VC", "VD") + tuple(KILL_DELAYS.values()):
+                for name in ("VR", "CV", "CR", "VC", "VD"):
                     if name in delay and name in bound:
                         delay[name] = max(delay[name], bound[name])
                 # the port models, per signal and width. Past the base size
@@ -456,7 +431,7 @@ def bound_sizes(output_data):
                     if mine is ZERO_PORT_MODEL:
                         mine = output_data[key][port] = json.loads(json.dumps(theirs))
                         continue
-                    for signal in ("data", "valid", "ready", "kill"):
+                    for signal in ("data", "valid", "ready"):
                         if signal not in theirs["delay"] or signal not in mine["delay"]:
                             continue
                         below = theirs["delay"][signal]
@@ -472,14 +447,10 @@ def bound_sizes(output_data):
 
 
 def unit_of_key(key):
-    """The unit a model key is an entry of: `handshake.fork.size.8`'s,
-    `handshake.buffer.ONE_SLOT_BREAK_R`'s and `handshake.load.kill_drop`'s are
-    `handshake.fork`, `handshake.buffer` and `handshake.load`."""
-    key = base_unit(type_base(key))
-    for suffix in VARIANT_KEYS.values():
-        if key.endswith("." + suffix):
-            return key[:-len(suffix) - 1]
-    return key
+    """The unit a model key is an entry of: `handshake.fork.size.8`'s and
+    `handshake.buffer.ONE_SLOT_BREAK_R`'s are `handshake.fork` and
+    `handshake.buffer`."""
+    return base_unit(type_base(key))
 
 
 def merge_entries(old, new):

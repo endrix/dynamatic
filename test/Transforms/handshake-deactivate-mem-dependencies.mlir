@@ -73,21 +73,3 @@ handshake.func @war_unreachable(%arg0: memref<8xi32>, %arg1: !handshake.control<
   %result_4, %index_5 = control_merge [%11]  {handshake.bb = 3 : ui32, handshake.name = "control_merge2"} : [<>] to <>, <i1>
   end {handshake.bb = 3 : ui32, handshake.name = "end0"} %0#1, %result_4 : <>, <>
 }
-
-// -----
-
-// The stored value goes through a unit that only an actor network has. The check
-// does not know which input its result comes from, so the dependence stays
-// active, and the pass must not stop on it.
-// CHECK-LABEL:   handshake.func @through_priority(
-handshake.func @through_priority(%var1: memref<2xi16>, %var1_start: <>, %start: <>) -> (var1_end: <>, end: <>) {
-  %0:2 = lsq[%var1 : memref<2xi16>] start(%var1_start) groups(%start: [load(%addressResult), store(%addressResult_0, %dataResult_1)]) end(%start) {handshake.name = "lsq0", loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i16>
-  %1 = constant %start {handshake.bb = 0 : ui32, handshake.name = "constant0", value = 0 : i32} : <>, <i32>
-  // CHECK: = load[
-  // CHECK-SAME: dstAccess : "store1"
-  // CHECK-SAME: isActive : true
-  %addressResult, %dataResult = load[%1] %0#0 {handshake.bb = 0 : ui32, handshake.deps = #handshake<deps[{dstAccess : "store1", loopDepth : 0, distance : 0, isActive : true}]>, handshake.name = "load0"} : <i32>, <i16>, <i32>, <i16>
-  %2 = priority %dataResult, %dataResult {handshake.bb = 0 : ui32, handshake.name = "priority0"} : <i16>
-  %addressResult_0, %dataResult_1 = store[%1] %2 {handshake.bb = 0 : ui32, handshake.name = "store1"} : <i32>, <i16>, <i32>, <i16>
-  end {handshake.bb = 0 : ui32, handshake.name = "end0"} %0#1, %start : <>, <>
-}

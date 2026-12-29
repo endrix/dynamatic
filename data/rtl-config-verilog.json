@@ -2,124 +2,48 @@
   {
     "name": "handshake.addf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 32,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "INTERNAL_DELAY",
-        "type": "string"
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 32, "extra-eq": 0, "generic": false },
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "INTERNAL_DELAY", "type": "string" },
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t addf -p is_double=$IS_DOUBLE fpu_impl='\"$FPU_IMPL\"' internal_delay='\"$INTERNAL_DELAY\"' latency=$LATENCY",
-    "dependencies": [
-      "InputIEEE_32bit",
-      "OutputIEEE_32bit",
-      "FloatingPointAdder_32_${INTERNAL_DELAY}"
-    ],
+    "dependencies": ["InputIEEE_32bit", "OutputIEEE_32bit", "FloatingPointAdder_32_${INTERNAL_DELAY}"],
     "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
     "name": "handshake.addf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 64,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "INTERNAL_DELAY",
-        "type": "string"
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 64, "extra-eq": 0, "generic": false },
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "INTERNAL_DELAY", "type": "string" },
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t addf -p is_double=$IS_DOUBLE fpu_impl='\"$FPU_IMPL\"' internal_delay='\"$INTERNAL_DELAY\"' latency=$LATENCY",
-    "dependencies": [
-      "InputIEEE_64bit",
-      "OutputIEEE_64bit",
-      "FloatingPointAdder_64_${INTERNAL_DELAY}"
-    ],
+    "dependencies": ["InputIEEE_64bit", "OutputIEEE_64bit", "FloatingPointAdder_64_${INTERNAL_DELAY}"],
     "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
     "name": "handshake.addf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "INTERNAL_DELAY",
-        "type": "string",
-        "generic": false
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "INTERNAL_DELAY", "type": "string", "generic": false},
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false}
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/flopoco/addf.vhd",
-    "arch-name": "addf_arch_$DATA_TYPE_$INTERNAL_DELAY",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb",
-      "flopoco_ip_cores"
-    ]
+    "arch-name" : "addf_arch_$DATA_TYPE_$INTERNAL_DELAY",
+    "dependencies": ["join_type", "delay_buffer", "oehb", "flopoco_ip_cores"]
   },
   {
     "name": "handshake.addf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "vivado",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "FPU_IMPL", "type": "string", "eq": "vivado", "generic": false}
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/vivado/addf.v",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb",
-      "addf_vivado_support"
-    ],
+    "dependencies": ["join_type", "delay_buffer", "oehb", "addf_vivado_support"],
     "hdl": "verilog"
   },
   {
@@ -131,17 +55,10 @@
   {
     "name": "handshake.addi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/addi.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -153,17 +70,10 @@
   {
     "name": "handshake.andi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/andi.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -175,76 +85,33 @@
   {
     "name": "handshake.cmpf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 32,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "PREDICATE",
-        "type": "string"
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 32, "extra-eq": 0, "generic": false },
+      { "name": "PREDICATE", "type": "string" },
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t cmpf -p is_double=$IS_DOUBLE fpu_impl='\"$FPU_IMPL\"' latency=$LATENCY predicate=\"'$PREDICATE'\"",
-    "dependencies": [
-      "InputIEEE_32bit",
-      "FPComparator_32bit"
-    ],
+    "dependencies": ["InputIEEE_32bit", "FPComparator_32bit"],
     "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
     "name": "handshake.cmpf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 64,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "PREDICATE",
-        "type": "string"
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 64, "extra-eq": 0, "generic": false },
+      { "name": "PREDICATE", "type": "string" },
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t cmpf -p is_double=$IS_DOUBLE fpu_impl='\"$FPU_IMPL\"' latency=$LATENCY predicate=\"'$PREDICATE'\"",
-    "dependencies": [
-      "InputIEEE_64bit",
-      "FPComparator_64bit"
-    ],
+    "dependencies": ["InputIEEE_64bit", "FPComparator_64bit"],
     "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
     "name": "handshake.cmpf",
     "parameters": [
-      {
-        "name": "PREDICATE",
-        "type": "string"
-      },
+      { "name": "PREDICATE", "type": "string" },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -252,26 +119,15 @@
         "extra-eq": 0,
         "generic": true
       },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false}
     ],
     "generator": "\"$DYNAMATIC/bin/generators/rtl-cmpf-generator\" \"$DYNAMATIC/data/verilog/arith/flopoco/cmpf.vhd\" \"$OUTPUT_DIR/$MODULE_NAME.vhd\" $MODULE_NAME $PREDICATE",
-    "dependencies": [
-      "join_type",
-      "flopoco_ip_cores"
-    ]
+    "dependencies": ["join_type", "flopoco_ip_cores"]
   },
   {
     "name": "handshake.cmpf",
     "parameters": [
-      {
-        "name": "PREDICATE",
-        "type": "string"
-      },
+      { "name": "PREDICATE", "type": "string" },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -279,33 +135,22 @@
         "extra-eq": 0,
         "generic": true
       },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "vivado",
-        "generic": false
-      }
+      { "name": "FPU_IMPL", "type": "string", "eq": "vivado", "generic": false}
     ],
     "generator": "\"$DYNAMATIC/bin/generators/rtl-cmpf-generator\" \"$DYNAMATIC/data/verilog/arith/vivado/cmpf.v\" \"$OUTPUT_DIR/$MODULE_NAME.v\" $MODULE_NAME $PREDICATE",
-    "dependencies": [
-      "join_type",
-      "cmpf_vivado_support"
-    ],
+    "dependencies": ["join_type", "cmpf_vivado_support"],
     "hdl": "verilog"
   },
   {
     "name": "cmpf_vivado_support",
     "parameters": [],
-    "generic": "$DYNAMATIC/data/vhdl/arith/vivado/support/cmpf_vivado_support.vhd",
+    "generic": "$DYNAMATIC/data/vhdl/arith/vivado/support/cmpf_vivado_support.vhd",    
     "module-name": "cmpf_vivado_support"
   },
   {
     "name": "handshake.cmpi",
     "parameters": [
-      {
-        "name": "PREDICATE",
-        "type": "string"
-      },
+      { "name": "PREDICATE", "type": "string" },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -315,18 +160,13 @@
       }
     ],
     "generator": "\"$DYNAMATIC/bin/generators/rtl-cmpi-generator\" \"$DYNAMATIC/data/verilog/arith/cmpi.v\" \"$OUTPUT_DIR/$MODULE_NAME.v\" $MODULE_NAME $PREDICATE verilog",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.cmpi",
     "parameters": [
-      {
-        "name": "PREDICATE",
-        "type": "string"
-      }
+      { "name": "PREDICATE", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t cmpi -p predicate=\"'$PREDICATE'\" bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
@@ -334,256 +174,112 @@
   {
     "name": "handshake.remsi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "IMPL",
-        "type": "string",
-        "eq": "sequential",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/divider_sequential.v",
     "module-name": "divider_sequential",
     "arch-name": "remsi_sequential",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.remsi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "IMPL",
-        "type": "string",
-        "eq": "pipelined",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "IMPL", "type": "string", "eq": "pipelined", "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/remsi.v",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb_dataless"
-    ],
+    "dependencies": ["join_type", "delay_buffer", "oehb_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.remsi",
     "parameters": [
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "IMPL",
-        "type": "string"
-      }
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "IMPL", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t remsi -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "remsi"
-    ],
+    "dependencies": ["remsi"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.remui",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "IMPL",
-        "type": "string",
-        "eq": "sequential",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/divider_sequential.v",
     "module-name": "divider_sequential",
     "arch-name": "remui_sequential",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.remui",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "IMPL",
-        "type": "string",
-        "eq": "pipelined",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "IMPL", "type": "string", "eq": "pipelined", "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/remui.v",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb_dataless"
-    ],
+    "dependencies": ["join_type", "delay_buffer", "oehb_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.remui",
     "parameters": [
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "IMPL",
-        "type": "string"
-      }
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "IMPL", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t remui -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "remui"
-    ],
+    "dependencies": ["remui"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.divf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 32,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "INTERNAL_DELAY",
-        "type": "string"
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 32, "extra-eq": 0, "generic": false },
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "INTERNAL_DELAY", "type": "string" },
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t divf -p is_double=$IS_DOUBLE fpu_impl='\"$FPU_IMPL\"' internal_delay='\"$INTERNAL_DELAY\"' latency=$LATENCY",
-    "dependencies": [
-      "InputIEEE_32bit",
-      "OutputIEEE_32bit",
-      "FloatingPointDivider_32_${INTERNAL_DELAY}"
-    ],
+    "dependencies": ["InputIEEE_32bit", "OutputIEEE_32bit", "FloatingPointDivider_32_${INTERNAL_DELAY}"],
     "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
     "name": "handshake.divf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 64,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "INTERNAL_DELAY",
-        "type": "string"
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 64, "extra-eq": 0, "generic": false },
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "INTERNAL_DELAY", "type": "string" },
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t divf -p is_double=$IS_DOUBLE fpu_impl='\"$FPU_IMPL\"' internal_delay='\"$INTERNAL_DELAY\"' latency=$LATENCY",
-    "dependencies": [
-      "InputIEEE_64bit",
-      "OutputIEEE_64bit",
-      "FloatingPointDivider_64_${INTERNAL_DELAY}"
-    ],
+    "dependencies": ["InputIEEE_64bit", "OutputIEEE_64bit", "FloatingPointDivider_64_${INTERNAL_DELAY}"],
     "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
     "name": "handshake.divf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "INTERNAL_DELAY",
-        "type": "string",
-        "generic": false
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "INTERNAL_DELAY", "type": "string", "generic": false},
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false}
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/flopoco/divf.vhd",
-    "arch-name": "divf_arch_$DATA_TYPE_$INTERNAL_DELAY",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb",
-      "flopoco_ip_cores"
-    ]
+    "arch-name" : "divf_arch_$DATA_TYPE_$INTERNAL_DELAY",
+    "dependencies": ["join_type", "delay_buffer", "oehb", "flopoco_ip_cores"]
   },
   {
     "name": "handshake.divf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "vivado",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "FPU_IMPL", "type": "string", "eq": "vivado", "generic": false}
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/vivado/divf.v",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb",
-      "divf_vivado_support"
-    ],
+    "dependencies": ["join_type", "delay_buffer", "oehb", "divf_vivado_support"],
     "hdl": "verilog"
   },
   {
@@ -595,144 +291,71 @@
   {
     "name": "handshake.divsi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "IMPL",
-        "type": "string",
-        "eq": "sequential",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/divider_sequential.v",
     "module-name": "divider_sequential",
     "arch-name": "divsi_sequential",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.divsi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "IMPL",
-        "type": "string",
-        "eq": "pipelined",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "IMPL", "type": "string", "eq": "pipelined", "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/divsi.v",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb_dataless"
-    ],
+    "dependencies": ["join_type", "delay_buffer", "oehb_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.divsi",
     "parameters": [
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "IMPL",
-        "type": "string"
-      }
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "IMPL", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t divsi -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "divsi"
-    ],
+    "dependencies": ["divsi"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.divui",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "IMPL",
-        "type": "string",
-        "eq": "sequential",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/divider_sequential.v",
     "module-name": "divider_sequential",
     "arch-name": "divui_sequential",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.divui",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/divui.v",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb_dataless"
-    ],
+    "dependencies": ["join_type", "delay_buffer", "oehb_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.divui",
     "parameters": [
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "IMPL",
-        "type": "string"
-      }
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "IMPL", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t divui -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "divui"
-    ],
+    "dependencies": ["divui"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.extsi",
     "parameters": [
-      {
-        "name": "INPUT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "OUTPUT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "INPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "OUTPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/extsi.v",
     "hdl": "verilog"
@@ -746,18 +369,8 @@
   {
     "name": "handshake.extui",
     "parameters": [
-      {
-        "name": "INPUT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "OUTPUT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "INPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "OUTPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/extui.v",
     "hdl": "verilog"
@@ -771,51 +384,28 @@
   {
     "name": "handshake.maximumf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/maximumf.v",
-    "dependencies": [
-      "join_type",
-      "delay_buffer"
-    ],
+    "dependencies": ["join_type", "delay_buffer"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.minimumf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/minimumf.v",
-    "dependencies": [
-      "join_type",
-      "delay_buffer"
-    ],
+    "dependencies": ["join_type", "delay_buffer"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.maxsi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/maxsi.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -827,17 +417,10 @@
   {
     "name": "handshake.maxui",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/maxui.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -849,17 +432,10 @@
   {
     "name": "handshake.minsi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/minsi.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -871,17 +447,10 @@
   {
     "name": "handshake.minui",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/minui.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -893,124 +462,48 @@
   {
     "name": "handshake.mulf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 32,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "INTERNAL_DELAY",
-        "type": "string"
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 32, "extra-eq": 0, "generic": false },
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "INTERNAL_DELAY", "type": "string" },
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t mulf -p is_double=$IS_DOUBLE fpu_impl='\"$FPU_IMPL\"' internal_delay='\"$INTERNAL_DELAY\"' latency=$LATENCY",
-    "dependencies": [
-      "InputIEEE_32bit",
-      "OutputIEEE_32bit",
-      "FloatingPointMultiplier_32_${INTERNAL_DELAY}"
-    ],
+    "dependencies": ["InputIEEE_32bit", "OutputIEEE_32bit", "FloatingPointMultiplier_32_${INTERNAL_DELAY}"],
     "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
     "name": "handshake.mulf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 64,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "INTERNAL_DELAY",
-        "type": "string"
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 64, "extra-eq": 0, "generic": false },
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "INTERNAL_DELAY", "type": "string" },
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t mulf -p is_double=$IS_DOUBLE fpu_impl='\"$FPU_IMPL\"' internal_delay='\"$INTERNAL_DELAY\"' latency=$LATENCY",
-    "dependencies": [
-      "InputIEEE_64bit",
-      "OutputIEEE_64bit",
-      "FloatingPointMultiplier_64_${INTERNAL_DELAY}"
-    ],
+    "dependencies": ["InputIEEE_64bit", "OutputIEEE_64bit", "FloatingPointMultiplier_64_${INTERNAL_DELAY}"],
     "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
     "name": "handshake.mulf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "INTERNAL_DELAY",
-        "type": "string",
-        "generic": false
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "INTERNAL_DELAY", "type": "string", "generic": false},
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false}
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/flopoco/mulf.vhd",
-    "arch-name": "mulf_arch_$DATA_TYPE_$INTERNAL_DELAY",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb",
-      "flopoco_ip_cores"
-    ]
+    "arch-name" : "mulf_arch_$DATA_TYPE_$INTERNAL_DELAY",
+    "dependencies": ["join_type", "delay_buffer", "oehb", "flopoco_ip_cores"]
   },
   {
     "name": "handshake.mulf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "vivado",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "FPU_IMPL", "type": "string", "eq": "vivado", "generic": false}
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/vivado/mulf.v",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb",
-      "mulf_vivado_support"
-    ],
+    "dependencies": ["join_type", "delay_buffer", "oehb", "mulf_vivado_support"],
     "hdl": "verilog"
   },
   {
@@ -1022,123 +515,52 @@
   {
     "name": "handshake.muli",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "IMPL",
-        "type": "string",
-        "eq": "sequential",
-        "generic": false
-      },
-      {
-        "name": "STEP",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "ITER_WIDTH",
-        "type": "unsigned",
-        "lb": 1
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false },
+      { "name": "STEP", "type": "unsigned", "lb": 1 },
+      { "name": "ITER_WIDTH", "type": "unsigned", "lb": 1 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/muli_sequential.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.muli",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "IMPL",
-        "type": "string",
-        "eq": "sequential",
-        "generic": false
-      },
-      {
-        "name": "STEP",
-        "type": "unsigned",
-        "lb": 1
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false },
+      { "name": "STEP", "type": "unsigned", "lb": 1 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/muli_sequential.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.muli",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "IMPL",
-        "type": "string",
-        "eq": "comb",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "IMPL", "type": "string", "eq": "comb", "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/muli_comb.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.muli",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned",
-        "eq": 4,
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "LATENCY", "type": "unsigned", "eq": 4, "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/muli.v",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb_dataless"
-    ],
+    "dependencies": ["join_type", "delay_buffer", "oehb_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.muli",
     "parameters": [
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "IMPL",
-        "type": "string"
-      },
-      {
-        "name": "STEP",
-        "type": "unsigned"
-      }
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "IMPL", "type": "string" },
+      { "name": "STEP", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t muli -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' step=$STEP extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
@@ -1152,12 +574,7 @@
   {
     "name": "handshake.negf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/negf.v",
     "hdl": "verilog"
@@ -1165,17 +582,10 @@
   {
     "name": "handshake.ori",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/ori.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -1187,18 +597,8 @@
   {
     "name": "handshake.select",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "ANTITOKENS",
-        "type": "unsigned",
-        "eq": 0,
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "ANTITOKENS", "type": "unsigned", "eq": 0, "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/generic/handshake_select_join.v",
     "module-name": "handshake_select_join",
@@ -1207,18 +607,8 @@
   {
     "name": "handshake.select",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "ANTITOKEN_DEPTH",
-        "type": "unsigned",
-        "eq": 1,
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "ANTITOKEN_DEPTH", "type": "unsigned", "eq": 1, "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/generic/handshake_select.v",
     "module-name": "handshake_select",
@@ -1227,16 +617,8 @@
   {
     "name": "handshake.select",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "ANTITOKEN_DEPTH",
-        "type": "unsigned"
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "ANTITOKEN_DEPTH", "type": "unsigned" }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/select.v",
     "module-name": "selector",
@@ -1245,31 +627,19 @@
   {
     "name": "handshake.select",
     "parameters": [
-      {
-        "name": "ANTITOKEN_DEPTH",
-        "type": "unsigned"
-      }
+      { "name": "ANTITOKEN_DEPTH", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t select -p bitwidth=$BITWIDTH antitoken_depth=$ANTITOKEN_DEPTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "selector"
-    ],
+    "dependencies": ["selector"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.shli",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/shli.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -1281,17 +651,10 @@
   {
     "name": "handshake.shrsi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/shrsi.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -1303,17 +666,10 @@
   {
     "name": "handshake.shrui",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/shrui.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -1325,118 +681,46 @@
   {
     "name": "handshake.subf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 32,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "INTERNAL_DELAY",
-        "type": "string"
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 32, "extra-eq": 0, "generic": false },
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "INTERNAL_DELAY", "type": "string" },
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t subf -p is_double=$IS_DOUBLE fpu_impl='\"$FPU_IMPL\"' internal_delay='\"$INTERNAL_DELAY\"' latency=$LATENCY",
-    "dependencies": [
-      "InputIEEE_32bit",
-      "OutputIEEE_32bit",
-      "FloatingPointAdder_32_${INTERNAL_DELAY}"
-    ],
+    "dependencies": ["InputIEEE_32bit", "OutputIEEE_32bit", "FloatingPointAdder_32_${INTERNAL_DELAY}"],
     "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
     "name": "handshake.subf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 64,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "INTERNAL_DELAY",
-        "type": "string"
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 64, "extra-eq": 0, "generic": false },
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "INTERNAL_DELAY", "type": "string" },
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t subf -p is_double=$IS_DOUBLE fpu_impl='\"$FPU_IMPL\"' internal_delay='\"$INTERNAL_DELAY\"' latency=$LATENCY",
-    "dependencies": [
-      "InputIEEE_64bit",
-      "OutputIEEE_64bit",
-      "FloatingPointAdder_64_${INTERNAL_DELAY}"
-    ],
+    "dependencies": ["InputIEEE_64bit", "OutputIEEE_64bit", "FloatingPointAdder_64_${INTERNAL_DELAY}"],
     "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
     "name": "handshake.subf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "flopoco",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "FPU_IMPL", "type": "string", "eq": "flopoco", "generic": false}
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/flopoco/subf.vhd",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb",
-      "flopoco_ip_cores"
-    ]
+    "dependencies": ["join_type", "delay_buffer", "oehb", "flopoco_ip_cores"]
   },
   {
     "name": "handshake.subf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "FPU_IMPL",
-        "type": "string",
-        "eq": "vivado",
-        "generic": false
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "FPU_IMPL", "type": "string", "eq": "vivado", "generic": false}
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/vivado/subf.v",
-    "dependencies": [
-      "join_type",
-      "delay_buffer",
-      "oehb",
-      "subf_vivado_support"
-    ],
+    "dependencies": ["join_type", "delay_buffer", "oehb", "subf_vivado_support"],
     "hdl": "verilog"
   },
   {
@@ -1448,17 +732,10 @@
   {
     "name": "handshake.subi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/subi.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -1470,18 +747,8 @@
   {
     "name": "handshake.trunci",
     "parameters": [
-      {
-        "name": "INPUT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "OUTPUT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "INPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "OUTPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/trunci.v",
     "hdl": "verilog"
@@ -1501,18 +768,8 @@
   {
     "name": "handshake.truncf",
     "parameters": [
-      {
-        "name": "INPUT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "OUTPUT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "INPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "OUTPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/truncf.v",
     "hdl": "verilog"
@@ -1520,17 +777,10 @@
   {
     "name": "handshake.xori",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/xori.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
@@ -1542,10 +792,7 @@
   {
     "name": "handshake.sitofp",
     "parameters": [
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      }
+      { "name": "LATENCY", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t sitofp -p latency=$LATENCY bitwidth=$BITWIDTH",
     "no-extra-signals": true,
@@ -1554,27 +801,16 @@
   {
     "name": "handshake.sitofp",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/sitofp.v",
-    "dependencies": [
-      "delay_buffer",
-      "oehb"
-    ],
+    "dependencies": ["delay_buffer", "oehb"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.uitofp",
     "parameters": [
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      }
+      { "name": "LATENCY", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t uitofp -p latency=$LATENCY bitwidth=$BITWIDTH",
     "no-extra-signals": true,
@@ -1583,27 +819,16 @@
   {
     "name": "handshake.uitofp",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/uitofp.v",
-    "dependencies": [
-      "delay_buffer",
-      "oehb"
-    ],
+    "dependencies": ["delay_buffer", "oehb"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.fptosi",
     "parameters": [
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      }
+      { "name": "LATENCY", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t fptosi -p latency=$LATENCY bitwidth=$BITWIDTH",
     "no-extra-signals": true,
@@ -1612,29 +837,16 @@
   {
     "name": "handshake.fptosi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/fptosi.v",
-    "dependencies": [
-      "delay_buffer",
-      "oehb"
-    ],
+    "dependencies": ["delay_buffer", "oehb"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.absf",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/absf.v",
     "hdl": "verilog"
@@ -1642,12 +854,7 @@
   {
     "name": "handshake.absi",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/absi.v",
     "hdl": "verilog"
@@ -1675,18 +882,8 @@
   {
     "name": "handshake.extf",
     "parameters": [
-      {
-        "name": "INPUT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "OUTPUT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "INPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "OUTPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/arith/extf.v",
     "hdl": "verilog"
@@ -1694,49 +891,8 @@
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "STATE_LOOP",
-        "type": "unsigned",
-        "eq": 1,
-        "generic": false
-      },
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "ONE_SLOT_BREAK_DV",
-        "generic": false
-      },
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "eq": 1,
-        "generic": false
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/handshake/generic/handshake_buffer_state.v",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.buffer",
-    "parameters": [
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "ONE_SLOT_BREAK_DV",
-        "generic": false
-      },
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "eq": 1,
-        "generic": false
-      },
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "ONE_SLOT_BREAK_DV", "generic": false },
+      { "name": "NUM_SLOTS", "type": "unsigned", "eq": 1, "generic": false },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -1752,46 +908,20 @@
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "ONE_SLOT_BREAK_DV",
-        "generic": false
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "eq": 1,
-        "generic": false
-      }
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "ONE_SLOT_BREAK_DV", "generic": false },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "NUM_SLOTS", "type": "unsigned", "eq": 1, "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/oehb.v",
     "module-name": "oehb",
-    "dependencies": [
-      "oehb_dataless"
-    ],
+    "dependencies": ["oehb_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "FIFO_BREAK_DV",
-        "generic": false
-      },
+      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 1 },
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "FIFO_BREAK_DV", "generic": false },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -1807,23 +937,9 @@
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "FIFO_BREAK_DV",
-        "generic": false
-      },
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "FIFO_BREAK_DV", "generic": false },
+      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/support/elastic_fifo_inner.v",
     "module-name": "elastic_fifo_inner",
@@ -1832,18 +948,8 @@
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "eq": 1,
-        "generic": false
-      },
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "ONE_SLOT_BREAK_R",
-        "generic": false
-      },
+      { "name": "NUM_SLOTS", "type": "unsigned", "eq": 1, "generic": false },
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "ONE_SLOT_BREAK_R", "generic": false },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -1859,46 +965,20 @@
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "ONE_SLOT_BREAK_R",
-        "generic": false
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "eq": 1,
-        "generic": false
-      }
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "ONE_SLOT_BREAK_R", "generic": false },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "NUM_SLOTS", "type": "unsigned", "eq": 1, "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/tehb.v",
     "module-name": "tehb",
-    "dependencies": [
-      "tehb_dataless"
-    ],
+    "dependencies": ["tehb_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "FIFO_BREAK_NONE",
-        "generic": false
-      },
+      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 1 },
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "FIFO_BREAK_NONE", "generic": false },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -1909,54 +989,26 @@
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/dataless/tfifo.v",
     "module-name": "tfifo_dataless",
-    "dependencies": [
-      "elastic_fifo_inner_dataless"
-    ],
+    "dependencies": ["elastic_fifo_inner_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "FIFO_BREAK_NONE",
-        "generic": false
-      },
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "FIFO_BREAK_NONE", "generic": false },
+      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/tfifo.v",
     "module-name": "tfifo",
-    "dependencies": [
-      "elastic_fifo_inner"
-    ],
+    "dependencies": ["elastic_fifo_inner"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "eq": 1,
-        "generic": false
-      },
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "ONE_SLOT_BREAK_DVR",
-        "generic": false
-      },
+      { "name": "NUM_SLOTS", "type": "unsigned", "eq": 1, "generic": false },
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "ONE_SLOT_BREAK_DVR", "generic": false },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -1972,46 +1024,20 @@
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "ONE_SLOT_BREAK_DVR",
-        "generic": false
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "eq": 1,
-        "generic": false
-      }
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "ONE_SLOT_BREAK_DVR", "generic": false },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "NUM_SLOTS", "type": "unsigned", "eq": 1, "generic": false }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/one_slot_break_dvr.v",
     "module-name": "one_slot_break_dvr",
-    "dependencies": [
-      "one_slot_break_dvr_dataless"
-    ],
+    "dependencies": ["one_slot_break_dvr_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "SHIFT_REG_BREAK_DV",
-        "generic": false
-      },
+      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 1 },
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "SHIFT_REG_BREAK_DV", "generic": false },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -2027,50 +1053,21 @@
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "SHIFT_REG_BREAK_DV",
-        "generic": false
-      },
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "SHIFT_REG_BREAK_DV", "generic": false },
+      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/shift_reg_break_dv.v",
     "module-name": "shift_reg_break_dv",
-    "dependencies": [
-      "shift_reg_break_dv_dataless"
-    ],
+    "dependencies": ["shift_reg_break_dv_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DV_LATENCY",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "COUNTER_BUFFER",
-        "generic": false
-      },
+      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 1 },
+      { "name": "DV_LATENCY", "type": "unsigned", "lb": 1 },
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "COUNTER_BUFFER", "generic": false },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -2085,28 +1082,10 @@
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string",
-        "eq": "COUNTER_BUFFER",
-        "generic": false
-      },
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DV_LATENCY",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "BUFFER_TYPE", "type": "string", "eq": "COUNTER_BUFFER", "generic": false },
+      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 1 },
+      { "name": "DV_LATENCY", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t buffer -p num_slots=$NUM_SLOTS dv_latency=$DV_LATENCY bitwidth=$BITWIDTH buffer_type='\"$BUFFER_TYPE\"' extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
@@ -2114,28 +1093,12 @@
   {
     "name": "handshake.buffer",
     "parameters": [
-      {
-        "name": "BUFFER_TYPE",
-        "type": "string"
-      },
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned"
-      },
-      {
-        "name": "DV_LATENCY",
-        "type": "unsigned"
-      }
+      { "name": "BUFFER_TYPE", "type": "string" },
+      { "name": "NUM_SLOTS", "type": "unsigned" },
+      { "name": "DV_LATENCY", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t buffer -p num_slots=$NUM_SLOTS dv_latency=$DV_LATENCY bitwidth=$BITWIDTH buffer_type='\"$BUFFER_TYPE\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "oehb",
-      "tehb",
-      "tfifo",
-      "elastic_fifo_inner",
-      "one_slot_break_dvr",
-      "shift_reg_break_dv"
-    ],
+    "dependencies": ["oehb", "tehb", "tfifo", "elastic_fifo_inner", "one_slot_break_dvr", "shift_reg_break_dv"],
     "hdl": "verilog"
   },
   {
@@ -2163,101 +1126,54 @@
       }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/ndwire.v",
-    "dependencies": [
-      "ndwire_dataless"
-    ],
+    "dependencies": ["ndwire_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.ndwire",
     "parameters": [],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t ndwire -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "ndwire",
-      "ndwire_dataless"
-    ],
+    "dependencies": ["ndwire", "ndwire_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.fork",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 0,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "PHASE_FORM",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false },
+      { "name": "PHASE_FORM", "type": "unsigned" }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/dataless/fork.v",
     "module-name": "fork_dataless",
     "hdl": "verilog",
-    "dependencies": [
-      "logic",
-      "eager_fork_register_block"
-    ]
+    "dependencies": ["logic", "eager_fork_register_block"]
   },
   {
     "name": "handshake.fork",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "PHASE_FORM",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "PHASE_FORM", "type": "unsigned" }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/fork.v",
     "module-name": "fork_type",
-    "dependencies": [
-      "fork_dataless"
-    ],
+    "dependencies": ["fork_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.fork",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned"
-      },
-      {
-        "name": "PHASE_FORM",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned" },
+      { "name": "PHASE_FORM", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t fork -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS phase_form=$PHASE_FORM",
-    "dependencies": [
-      "fork_type"
-    ],
+    "dependencies": ["fork_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.lazy_fork",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -2268,44 +1184,26 @@
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/dataless/lazy_fork.v",
     "module-name": "lazy_fork_dataless",
-    "dependencies": [
-      "logic"
-    ],
+    "dependencies": ["logic"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.lazy_fork",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/lazy_fork.v",
-    "dependencies": [
-      "lazy_fork_dataless"
-    ],
+    "dependencies": ["lazy_fork_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.lazy_fork",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t lazy_fork -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "lazy_fork"
-    ],
+    "dependencies": ["lazy_fork"],
     "hdl": "verilog"
   },
   {
@@ -2326,12 +1224,7 @@
   {
     "name": "handshake.sink",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/sink.v",
     "hdl": "verilog"
@@ -2340,85 +1233,39 @@
     "name": "handshake.sink",
     "parameters": [],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t sink -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "sink",
-      "sink_dataless"
-    ],
+    "dependencies": ["sink", "sink_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.mux",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 0,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "SELECT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "TEHB",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false },
+      { "name": "SELECT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "TEHB", "type": "unsigned" }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/generic/handshake_mux_dataless.v",
     "module-name": "handshake_mux_dataless",
-    "dependencies": [
-      "tehb_dataless"
-    ],
+    "dependencies": ["tehb_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.mux",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "SELECT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "TEHB",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "SELECT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "TEHB", "type": "unsigned" }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/generic/handshake_mux.v",
     "module-name": "handshake_mux",
-    "dependencies": [
-      "tehb"
-    ],
+    "dependencies": ["tehb"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.mux",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -2426,12 +1273,7 @@
         "extra-eq": 0,
         "generic": false
       },
-      {
-        "name": "SELECT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "SELECT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/dataless/mux.v",
     "module-name": "mux_dataless",
@@ -2441,23 +1283,9 @@
   {
     "name": "handshake.mux",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "SELECT_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "SELECT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/mux.v",
     "dependencies": ["tehb"],
@@ -2466,156 +1294,73 @@
   {
     "name": "handshake.mux",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned"
-      },
-      {
-        "name": "TEHB",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned" },
+      { "name": "TEHB", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t mux -p size=$SIZE data_bitwidth=$DATA_BITWIDTH index_bitwidth=$INDEX_BITWIDTH extra_signals=$EXTRA_SIGNALS tehb=$TEHB",
-    "dependencies": [
-      "handshake_mux"
-    ],
+    "dependencies": ["handshake_mux"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.control_merge",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 0,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "INDEX_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false },
+      { "name": "INDEX_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/dataless/control_merge.v",
     "module-name": "control_merge_dataless",
-    "dependencies": [
-      "handshake_merge_dataless",
-      "tehb",
-      "fork_dataless"
-    ],
+    "dependencies": ["handshake_merge_dataless", "tehb", "fork_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.control_merge",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "INDEX_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "INDEX_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/control_merge.v",
-    "dependencies": [
-      "handshake_merge",
-      "tehb",
-      "fork_dataless"
-    ],
+    "dependencies": ["handshake_merge", "tehb", "fork_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.control_merge",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t control_merge -p size=$SIZE data_bitwidth=$DATA_BITWIDTH index_bitwidth=$INDEX_BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "control_merge"
-    ],
+    "dependencies": ["control_merge"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.merge",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 0,
-        "extra-eq": 0,
-        "generic": false
-      },
-      {
-        "name": "TEHB",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false },
+      { "name": "TEHB", "type": "unsigned" }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/generic/handshake_merge_dataless.v",
     "module-name": "handshake_merge_dataless",
-    "dependencies": [
-      "tehb_dataless"
-    ],
+    "dependencies": ["tehb_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.merge",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "TEHB",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "TEHB", "type": "unsigned" }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/generic/handshake_merge.v",
     "module-name": "handshake_merge",
-    "dependencies": [
-      "tehb"
-    ],
+    "dependencies": ["tehb"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.merge",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
       {
         "name": "DATA_TYPE",
         "type": "dataflow",
@@ -2632,17 +1377,8 @@
   {
     "name": "handshake.merge",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/merge.v",
     "dependencies": ["tehb"],
@@ -2651,178 +1387,11 @@
   {
     "name": "handshake.merge",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned"
-      },
-      {
-        "name": "TEHB",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned" },
+      { "name": "TEHB", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t merge -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS tehb=$TEHB",
-    "dependencies": [
-      "handshake_merge"
-    ],
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.first",
-    "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/handshake/first.v",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.first",
-    "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned"
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t first -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "first"
-    ],
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.priority",
-    "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/handshake/priority_merge.v",
-    "module-name": "priority_merge",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.race",
-    "parameters": [
-      {
-        "name": "SIZE_TOKENS",
-        "type": "unsigned"
-      },
-      {
-        "name": "SIZE_FLAGS",
-        "type": "unsigned"
-      },
-      {
-        "name": "CANDIDATES",
-        "type": "string"
-      },
-      {
-        "name": "REOPEN_AFTER_TAKEN",
-        "type": "unsigned",
-        "eq": 1
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t race -p size_tokens=$SIZE_TOKENS size_flags=$SIZE_FLAGS bitwidth=$BITWIDTH candidates=\"'$CANDIDATES'\" extra_signals=$EXTRA_SIGNALS reopen_after_taken=$REOPEN_AFTER_TAKEN",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.race",
-    "parameters": [
-      {
-        "name": "SIZE_TOKENS",
-        "type": "unsigned"
-      },
-      {
-        "name": "SIZE_FLAGS",
-        "type": "unsigned"
-      },
-      {
-        "name": "CANDIDATES",
-        "type": "string"
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t race -p size_tokens=$SIZE_TOKENS size_flags=$SIZE_FLAGS bitwidth=$BITWIDTH candidates=\"'$CANDIDATES'\" extra_signals=$EXTRA_SIGNALS",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.commit",
-    "parameters": [
-      {
-        "name": "KILL_AT_VALID",
-        "type": "unsigned",
-        "eq": 1
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t commit -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS kill_at_valid=$KILL_AT_VALID",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.commit",
-    "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-eq": 0,
-        "extra-eq": 0,
-        "generic": false
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/handshake/dataless/commit.v",
-    "module-name": "commit_dataless",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.commit",
-    "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/handshake/commit.v",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.stand_in",
-    "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/handshake/stand_in.v",
-    "hdl": "verilog"
-  },
-  {
-    "name": "kill_or",
-    "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 2
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/support/kill_or.v",
+    "dependencies": ["handshake_merge"],
     "hdl": "verilog"
   },
   {
@@ -2843,27 +1412,17 @@
   {
     "name": "handshake.br",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/br.v",
-    "dependencies": [
-      "br_dataless"
-    ],
+    "dependencies": ["br_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.br",
     "parameters": [],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t br -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "br",
-      "br_dataless"
-    ],
+    "dependencies": ["br", "br_dataless"],
     "hdl": "verilog"
   },
   {
@@ -2879,35 +1438,23 @@
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/dataless/cond_br.v",
     "module-name": "cond_br_dataless",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.cond_br",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/cond_br.v",
-    "dependencies": [
-      "cond_br_dataless"
-    ],
+    "dependencies": ["cond_br_dataless"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.cond_br",
     "parameters": [],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t cond_br -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "cond_br",
-      "cond_br_dataless"
-    ],
+    "dependencies": ["cond_br", "cond_br_dataless"],
     "hdl": "verilog"
   },
   {
@@ -2921,22 +1468,14 @@
     "name": "handshake.source",
     "parameters": [],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t source -p extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "source"
-    ],
+    "dependencies": ["source"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.constant",
     "parameters": [
-      {
-        "name": "VALUE",
-        "type": "string"
-      },
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned"
-      }
+      { "name": "VALUE", "type": "string" },
+      { "name": "DATA_WIDTH", "type": "unsigned" }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/generic/handshake_constant.v",
     "no-extra-signals": true,
@@ -2945,15 +1484,8 @@
   {
     "name": "handshake.constant",
     "parameters": [
-      {
-        "name": "VALUE",
-        "type": "string"
-      },
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
+      { "name": "VALUE", "type": "string" },
+      { "name": "DATA_WIDTH", "type": "unsigned", "generic": true }
     ],
     "generator": "\"$DYNAMATIC/bin/generators/rtl-constant-generator-verilog\" \"$DYNAMATIC/data/verilog/handshake/constant.v\" \"$OUTPUT_DIR/$MODULE_NAME.v\" $MODULE_NAME $VALUE",
     "hdl": "verilog",
@@ -2962,219 +1494,83 @@
   {
     "name": "handshake.constant",
     "parameters": [
-      {
-        "name": "VALUE",
-        "type": "string"
-      }
+      { "name": "VALUE", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t constant -p value=\"'$VALUE'\" bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "handshake_constant"
-    ],
+    "dependencies": ["handshake_constant"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.load",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "ADDR_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "KILL_DROP",
-        "type": "unsigned",
-        "eq": 1,
-        "generic": false
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/handshake/load_kill_drop.v",
-    "dependencies": [
-      "tehb"
-    ],
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.load",
-    "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "ADDR_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "ADDR_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/load.v",
-    "dependencies": [
-      "tehb"
-    ],
+    "dependencies": ["tehb"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.load",
     "parameters": [],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t load -p addr_bitwidth=$ADDR_BITWIDTH data_bitwidth=$DATA_BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "load"
-    ],
+    "dependencies": ["load"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.store",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "ADDR_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "ADDR_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/store.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.store",
     "parameters": [],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t store -p addr_bitwidth=$ADDR_BITWIDTH data_bitwidth=$DATA_BITWIDTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": [
-      "store"
-    ],
+    "dependencies": ["store"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.mem_controller",
     "parameters": [
-      {
-        "name": "NUM_CONTROLS",
-        "type": "unsigned",
-        "eq": 0,
-        "generic": false
-      },
-      {
-        "name": "NUM_LOADS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "NUM_STORES",
-        "type": "unsigned",
-        "eq": 0,
-        "generic": false
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "ADDR_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "NUM_CONTROLS", "type": "unsigned", "eq": 0, "generic": false },
+      { "name": "NUM_LOADS", "type": "unsigned", "lb": 1 },
+      { "name": "NUM_STORES", "type": "unsigned", "eq": 0, "generic": false },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "ADDR_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/mem_controller_storeless.v",
-    "dependencies": [
-      "mc_support"
-    ],
+    "dependencies": ["mc_support"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.mem_controller",
     "parameters": [
-      {
-        "name": "NUM_CONTROLS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "NUM_LOADS",
-        "type": "unsigned",
-        "eq": 0,
-        "generic": false
-      },
-      {
-        "name": "NUM_STORES",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "ADDR_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "NUM_CONTROLS", "type": "unsigned", "lb": 1 },
+      { "name": "NUM_LOADS", "type": "unsigned", "eq": 0, "generic": false },
+      { "name": "NUM_STORES", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "ADDR_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/mem_controller_loadless.v",
-    "dependencies": [
-      "mc_support"
-    ],
+    "dependencies": ["mc_support"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.mem_controller",
     "parameters": [
-      {
-        "name": "NUM_CONTROLS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "NUM_LOADS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "NUM_STORES",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      },
-      {
-        "name": "ADDR_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "NUM_CONTROLS", "type": "unsigned", "lb": 1 },
+      { "name": "NUM_LOADS", "type": "unsigned", "lb": 1 },
+      { "name": "NUM_STORES", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
+      { "name": "ADDR_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/mem_controller.v",
-    "dependencies": [
-      "mem_controller_loadless"
-    ],
+    "dependencies": ["mem_controller_loadless"],
     "hdl": "verilog"
   },
   {
@@ -3186,17 +1582,7 @@
     "use-json-config": "$OUTPUT_DIR/$MODULE_NAME.json",
     "hdl": "vhdl",
     "io-kind": "flat",
-    "io-map": [
-      {
-        "clk": "clock"
-      },
-      {
-        "rst": "reset"
-      },
-      {
-        "*": "io_*"
-      }
-    ],
+    "io-map": [{ "clk": "clock" }, { "rst": "reset" }, { "*": "io_*" }],
     "io-signals": {
       "data": "_bits"
     }
@@ -3213,14 +1599,8 @@
   {
     "name": "handshake.ram",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned"
-      },
-      {
-        "name": "INITIAL_VALUES",
-        "type": "string"
-      }
+      { "name": "SIZE", "type": "unsigned" },
+      { "name": "INITIAL_VALUES", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t ram -p data_width=$DATA_WIDTH addr_width=$ADDR_WIDTH size=$SIZE values_json=\"'$OUTPUT_DIR/$MODULE_NAME.json'\" sram_threshold=64 sram_name=\"'${SRAM_NAME:-}'\" sram_interface=\"'${SRAM_INTERFACE:-fakeram}'\" sram_ports=$PORTS sram_macros=\"${SRAM_MACROS:-[]}\" reset_content=${RAM_RESET_CONTENT:-0}",
     "use-json-config": "$OUTPUT_DIR/$MODULE_NAME.json",
@@ -3229,25 +1609,10 @@
   {
     "name": "handshake.ram",
     "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "ADDR_WIDTH",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "INITIAL_VALUES",
-        "type": "string"
-      }
+      { "name": "DATA_WIDTH", "type": "unsigned", "lb": 1 },
+      { "name": "ADDR_WIDTH", "type": "unsigned", "lb": 1 },
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "INITIAL_VALUES", "type": "string" }
     ],
     "generator": "\"python3\" \"$DYNAMATIC/tools/backend/ram-generator/ram_generator.py\" --module-name \"$MODULE_NAME\" --hdl verilog --output \"$OUTPUT_DIR/$MODULE_NAME.v\" --data-width $DATA_WIDTH --addr-width $ADDR_WIDTH --size $SIZE --values $INITIAL_VALUES",
     "hdl": "verilog"
@@ -3255,21 +1620,9 @@
   {
     "name": "handshake.ram",
     "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "ADDR_WIDTH",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      }
+      { "name": "DATA_WIDTH", "type": "unsigned", "lb": 1 },
+      { "name": "ADDR_WIDTH", "type": "unsigned", "lb": 1 },
+      { "name": "SIZE", "type": "unsigned", "lb": 1 }
     ],
     "generator": "\"python3\" \"$DYNAMATIC/tools/backend/ram-generator/ram_generator.py\" --module-name \"$MODULE_NAME\" --hdl verilog --output \"$OUTPUT_DIR/$MODULE_NAME.v\" --data-width $DATA_WIDTH --addr-width $ADDR_WIDTH --size $SIZE",
     "hdl": "verilog"
@@ -3277,43 +1630,28 @@
   {
     "name": "handshake.join",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/generic/handshake_join.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "no-extra-signals": true,
     "hdl": "verilog"
   },
   {
     "name": "handshake.join",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/join.v",
     "module-name": "join_type",
-    "dependencies": [
-      "logic"
-    ],
+    "dependencies": ["logic"],
     "hdl": "verilog",
     "no-extra-signals": true
   },
   {
     "name": "handshake.join",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t top_join -p size=$SIZE extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
@@ -3339,19 +1677,13 @@
   {
     "generic": "$DYNAMATIC/data/verilog/handshake/dataless/ofifo.v",
     "module-name": "ofifo_dataless",
-    "dependencies": [
-      "tehb_dataless",
-      "elastic_fifo_inner_dataless"
-    ],
+    "dependencies": ["tehb_dataless", "elastic_fifo_inner_dataless"],
     "hdl": "verilog"
   },
   {
     "generic": "$DYNAMATIC/data/verilog/handshake/ofifo.v",
     "module-name": "ofifo",
-    "dependencies": [
-      "tehb",
-      "elastic_fifo_inner"
-    ],
+    "dependencies": ["tehb", "elastic_fifo_inner"],
     "hdl": "verilog"
   },
   {
@@ -3379,427 +1711,19 @@
   {
     "name": "mem_to_bram",
     "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "ADDR_WIDTH",
-        "type": "unsigned",
-        "lb": 1
-      }
+      { "name": "DATA_WIDTH", "type": "unsigned", "lb": 1 },
+      { "name": "ADDR_WIDTH", "type": "unsigned", "lb": 1 }
     ],
     "generic": "$DYNAMATIC/data/verilog/support/mem_to_bram.v",
     "hdl": "verilog"
   },
   {
-    "name": "handshake.unbundle",
-    "parameters": [
-      {
-        "name": "FORM",
-        "type": "string",
-        "eq": "channel",
-        "generic": false
-      },
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned"
-      },
-      {
-        "name": "EXTRA_DOWN",
-        "type": "string",
-        "eq": "{}",
-        "generic": false
-      },
-      {
-        "name": "EXTRA_UP",
-        "type": "string",
-        "eq": "{}",
-        "generic": false
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/handshake/unbundle_channel.v",
-    "module-name": "unbundle_channel",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.unbundle",
-    "parameters": [
-      {
-        "name": "FORM",
-        "type": "string",
-        "eq": "control",
-        "generic": false
-      },
-      {
-        "name": "EXTRA_DOWN",
-        "type": "string",
-        "eq": "{}",
-        "generic": false
-      },
-      {
-        "name": "EXTRA_UP",
-        "type": "string",
-        "eq": "{}",
-        "generic": false
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/handshake/unbundle_control.v",
-    "module-name": "unbundle_control",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.unbundle",
-    "parameters": [
-      {
-        "name": "FORM",
-        "type": "string"
-      },
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned"
-      },
-      {
-        "name": "EXTRA_DOWN",
-        "type": "string"
-      },
-      {
-        "name": "EXTRA_UP",
-        "type": "string"
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t unbundle -p form='\"$FORM\"' data_width=$DATA_WIDTH extra_down='$EXTRA_DOWN' extra_up='$EXTRA_UP'",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.bundle",
-    "parameters": [
-      {
-        "name": "FORM",
-        "type": "string",
-        "eq": "channel",
-        "generic": false
-      },
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned"
-      },
-      {
-        "name": "EXTRA_DOWN",
-        "type": "string",
-        "eq": "{}",
-        "generic": false
-      },
-      {
-        "name": "EXTRA_UP",
-        "type": "string",
-        "eq": "{}",
-        "generic": false
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/handshake/bundle_channel.v",
-    "module-name": "bundle_channel",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.bundle",
-    "parameters": [
-      {
-        "name": "FORM",
-        "type": "string",
-        "eq": "control",
-        "generic": false
-      },
-      {
-        "name": "EXTRA_DOWN",
-        "type": "string",
-        "eq": "{}",
-        "generic": false
-      },
-      {
-        "name": "EXTRA_UP",
-        "type": "string",
-        "eq": "{}",
-        "generic": false
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/handshake/bundle_control.v",
-    "module-name": "bundle_control",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.bundle",
-    "parameters": [
-      {
-        "name": "FORM",
-        "type": "string"
-      },
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned"
-      },
-      {
-        "name": "EXTRA_DOWN",
-        "type": "string"
-      },
-      {
-        "name": "EXTRA_UP",
-        "type": "string"
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t bundle -p form='\"$FORM\"' data_width=$DATA_WIDTH extra_down='$EXTRA_DOWN' extra_up='$EXTRA_UP'",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.andi",
-    "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/andi.v",
-    "module-name": "arith_andi",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.ori",
-    "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/ori.v",
-    "module-name": "arith_ori",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.xori",
-    "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/xori.v",
-    "module-name": "arith_xori",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.addi",
-    "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/addi.v",
-    "module-name": "arith_addi",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.subi",
-    "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/subi.v",
-    "module-name": "arith_subi",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.muli",
-    "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/muli.v",
-    "module-name": "arith_muli",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.shli",
-    "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/shli.v",
-    "module-name": "arith_shli",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.shrui",
-    "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/shrui.v",
-    "module-name": "arith_shrui",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.shrsi",
-    "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/shrsi.v",
-    "module-name": "arith_shrsi",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.select",
-    "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/select.v",
-    "module-name": "arith_select",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.cmpi",
-    "parameters": [
-      {
-        "name": "PREDICATE",
-        "type": "string"
-      },
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generator": "\"$DYNAMATIC/bin/generators/rtl-cmpi-generator\" \"$DYNAMATIC/data/verilog/arith/raw/cmpi.v\" \"$OUTPUT_DIR/$MODULE_NAME.v\" $MODULE_NAME $PREDICATE verilog",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.constant",
-    "parameters": [
-      {
-        "name": "VALUE",
-        "type": "string"
-      },
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generator": "\"$DYNAMATIC/bin/generators/rtl-constant-generator-verilog\" \"$DYNAMATIC/data/verilog/arith/raw/constant.v\" \"$OUTPUT_DIR/$MODULE_NAME.v\" $MODULE_NAME $VALUE",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.trunci",
-    "parameters": [
-      {
-        "name": "INPUT_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      },
-      {
-        "name": "OUTPUT_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/trunci.v",
-    "module-name": "arith_trunci",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.bitcast",
-    "parameters": [
-      {
-        "name": "DATA_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/bitcast.v",
-    "module-name": "arith_bitcast",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.extui",
-    "parameters": [
-      {
-        "name": "INPUT_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      },
-      {
-        "name": "OUTPUT_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/extui.v",
-    "module-name": "arith_extui",
-    "hdl": "verilog"
-  },
-  {
-    "name": "arith.extsi",
-    "parameters": [
-      {
-        "name": "INPUT_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      },
-      {
-        "name": "OUTPUT_WIDTH",
-        "type": "unsigned",
-        "generic": true
-      }
-    ],
-    "generic": "$DYNAMATIC/data/verilog/arith/raw/extsi.v",
-    "module-name": "arith_extsi",
-    "hdl": "verilog"
-  },
-  {
     "name": "handshake.queue",
     "parameters": [
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "SIZE_WIDTH",
-        "type": "unsigned"
-      },
-      {
-        "name": "SPACE_WIDTH",
-        "type": "unsigned"
-      },
-      {
-        "name": "INITIAL_TOKENS",
-        "type": "string"
-      }
+      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 1 },
+      { "name": "SIZE_WIDTH", "type": "unsigned" },
+      { "name": "SPACE_WIDTH", "type": "unsigned" },
+      { "name": "INITIAL_TOKENS", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t queue -p num_slots=$NUM_SLOTS bitwidth=$BITWIDTH size_width=$SIZE_WIDTH space_width=$SPACE_WIDTH initial_tokens=\"'$INITIAL_TOKENS'\"",
     "hdl": "verilog"
@@ -3807,31 +1731,17 @@
   {
     "name": "handshake.blocker",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generic": "$DYNAMATIC/data/verilog/handshake/blocker.v",
-    "dependencies": [
-      "join_type"
-    ],
+    "dependencies": ["join_type"],
     "hdl": "verilog"
   },
   {
     "name": "handshake.blocker",
     "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned"
-      }
+      { "name": "SIZE", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t blocker -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
@@ -3839,48 +1749,16 @@
   {
     "name": "handshake.init",
     "parameters": [
-      {
-        "name": "STATE_LOOP",
-        "type": "unsigned",
-        "eq": 1
-      },
-      {
-        "name": "INITIAL_VALUE",
-        "type": "string"
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "INITIAL_VALUE", "type": "string" },
+      { "name": "DATA_TYPE", "type": "dataflow", "extra-eq": 0 }
     ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t init -p bitwidth=$BITWIDTH initial_value=\"'$INITIAL_VALUE'\" state_loop=1",
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t init -p bitwidth=$BITWIDTH initial_value=\"'$INITIAL_VALUE'\"",
     "hdl": "verilog"
   },
   {
     "name": "handshake.init",
     "parameters": [
-      {
-        "name": "INITIAL_VALUE",
-        "type": "string"
-      },
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "extra-eq": 0
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t init -p bitwidth=$BITWIDTH initial_value=\"'$INITIAL_VALUE'\" state_loop=0",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.init",
-    "parameters": [
-      {
-        "name": "INITIAL_VALUE",
-        "type": "string"
-      }
+      { "name": "INITIAL_VALUE", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t init -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS initial_value=$INITIAL_VALUE",
     "hdl": "verilog"
@@ -3888,12 +1766,7 @@
   {
     "name": "handshake.noti",
     "parameters": [
-      {
-        "name": "DATA_TYPE",
-        "type": "dataflow",
-        "data-lb": 1,
-        "extra-eq": 0
-      }
+      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t noti -p bitwidth=$BITWIDTH",
     "hdl": "verilog"
@@ -3947,57 +1820,43 @@
   {
     "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_32_3_812000.v",
     "module-name": "FloatingPointDivider_32_3_812000",
-    "dependencies": [
-      "selFunction"
-    ],
+    "dependencies": ["selFunction"],
     "hdl": "verilog"
   },
   {
     "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_32_6_629333.v",
     "module-name": "FloatingPointDivider_32_6_629333",
-    "dependencies": [
-      "selFunction"
-    ],
+    "dependencies": ["selFunction"],
     "hdl": "verilog"
   },
   {
     "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_32_14_152000.v",
     "module-name": "FloatingPointDivider_32_14_152000",
-    "dependencies": [
-      "selFunction"
-    ],
+    "dependencies": ["selFunction"],
     "hdl": "verilog"
   },
   {
     "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_64_4_345000.v",
     "module-name": "FloatingPointDivider_64_4_345000",
-    "dependencies": [
-      "selFunction"
-    ],
+    "dependencies": ["selFunction"],
     "hdl": "verilog"
   },
   {
     "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_64_4_398000.v",
     "module-name": "FloatingPointDivider_64_4_398000",
-    "dependencies": [
-      "selFunction"
-    ],
+    "dependencies": ["selFunction"],
     "hdl": "verilog"
   },
   {
     "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_64_6_859333.v",
     "module-name": "FloatingPointDivider_64_6_859333",
-    "dependencies": [
-      "selFunction"
-    ],
+    "dependencies": ["selFunction"],
     "hdl": "verilog"
   },
   {
     "generic": "$DYNAMATIC/data/verilog/support/flopoco/FloatingPointDivider_64_16_008000.v",
     "module-name": "FloatingPointDivider_64_16_008000",
-    "dependencies": [
-      "selFunction"
-    ],
+    "dependencies": ["selFunction"],
     "hdl": "verilog"
   },
   {
@@ -4058,10 +1917,7 @@
   {
     "name": "handshake.speculator",
     "parameters": [
-      {
-        "name": "FIFO_DEPTH",
-        "type": "unsigned"
-      }
+      { "name": "FIFO_DEPTH", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t speculator -p fifo_depth=$FIFO_DEPTH bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
@@ -4074,10 +1930,7 @@
   {
     "name": "handshake.spec_save_commit",
     "parameters": [
-      {
-        "name": "FIFO_DEPTH",
-        "type": "unsigned"
-      }
+      { "name": "FIFO_DEPTH", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t spec_save_commit -p fifo_depth=$FIFO_DEPTH bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
     "hdl": "verilog"
@@ -4095,42 +1948,20 @@
   {
     "name": "handshake.sharing_wrapper",
     "parameters": [
-      {
-        "name": "NUM_SHARED_OPERANDS",
-        "type": "unsigned"
-      },
-      {
-        "name": "LATENCY",
-        "type": "unsigned"
-      },
-      {
-        "name": "CREDITS",
-        "type": "string"
-      }
+      { "name": "NUM_SHARED_OPERANDS", "type": "unsigned" },
+      { "name": "LATENCY", "type": "unsigned" },
+      { "name": "CREDITS", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t sharing_wrapper -p bitwidth=$BITWIDTH num_shared_operands=$NUM_SHARED_OPERANDS latency=$LATENCY credits='\"$CREDITS\"'",
     "hdl": "verilog",
-    "dependencies": [
-      "sharing_support"
-    ]
+    "dependencies": ["sharing_support"]
   },
   {
     "name": "ii_monitor",
     "parameters": [
-      {
-        "name": "LOOP_DEPTH",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "LOOP_MAX_DEPTH",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "INIT_SELECTS",
-        "type": "string"
-      }
+      { "name": "LOOP_DEPTH", "type": "unsigned", "lb": 1 },
+      { "name": "LOOP_MAX_DEPTH", "type": "unsigned", "lb": 1 },
+      { "name": "INIT_SELECTS", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t ii_monitor -p loop_depth=$LOOP_DEPTH loop_max_depth=$LOOP_MAX_DEPTH init_selects='$INIT_SELECTS' sel_bitwidths=$SEL_BITWIDTHS sel_extra_signals=$SEL_EXTRA_SIGNALS",
     "hdl": "verilog"

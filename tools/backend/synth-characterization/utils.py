@@ -44,13 +44,10 @@ skipping_units = [
 # Units only a generator config (data/rtl-config-vhdl.json) has, which the
 # timing models have no entry for yet; an entry for one is a change of its
 # own, measured and checked against the designs that use the unit. Names
-# outside `handshake.` (the `arith.` wires of a function body, the II
-# monitor, the BRAM adaptor) are skipped too: the placer times their
-# `handshake.` twins.
+# outside `handshake.` (the II monitor, the BRAM adaptor) are skipped too.
 skipping_units_generated = [
     "handshake.absi",
     "handshake.blocker",
-    "handshake.bundle",
     "handshake.init",
     "handshake.maxsi",
     "handshake.maxui",
@@ -65,40 +62,6 @@ skipping_units_generated = [
     "handshake.spec_save_commit",
     "handshake.speculating_branch",
     "handshake.speculator",
-    "handshake.unbundle",
-]
-
-# Units outside `handshake.` that the lowering builds itself and that a
-# timing model has an entry for, under the name the generator config gives
-# them: `kill_or`, the OR of a kill domain's commits, which HandshakeToHW puts
-# beside a domain that several commits stop. No op is timed by its entry; a
-# consumer that times the domain's reset reads it by name.
-lowering_units = [
-    "kill_or",
-]
-
-# The units whose payload is also their condition, the zero-detect that
-# decides: a `handshake.first` emits on the first non-zero input, a
-# `handshake.priority` on a non-zero `hi`. Their valid out and their inputs'
-# ready read the data, a path no other unit has (a mux's select, a branch's
-# condition are ports of their own, "condition"); it is measured as the data
-# into valid and ready and written as their CV and CR.
-payload_condition_units = [
-    "handshake.first",
-    "handshake.priority",
-    # its flags and tokens decide, through the candidates' terms
-    "handshake.race",
-]
-
-# Of those, the units whose readies read no data: a race's input is ready
-# when it has not given its round's token, or when the round completes (the
-# other inputs' arrivals, from their valids, and the output's ready), whatever
-# any payload is. Their data into ready is not measured, and their CR is 0:
-# a path a timer finds there runs through cells the mapper shared between
-# the decision and the readies, a false path (a race of four tokens at 64
-# bits once gave 0.234 ns, through ORs ABC shared with the zero-detect).
-ready_reads_no_data_units = [
-    "handshake.race",
 ]
 
 # Units Vivado's characterization skips and a standard-cell one does not: the
@@ -200,7 +163,7 @@ parameters_ranges = {
 # table's entry there. It does not enter the delays the model holds once
 # for every width (valid, ready, VR, CV, CR, VC, VD): those are a unit's
 # handshake, which fans out over the data at 512 bits (on ASAP7 SLVT a
-# first's VD is 39 ps longer than at 64, a merge's 21), and a maximum over
+# merge's VD is 21 ps longer than at 64), and a maximum over
 # every width would charge that to every narrow unit too.
 WIDE_WIDTHS = [128, 256, 512]
 
@@ -212,9 +175,6 @@ narrow_units = [
     "handshake.fork",
     "handshake.lazy_fork",
     "handshake.cond_br",
-    # A commit's data is a wire too; its one gate, the kill, is one bit
-    # whatever the width.
-    "handshake.commit",
     # A float is 32 or 64 bits; absf, which clears the sign bit, is a wire
     # as well.
     "handshake.absf",
@@ -236,17 +196,8 @@ narrow_units = [
 ]
 
 
-# The units of a generator config whose ports carry no data: their generator
-# takes no width, so they are written once per size, at one width.
-dataless_units = [
-    "kill_or",
-]
-
-
 def unit_widths(unit_name):
     """The data widths a unit of a generator config is characterized at."""
-    if unit_name in dataless_units:
-        return [1]
     widths = parameters_ranges["DATA_TYPE"]
     if unit_name in narrow_units:
         return widths
@@ -344,18 +295,6 @@ class VhdlInterfaceInfo:
                 categorized_ports[port] = "ready"
             elif "condition" in port or "index" in port:
                 categorized_ports[port] = "condition"
-            elif port == "kill":
-                # A commit's transfer out (`handshake.commit`), or the kills
-                # in of a unit a commit stops that is not reset by them (a
-                # stand-in, a drop-counting load): one bit a commit, neither
-                # data nor a handshake.
-                categorized_ports[port] = "kill"
-            elif port in ("hi", "lo"):
-                # `handshake.priority`'s two inputs
-                categorized_ports[port] = "data"
-            elif port.startswith("tokens") or port.startswith("flags"):
-                # `handshake.race`'s inputs: a flag is a one-bit payload
-                categorized_ports[port] = "data"
             elif re.fullmatch(r"(cview|val\d*|set\d*|next\d*)", port):
                 # The payloads of an elastic round's state and its view
                 # queues: a queue's answer to an ask (`cview`), a state
@@ -395,7 +334,7 @@ class VhdlInterfaceInfo:
         Returns:
             List[str]: List of input ports of the specified type.
         """
-        assert port_type in ["valid", "ready", "data", "condition", "kill"], f"Invalid port type: {port_type}. Valid types are 'valid', 'ready', 'data', 'condition', 'kill'."
+        assert port_type in ["valid", "ready", "data", "condition"], f"Invalid port type: {port_type}. Valid types are 'valid', 'ready', 'data', 'condition'."
         # Return ports that match the specified type
         return [port for port, ptype in self.ins_per_type.items() if ptype == port_type]
 
@@ -409,7 +348,7 @@ class VhdlInterfaceInfo:
         Returns:
             List[str]: List of output ports of the specified type.
         """
-        assert port_type in ["valid", "ready", "data", "condition", "kill"], f"Invalid port type: {port_type}. Valid types are 'valid', 'ready', 'data', 'condition', 'kill'."
+        assert port_type in ["valid", "ready", "data", "condition"], f"Invalid port type: {port_type}. Valid types are 'valid', 'ready', 'data', 'condition'."
         # Return ports that match the specified type
         return [port for port, ptype in self.outs_per_type.items() if ptype == port_type]
 
@@ -493,16 +432,7 @@ class UnitCharacterization:
     # Each tuple contains the input and output port types to be characterized in this exact order
     list_delay_types = [("data", "data"), ("valid", "valid"), ("ready", "ready"),
                         ("valid", "ready"), ("condition", "valid"), ("condition", "ready"),
-                        ("valid", "condition"), ("valid", "data"),
-                        # a commit's kill, the AND of its valid in and its
-                        # ready out (the model's VK and RK); no other unit
-                        # has a kill out
-                        ("valid", "kill"), ("ready", "kill")]
-
-    # The payload's zero-detect into valid and ready, for the units whose
-    # payload is their condition (payload_condition_units); the model's CV
-    # and CR.
-    payload_condition_types = [("data", "valid"), ("data", "ready")]
+                        ("valid", "condition"), ("valid", "data")]
 
     # The unit's registers, for a standard-cell backend: from them to each
     # class of output port (the outport delays) and from each class of input
@@ -512,10 +442,7 @@ class UnitCharacterization:
     register_delay_types = [(REGISTER, "data"), (REGISTER, "valid"), (REGISTER, "ready"),
                             (REGISTER, "condition"),
                             ("data", REGISTER), ("valid", REGISTER), ("ready", REGISTER),
-                            ("condition", REGISTER),
-                            # the kills a stand-in or a drop-counting load
-                            # takes, into the registers they end a round in
-                            ("kill", REGISTER)]
+                            ("condition", REGISTER)]
 
     def __init__(self, unit_name: str, top_entity_name: str, params: dict, hdl_files: List[str], vhdl_interface_info: VhdlInterfaceInfo, unique_id: int):
         """
@@ -563,10 +490,6 @@ class UnitCharacterization:
         # Create a map to hold input and output ports for each report file
         map_rpt_to_ports = {}
         delay_types = list(self.list_delay_types)
-        if self.unit_name in payload_condition_units:
-            delay_types += [t for t in self.payload_condition_types
-                            if not (t == ("data", "ready") and
-                                    self.unit_name in ready_reads_no_data_units)]
         for delay_type in delay_types:
             # Obtain name of the report file for this delay type
             delay_type_str = f"{delay_type[0]}_{delay_type[1]}"

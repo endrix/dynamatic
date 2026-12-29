@@ -2,7 +2,6 @@ import argparse
 import sys
 import ast
 from generators.support.utils import *
-from generators.support.kill_reset import add_reset
 
 import generators.handshake.br as br
 import generators.handshake.buffer as buffer
@@ -10,12 +9,6 @@ import generators.handshake.cond_br as cond_br
 import generators.handshake.constant as constant
 import generators.handshake.control_merge as control_merge
 import generators.handshake.join as join
-import generators.handshake.first as first
-import generators.handshake.priority as priority
-import generators.handshake.race as race
-import generators.handshake.commit as commit
-import generators.handshake.stand_in as stand_in
-import generators.support.kill_or as kill_or
 import generators.handshake.fork as fork
 import generators.handshake.lazy_fork as lazy_fork
 import generators.handshake.load as load
@@ -80,18 +73,6 @@ def generate_code(name, mod_type, parameters):
             return control_merge.generate_control_merge(name, parameters)
         case "join":
             return join.generate_join(name, parameters)
-        case "first":
-            return first.generate_first(name, parameters)
-        case "priority":
-            return priority.generate_priority(name, parameters)
-        case "race":
-            return race.generate_race(name, parameters)
-        case "commit":
-            return commit.generate_commit(name, parameters)
-        case "stand_in":
-            return stand_in.generate_stand_in(name, parameters)
-        case "kill_or":
-            return kill_or.generate_kill_or(name, parameters)
         case "fork":
             return fork.generate_fork(name, parameters)
         case "lazy_fork":
@@ -239,9 +220,6 @@ def main():
     header = f"-- {args.name} : {args.type}({args.parameters})\n\n"
 
     code = generate_code(args.name, args.type, parameters)
-    # A unit a commit stops (KILL_RESET): the same model, reset by `rst`.
-    if parameters.get("kill_reset", 0):
-        code = add_reset(code)
 
     with open(args.output, "w") as file:
         print(header + code, file=file)

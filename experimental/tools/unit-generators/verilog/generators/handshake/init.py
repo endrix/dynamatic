@@ -8,15 +8,12 @@ def generate_init(name, params):
     unsigned number of `bitwidth` bits; a control when bitwidth is 0). The
     VHDL generic entities' logic (data/vhdl/handshake/generic/
     handshake_init.vhd and handshake_init_dataless.vhd) for a channel with
-    no extra signals. With state_loop 1, the init of a state register's loop
-    (handshake_init_state.vhd): a flag for the first cycle after reset and
-    the reset value put out in it."""
+    no extra signals."""
     bitwidth = params.get("bitwidth", 0)
     extra_signals = params.get("extra_signals", None)
     if extra_signals:
         return _generate_init_signal_manager(name, params, extra_signals)
     text = str(params.get("initial_value", "0")).strip()
-    state_loop = params.get("state_loop", 0)
     if not text.isdigit():
         raise ValueError(f"init {name}: initial value '{text}' is not an "
                          "unsigned decimal number")
@@ -25,31 +22,6 @@ def generate_init(name, params):
         raise ValueError(f"init {name}: initial value {value} does not fit "
                          f"{bitwidth} bits")
 
-    if state_loop:
-        if not bitwidth:
-            raise ValueError(f"init {name}: a state loop's init carries data")
-        return f"""
-// Module of init (a state register's loop)
-module {name}(
-  input  clk,
-  input  rst,
-  input  [{bitwidth - 1}:0] ins,
-  input  ins_valid,
-  output ins_ready,
-  output [{bitwidth - 1}:0] outs,
-  output outs_valid,
-  input  outs_ready
-);
-  reg first;
-  always @(posedge clk) begin
-    if (rst) first <= 1'b1;
-    else     first <= 1'b0;
-  end
-  assign outs = first ? {bitwidth}'d{value} : ins;
-  assign outs_valid = ins_valid | first;
-  assign ins_ready = ~first;
-endmodule
-"""
     control = f"""
   reg fullReg;
   wire outputValid;
@@ -107,8 +79,7 @@ def _generate_init_signal_manager(name, params, extra_signals):
     width, its reset value the initial value at the data's width (a negative
     one in two's complement) and zeros above it, in the extra signals' bits;
     a dataless channel's register holds its extra signals alone, reset to
-    zero. The state loop's init carries no extra signals (its entry refuses
-    them): this is the plain init."""
+    zero."""
     bitwidth = params.get("bitwidth", 0)
     width = bitwidth + get_concat_extra_signals_bitwidth(extra_signals)
     value = int(str(params.get("initial_value", "0")).strip())
