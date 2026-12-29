@@ -65,8 +65,6 @@ skipping_units_generated = [
     "handshake.spec_save_commit",
     "handshake.speculating_branch",
     "handshake.speculator",
-    "handshake.split",
-    "handshake.concat",
     "handshake.unbundle",
     "handshake.watched_merge",
 ]

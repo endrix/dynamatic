@@ -1,0 +1,11 @@
+[
+  {
+    "name": "other.unit",
+    "parameters": [
+      { "name": "SIZE", "type": "unsigned", "lb": 1 },
+      { "name": "WIDTHS", "type": "string" }
+    ],
+    "generator": "echo \"-- $MODULE_NAME: size $SIZE, widths $WIDTHS\" > $OUTPUT_DIR/$MODULE_NAME.vhd",
+    "no-extra-signals": true
+  }
+]

@@ -13,6 +13,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "dynamatic/Support/TimingModels.h"
+#include "dynamatic/Dialect/Handshake/HandshakeDialect.h"
 #include "dynamatic/Dialect/Handshake/HandshakeInterfaces.h"
 #include "dynamatic/Dialect/Handshake/HandshakeOps.h"
 #include "dynamatic/Support/JSON/JSON.h"
@@ -34,6 +35,43 @@ namespace ljson = llvm::json;
 //===----------------------------------------------------------------------===//
 // TimingDatabse definitions
 //===----------------------------------------------------------------------===//
+
+/// Whether the operation is a unit another dialect defines on Handshake's
+/// channels: known here only by the interfaces it implements.
+static bool isForeignUnit(Operation *op) {
+  return op->getDialect() &&
+         !isa<handshake::HandshakeDialect>(op->getDialect());
+}
+
+/// The width of the widest channel of a unit of another dialect. Which of its
+/// ports its delays follow is not known here, and they grow with the width, so
+/// the widest port bounds them.
+static unsigned widestChannel(Operation *op) {
+  unsigned width = 0;
+  auto widen = [&](Type type) {
+    if (isa<handshake::ChannelType, handshake::ControlType>(type))
+      width = std::max(width, handshake::getHandshakeTypeBitWidth(type));
+  };
+  llvm::for_each(op->getOperandTypes(), widen);
+  llvm::for_each(op->getResultTypes(), widen);
+  return width;
+}
+
+/// The SIZE among the RTL parameters of a unit of another dialect; 0, a unit
+/// with no size, where it names none.
+static unsigned sizeParameter(Operation *op) {
+  auto rtl = dyn_cast<handshake::RTLAttrInterface>(op);
+  if (!rtl)
+    return 0;
+  FailureOr<SmallVector<NamedAttribute>> params = rtl.getRTLParameters();
+  if (failed(params))
+    return 0;
+  for (NamedAttribute param : *params)
+    if (param.getName() == "SIZE")
+      if (auto size = dyn_cast<IntegerAttr>(param.getValue()))
+        return size.getValue().getZExtValue();
+  return 0;
+}
 
 unsigned dynamatic::getOpDatawidth(Operation *op) {
   // Handshake operations have various semantics and must be handled on a
@@ -78,14 +116,6 @@ unsigned dynamatic::getOpDatawidth(Operation *op) {
         // `left`s controls
         return getHandshakeTypeBitWidth(merge.getOut().getType());
       })
-      .Case<handshake::SplitOp>([&](handshake::SplitOp split) {
-        // the token's: each output a window of it
-        return getHandshakeTypeBitWidth(split.getIns().getType());
-      })
-      .Case<handshake::ConcatOp>([&](handshake::ConcatOp concat) {
-        // the token's: the inputs side by side
-        return getHandshakeTypeBitWidth(concat.getOuts().getType());
-      })
       .Case<handshake::CommitOp, handshake::StandInOp>([&](auto) {
         // the channel through it; the kill is a raw wire beside it
         return getHandshakeTypeBitWidth(op->getOperand(0).getType());
@@ -118,6 +148,8 @@ unsigned dynamatic::getOpDatawidth(Operation *op) {
                             std::max(ports.addrWidth, ports.ctrlWidth));
           })
       .Default([&](auto) {
+        if (isForeignUnit(op))
+          return widestChannel(op);
         op->emitError() << "Operation is unsupported in timing model";
         assert(false && "unsupported operation");
         return dynamatic::MAX_DATAWIDTH;
@@ -174,7 +206,7 @@ const TimingModel *TimingDatabase::getModel(StringRef timingModelKey) const {
 /// into its registers. 0 for every other unit.
 static unsigned getUnitSize(Operation *op) {
   return llvm::TypeSwitch<Operation *, unsigned>(op)
-      .Case<handshake::ForkOp, handshake::LazyForkOp, handshake::SplitOp>(
+      .Case<handshake::ForkOp, handshake::LazyForkOp>(
           [](auto forkOp) { return forkOp->getNumResults(); })
       .Case<handshake::MuxOp>(
           [](handshake::MuxOp muxOp) { return muxOp.getDataOperands().size(); })
@@ -182,7 +214,7 @@ static unsigned getUnitSize(Operation *op) {
         return cmergeOp.getDataOperands().size();
       })
       .Case<handshake::MergeOp, handshake::FirstOp, handshake::JoinOp,
-            handshake::BlockerOp, handshake::ConcatOp>(
+            handshake::BlockerOp>(
           [](auto joinOp) { return joinOp->getNumOperands(); })
       // a watched merge by its inputs, as the merge inside it
       .Case<handshake::WatchedMergeOp>(
@@ -223,7 +255,9 @@ static unsigned getUnitSize(Operation *op) {
                          static_cast<unsigned>(store.getFieldWidths().size()),
                          static_cast<unsigned>(store.getAsks().size())});
       })
-      .Default([](Operation *) { return 0u; });
+      .Default([](Operation *op) {
+        return isForeignUnit(op) ? sizeParameter(op) : 0u;
+      });
 }
 
 const TimingModel *TimingDatabase::getSizedModel(StringRef baseName,

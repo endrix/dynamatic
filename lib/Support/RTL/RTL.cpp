@@ -326,13 +326,20 @@ LogicalResult RTLMatch::registerParameters(hw::HWModuleExternOp &modOp) {
   return success(gotBitwidth.succeeded() && gotExtraSignals.succeeded());
 }
 
+/// Whether the unit is of a dialect other than Handshake (`<dialect>.<unit>`).
+/// A name with no dialect is a unit the lowering builds itself.
+static bool isForeignUnit(StringRef unit) {
+  return unit.contains('.') && !unit.starts_with("handshake.");
+}
+
 LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
                                                   llvm::StringRef handshakeOp,
                                                   hw::ModuleType &modType) {
-  // A unit on raw wires (`arith.*`) carries its widths as parameters of its
-  // own, set by the module discriminator; its ports are bare integers, which
-  // the machinery below cannot read.
-  if (handshakeOp.starts_with("arith."))
+  // A unit of another dialect carries its widths as parameters of its own,
+  // which its lowering set: nothing is derived from its ports. Those of a unit
+  // on raw wires (`arith.*`) are bare integers, which the machinery below could
+  // not read.
+  if (isForeignUnit(handshakeOp))
     return success();
   if (
       // clang-format off
@@ -477,10 +484,6 @@ LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
              // a state store's widths are its own parameters: its fields',
              // and each `set` channel's (SET_WIDTHS)
              handshakeOp == "handshake.state_store" ||
-             // a split's and a concat's widths are their own parameters:
-             // the token's and each window's (INPUT_WIDTH, WIDTHS)
-             handshakeOp == "handshake.split" ||
-             handshakeOp == "handshake.concat" ||
              // the OR of a kill domain's commits, a lowering's own unit: its
              // SIZE is its one parameter
              handshakeOp == "kill_or") {
@@ -514,8 +517,9 @@ LogicalResult
 RTLMatch::registerExtraSignalParameters(hw::HWModuleExternOp &modOp,
                                         llvm::StringRef handshakeOp,
                                         hw::ModuleType &modType) {
-  // Raw wires carry no extra signals.
-  if (handshakeOp.starts_with("arith."))
+  // Raw wires carry no extra signals, and a unit of another dialect whose
+  // channels carry some describes them in parameters of its own.
+  if (isForeignUnit(handshakeOp))
     return success();
 
   if (
@@ -655,10 +659,7 @@ RTLMatch::registerExtraSignalParameters(hw::HWModuleExternOp &modOp,
       // Nor do a state store's.
       handshakeOp == "handshake.state_store" ||
       // Nor do a watched merge's.
-      handshakeOp == "handshake.watched_merge" ||
-      // Nor do a split's or a concat's (their verifiers refuse them).
-      handshakeOp == "handshake.split" ||
-      handshakeOp == "handshake.concat"
+      handshakeOp == "handshake.watched_merge"
       // clang-format on
   ) {
     // Skip
