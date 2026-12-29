@@ -967,42 +967,6 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         }
         addString("INITIAL_TOKENS", tokens.empty() ? "none" : tokens);
       })
-      .Case<handshake::ViewQueueOp>([&](handshake::ViewQueueOp queueOp) {
-        // The op's own RTL parameters (ViewQueueOp::getRTLParameters): the
-        // slots, the readers as the generator reads them, the tokens the
-        // view shows and whether the ask is answered. The token's width
-        // reaches the generator as BITWIDTH, read from the pushes' channel
-        // at export.
-        FailureOr<SmallVector<NamedAttribute>> params =
-            queueOp.getRTLParameters();
-        assert(succeeded(params) && "a view queue always has its parameters");
-        for (NamedAttribute param : *params)
-          addParam(param.getName().getValue(), param.getValue());
-      })
-      .Case<handshake::StateStoreOp>([&](handshake::StateStoreOp storeOp) {
-        // The op's own RTL parameters (StateStoreOp::getRTLParameters): its
-        // attributes as the generator reads them, and the width of each
-        // `set` channel. Every port's width follows from them: a `next` is
-        // the fsm field's, an answer its read port's fields', and the rest
-        // are controls.
-        FailureOr<SmallVector<NamedAttribute>> params =
-            storeOp.getRTLParameters();
-        assert(succeeded(params) && "a state store always has its parameters");
-        for (NamedAttribute param : *params)
-          addParam(param.getName().getValue(), param.getValue());
-      })
-      .Case<handshake::WatchedMergeOp>([&](handshake::WatchedMergeOp mergeOp) {
-        // The op's own RTL parameters (WatchedMergeOp::getRTLParameters):
-        // the inputs, and whether each `left` leaves through its slot. The
-        // token's width reaches the generator as BITWIDTH, read from the
-        // first input at export.
-        FailureOr<SmallVector<NamedAttribute>> params =
-            mergeOp.getRTLParameters();
-        assert(succeeded(params) &&
-               "a watched merge always has its parameters");
-        for (NamedAttribute param : *params)
-          addParam(param.getName().getValue(), param.getValue());
-      })
       .Case<handshake::UnbundleOp, handshake::BundleOp>([&](auto op) {
         // Both ops come in two forms -- one that splits/joins a channel into a
         // control and a data signal, and one that splits/joins a control into
@@ -1863,20 +1827,21 @@ public:
     });
 
     // Materialization callbacks return a plain `Value` (a null value signals
-    // "no materialization") since the 1:N conversion rework in LLVM 20.
-    addTargetMaterialization([&](OpBuilder &builder, Type resultType,
-                                 ValueRange inputs, Location loc) -> Value {
+    // "no materialization") since the 1:N conversion rework in LLVM 20. A unit
+    // of another dialect keeps its own types, so a float channel it reads or
+    // makes needs a cast, which the unit's own lowering removes.
+    auto materialize = [](OpBuilder &builder, Type resultType,
+                          ValueRange inputs, Location loc) -> Value {
       if (inputs.size() != 1)
         return nullptr;
-      return inputs[0];
-    });
-
-    addSourceMaterialization([&](OpBuilder &builder, Type resultType,
-                                 ValueRange inputs, Location loc) -> Value {
-      if (inputs.size() != 1)
-        return nullptr;
-      return inputs[0];
-    });
+      if (inputs[0].getType() == resultType)
+        return inputs[0];
+      return UnrealizedConversionCastOp::create(builder, loc, resultType,
+                                                inputs)
+          .getResult(0);
+    };
+    addTargetMaterialization(materialize);
+    addSourceMaterialization(materialize);
   }
 };
 
@@ -3871,9 +3836,6 @@ public:
         ConvertToHWInstance<handshake::JoinOp>,
         ConvertToHWInstance<handshake::BlockerOp>,
         ConvertToHWInstance<handshake::QueueOp>,
-        ConvertToHWInstance<handshake::ViewQueueOp>,
-        ConvertToHWInstance<handshake::StateStoreOp>,
-        ConvertToHWInstance<handshake::WatchedMergeOp>,
         ConvertToHWInstance<handshake::UnbundleOp>,
         ConvertToHWInstance<handshake::BundleOp>,
         ConvertToHWInstance<handshake::InitOp>,

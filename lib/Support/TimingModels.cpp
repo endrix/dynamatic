@@ -13,7 +13,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "dynamatic/Support/TimingModels.h"
-#include "dynamatic/Dialect/Handshake/HandshakeDialect.h"
 #include "dynamatic/Dialect/Handshake/HandshakeInterfaces.h"
 #include "dynamatic/Dialect/Handshake/HandshakeOps.h"
 #include "dynamatic/Support/JSON/JSON.h"
@@ -35,43 +34,6 @@ namespace ljson = llvm::json;
 //===----------------------------------------------------------------------===//
 // TimingDatabse definitions
 //===----------------------------------------------------------------------===//
-
-/// Whether the operation is a unit another dialect defines on Handshake's
-/// channels: known here only by the interfaces it implements.
-static bool isForeignUnit(Operation *op) {
-  return op->getDialect() &&
-         !isa<handshake::HandshakeDialect>(op->getDialect());
-}
-
-/// The width of the widest channel of a unit of another dialect. Which of its
-/// ports its delays follow is not known here, and they grow with the width, so
-/// the widest port bounds them.
-static unsigned widestChannel(Operation *op) {
-  unsigned width = 0;
-  auto widen = [&](Type type) {
-    if (isa<handshake::ChannelType, handshake::ControlType>(type))
-      width = std::max(width, handshake::getHandshakeTypeBitWidth(type));
-  };
-  llvm::for_each(op->getOperandTypes(), widen);
-  llvm::for_each(op->getResultTypes(), widen);
-  return width;
-}
-
-/// The SIZE among the RTL parameters of a unit of another dialect; 0, a unit
-/// with no size, where it names none.
-static unsigned sizeParameter(Operation *op) {
-  auto rtl = dyn_cast<handshake::RTLAttrInterface>(op);
-  if (!rtl)
-    return 0;
-  FailureOr<SmallVector<NamedAttribute>> params = rtl.getRTLParameters();
-  if (failed(params))
-    return 0;
-  for (NamedAttribute param : *params)
-    if (param.getName() == "SIZE")
-      if (auto size = dyn_cast<IntegerAttr>(param.getValue()))
-        return size.getValue().getZExtValue();
-  return 0;
-}
 
 unsigned dynamatic::getOpDatawidth(Operation *op) {
   // Handshake operations have various semantics and must be handled on a
@@ -99,22 +61,6 @@ unsigned dynamatic::getOpDatawidth(Operation *op) {
       .Case<handshake::RaceOp>([&](handshake::RaceOp race) {
         // the decision's: the tokens are of its type, the flags one bit
         return getHandshakeTypeBitWidth(race.getResult().getType());
-      })
-      .Case<handshake::ViewQueueOp>([&](handshake::ViewQueueOp queue) {
-        // the token's: the requests and acknowledgments are controls, the
-        // view a count beside the tokens it shows
-        return getHandshakeTypeBitWidth(queue.getIns().getType());
-      })
-      .Case<handshake::StateStoreOp>([&](handshake::StateStoreOp store) {
-        // the widest field's, a register's: the asks, gos and acks are
-        // controls, and an answer or a set holds fields side by side
-        return static_cast<unsigned>(
-            *llvm::max_element(store.getFieldWidths()));
-      })
-      .Case<handshake::WatchedMergeOp>([&](handshake::WatchedMergeOp merge) {
-        // the token's: the inputs and the output are of one type, the
-        // `left`s controls
-        return getHandshakeTypeBitWidth(merge.getOut().getType());
       })
       .Case<handshake::CommitOp, handshake::StandInOp>([&](auto) {
         // the channel through it; the kill is a raw wire beside it
@@ -147,9 +93,11 @@ unsigned dynamatic::getOpDatawidth(Operation *op) {
             return std::max(ports.ctrlWidth,
                             std::max(ports.addrWidth, ports.ctrlWidth));
           })
+      .Case<handshake::TimedUnitInterface>(
+          [](handshake::TimedUnitInterface unit) {
+            return unit.getTimingWidth();
+          })
       .Default([&](auto) {
-        if (isForeignUnit(op))
-          return widestChannel(op);
         op->emitError() << "Operation is unsupported in timing model";
         assert(false && "unsupported operation");
         return dynamatic::MAX_DATAWIDTH;
@@ -216,9 +164,6 @@ static unsigned getUnitSize(Operation *op) {
       .Case<handshake::MergeOp, handshake::FirstOp, handshake::JoinOp,
             handshake::BlockerOp>(
           [](auto joinOp) { return joinOp->getNumOperands(); })
-      // a watched merge by its inputs, as the merge inside it
-      .Case<handshake::WatchedMergeOp>(
-          [](auto mergeOp) { return mergeOp->getNumOperands(); })
       // a race by its inputs, tokens and flags together, as a first by its
       // operands -- each input's ready reads the others' valids -- or by its
       // candidates where it has more (ALTERNATIVES: candidates of one answer
@@ -232,32 +177,7 @@ static unsigned getUnitSize(Operation *op) {
       .Case<handshake::StandInOp>([](handshake::StandInOp standIn) {
         return static_cast<unsigned>(standIn.getKills().size());
       })
-      // A view queue by the larger of its readers and its slots. Both grow
-      // its delays and in different places: the readers an OR over their
-      // takes and a priority among them, as a merge's inputs do; the slots
-      // the answer's multiplexer and the head's arithmetic, which is dearest
-      // just above a power of two (9 slots cost more than 16). A size's
-      // shapes put the size in one of the two and cover every depth up to it
-      // (generated_units.view_queue_shapes), so the larger is a bound from
-      // above, as a race's inputs and candidates are. A slotless queue is
-      // sized by its readers, which is what the larger comes to.
-      .Case<handshake::ViewQueueOp>([](handshake::ViewQueueOp view) {
-        return std::max<unsigned>(view.getTakes().size(), view.getNumSlots());
-      })
-      // A state store by the largest of its write ports, its fields and its
-      // read ports: a field's next value is the OR of each writer's slice, a
-      // read port's answer puts the fields side by side, and the registers
-      // drive one answer per read port. A size's shapes put the size in one
-      // of the three, so the largest is a bound from above, as a race's
-      // inputs and candidates are.
-      .Case<handshake::StateStoreOp>([](handshake::StateStoreOp store) {
-        return std::max({static_cast<unsigned>(store.getWriteSet().size()),
-                         static_cast<unsigned>(store.getFieldWidths().size()),
-                         static_cast<unsigned>(store.getAsks().size())});
-      })
-      .Default([](Operation *op) {
-        return isForeignUnit(op) ? sizeParameter(op) : 0u;
-      });
+      .Default([](Operation *) { return 0u; });
 }
 
 const TimingModel *TimingDatabase::getSizedModel(StringRef baseName,
@@ -295,6 +215,14 @@ const TimingModel *TimingDatabase::getSizedModel(StringRef baseName,
 }
 
 const TimingModel *TimingDatabase::getModel(Operation *op) const {
+  // A unit of another dialect names its entry itself.
+  if (auto unit = dyn_cast<handshake::TimedUnitInterface>(op)) {
+    std::string key = unit.getTimingKey();
+    if (const TimingModel *model = getSizedModel(key, unit.getTimingSize(), op))
+      return model;
+    return getModel(StringRef(key));
+  }
+
   StringRef baseName = op->getName().getStringRef();
 
   // A buffer's six types are one unit, with an entry each beside the base
@@ -317,43 +245,6 @@ const TimingModel *TimingDatabase::getModel(Operation *op) const {
   if (isa<handshake::LoadOp>(op) && op->hasAttr(handshake::KILL_DOMAIN_ATTR)) {
     if (const TimingModel *model =
             getModel(StringRef((baseName + ".kill_drop").str())))
-      return model;
-  }
-
-  // A READER OF A RATE ABOVE ONE takes its tokens serially and waits for the
-  // whole rate (the front's rule N2), which no characterized shape of either
-  // queue form is: it carries an `owe` counter and the `can`/`dlv`/`last`
-  // logic around it, and that counter drives the same `(head + t) mod n`
-  // arithmetic the depth does. The two do not compose -- at 8 bits a rate-2
-  // reader over three slots measures 233 ps into the registers on ready,
-  // where a rate-3 reader over the same three slots measures 200 and the
-  // size-4 row carries that 200 -- so the rows do not bound it and this
-  // returns no entry rather than a number that is too small. A consumer then
-  // sees `modelled` false and keeps whatever margin it holds for a unit the
-  // model does not measure, which is where every such queue stood before
-  // these rows existed. (Sizing one by its slots times its rate would have
-  // covered the shapes measured so far, and is where characterizing them
-  // properly should start, but nothing has shown it to be a bound.)
-  if (auto view = dyn_cast<handshake::ViewQueueOp>(op)) {
-    if (llvm::any_of(view.getRates(), [](int64_t rate) { return rate > 1; }))
-      return nullptr;
-  }
-
-  // A view queue with no slot is another circuit, the view of a channel
-  // fed from outside: its token and its answer pass from `ins` in the
-  // cycle, where a queue's leave registers. Its own entry,
-  // `handshake.view_queue.no_slot`, where the model has one; the base
-  // entry otherwise.
-  if (auto view = dyn_cast<handshake::ViewQueueOp>(op);
-      view && view.getNumSlots() == 0) {
-    // Its readers grow its delays as a slotted queue's do, so the no-slot
-    // entry is characterized at sizes too; the size search runs on its name
-    // before the plain entry, since a slotted queue's numbers would be the
-    // wrong circuit's.
-    std::string noSlot = (baseName + ".no_slot").str();
-    if (const TimingModel *model = getSizedModel(noSlot, getUnitSize(op), op))
-      return model;
-    if (const TimingModel *model = getModel(StringRef(noSlot)))
       return model;
   }
 

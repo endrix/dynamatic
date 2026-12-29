@@ -420,6 +420,31 @@ def LatencyInterface : OpInterface<"LatencyInterface"> {
     }]>
   ];
 }
+def TimedUnitInterface : OpInterface<"TimedUnitInterface"> {
+  let cppNamespace = "::dynamatic::handshake";
+  let description = [{
+    How a timing model describes the operation, for a unit of another dialect
+    on handshake channels: nothing in this repository knows its ports, so the
+    unit says itself which entry of a model is its own.
+  }];
+
+  let methods = [
+    InterfaceMethod<[{
+      The width its delays are looked up at.
+    }], "unsigned", "getTimingWidth">,
+    InterfaceMethod<[{
+      The size its delays grow with, which picks the entry `<key>.size.<N>`; 0
+      for a unit whose delays grow with none.
+    }], "unsigned", "getTimingSize", (ins), "", [{ return 0; }]>,
+    InterfaceMethod<[{
+      The name of its entry: the operation's, or another where its attributes
+      make it another circuit. A name no model has leaves the unit untimed.
+    }], "std::string", "getTimingKey", (ins), "", [{
+      return $_op->getName().getStringRef().str();
+    }]>
+  ];
+}
+
 def FPUImplInterface : OpInterface<"FPUImplInterface"> {
   let cppNamespace = "::dynamatic::handshake";
   let description = [{

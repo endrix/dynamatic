@@ -3781,88 +3781,6 @@
     "hdl": "verilog"
   },
   {
-    "name": "handshake.state_store",
-    "parameters": [
-      {
-        "name": "FIELD_WIDTHS",
-        "type": "string"
-      },
-      {
-        "name": "FIELD_INITS",
-        "type": "string"
-      },
-      {
-        "name": "FSM_FIELD",
-        "type": "string"
-      },
-      {
-        "name": "FIELD_ARRAY",
-        "type": "string"
-      },
-      {
-        "name": "FIELD_ELEM",
-        "type": "string"
-      },
-      {
-        "name": "READ_FIELDS",
-        "type": "string"
-      },
-      {
-        "name": "SET_WIDTHS",
-        "type": "string"
-      },
-      {
-        "name": "WRITE_SET",
-        "type": "string"
-      },
-      {
-        "name": "WRITE_NEXT",
-        "type": "string"
-      },
-      {
-        "name": "WRITE_GO",
-        "type": "string"
-      },
-      {
-        "name": "WRITE_ITEMS",
-        "type": "string"
-      },
-      {
-        "name": "WRITE_FLOATS",
-        "type": "string"
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t state_store -p field_widths=\"$FIELD_WIDTHS\" field_inits=\"$FIELD_INITS\" fsm_field=\"$FSM_FIELD\" field_array=\"$FIELD_ARRAY\" field_elem=\"$FIELD_ELEM\" read_fields=\"$READ_FIELDS\" set_widths=\"$SET_WIDTHS\" write_set=\"$WRITE_SET\" write_next=\"$WRITE_NEXT\" write_go=\"$WRITE_GO\" write_items=\"$WRITE_ITEMS\" write_floats=\"$WRITE_FLOATS\"",
-    "no-extra-signals": true,
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.view_queue",
-    "parameters": [
-      {
-        "name": "NUM_SLOTS",
-        "type": "unsigned",
-        "lb": 0
-      },
-      {
-        "name": "READERS",
-        "type": "string"
-      },
-      {
-        "name": "PEEK",
-        "type": "unsigned"
-      },
-      {
-        "name": "VIEW",
-        "type": "unsigned",
-        "ub": 1
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t view_queue -p num_slots=$NUM_SLOTS bitwidth=$BITWIDTH readers=\"'$READERS'\" peek=$PEEK view=$VIEW",
-    "no-extra-signals": true,
-    "hdl": "verilog"
-  },
-  {
     "name": "handshake.queue",
     "parameters": [
       {
@@ -4215,24 +4133,6 @@
       }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t ii_monitor -p loop_depth=$LOOP_DEPTH loop_max_depth=$LOOP_MAX_DEPTH init_selects='$INIT_SELECTS' sel_bitwidths=$SEL_BITWIDTHS sel_extra_signals=$SEL_EXTRA_SIGNALS",
-    "hdl": "verilog"
-  },
-  {
-    "name": "handshake.watched_merge",
-    "parameters": [
-      {
-        "name": "SIZE",
-        "type": "unsigned",
-        "lb": 1
-      },
-      {
-        "name": "LEFT_SLOTS",
-        "type": "unsigned",
-        "ub": 1
-      }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t watched_merge -p size=$SIZE bitwidth=$BITWIDTH left_slots=$LEFT_SLOTS",
-    "no-extra-signals": true,
     "hdl": "verilog"
   }
 ]

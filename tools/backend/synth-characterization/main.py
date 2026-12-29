@@ -136,8 +136,7 @@ def characterize_generated(unit_name, entries, dirs, dynamatic_dir,
     sized = any(param["name"] == "SIZE"
                 for entry in entries for param in entry.get("parameters", []))
     # A structured unit is sized by a dimension of its structure, at the
-    # shapes of generated_units: a race by its inputs, a view queue by its
-    # readers, a state store by the larger of its writers and its fields.
+    # shapes of generated_units.STRUCTURES: a race by its inputs.
     structured = generated_units.structure_sizes(unit_name)
     base = structured[0] if structured else generated_units.base_size(entries)
     keyed, scripts = {}, []
@@ -159,7 +158,6 @@ def characterize_generated(unit_name, entries, dirs, dynamatic_dir,
         keys = [unit_name]
         if sized or structured:
             size = int(variables["SIZE"])
-            # a view queue with no slot is an entry of its own
             key_base = generated_units.structure_base(unit_name, variables)
             keys = [generated_units.size_key(key_base, size)]
             if size == base:
@@ -245,7 +243,8 @@ def run_characterization(json_input, json_output, dynamatic_dir, synth_tool, clo
             print(f"Skipping unit {unit_name} as it is in the skipping list.")
             continue
         if unit_name in skipping_units_generated or not (
-                unit_name.startswith("handshake.") or unit_name in lowering_units):
+                unit_name.startswith("handshake.") or unit_name in lowering_units
+                or generated_units.structure_sizes(unit_name)):
             print(f"Skipping unit {unit_name}: no model entry for it yet.")
             continue
         # A unit a generator writes at its port types: all the config's
@@ -367,6 +366,12 @@ if __name__ == "__main__":
         help="Comma-separated units to characterize, by the names the RTL config gives them (handshake.first,kill_or); every unit when unspecified",
     )
     parser.add_argument(
+        "--shapes",
+        type=str,
+        default=None,
+        help="Python file with the shapes of units of another dialect (generated_units.load_structures), for a --json-input that lists them",
+    )
+    parser.add_argument(
         "--update",
         action="store_true",
         help="Write the characterized units' entries into the model --json-output names (and its .stages.json), keeping every other entry as it is there, instead of writing a whole model (with --units: a run of some units that moves no other row)",
@@ -378,6 +383,8 @@ if __name__ == "__main__":
         help="Clock period in nanoseconds to use for synthesis (default: 4.0 ns)",
     )
     args = parser.parse_args()
+    if args.shapes:
+        generated_units.load_structures(args.shapes)
     json_input = args.json_input
     json_output = args.json_output
     dynamatic_dir = args.dynamatic_dir

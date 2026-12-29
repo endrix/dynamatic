@@ -66,7 +66,6 @@ skipping_units_generated = [
     "handshake.speculating_branch",
     "handshake.speculator",
     "handshake.unbundle",
-    "handshake.watched_merge",
 ]
 
 # Units outside `handshake.` that the lowering builds itself and that a
