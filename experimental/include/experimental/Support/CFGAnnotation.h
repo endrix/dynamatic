@@ -105,14 +105,6 @@ using CFGAnnotation = llvm::DenseMap<unsigned, CFGNode>;
 void annotateCFG(handshake::FuncOp &funcOp, Region &cfgRegion,
                  function_ref<std::string(Value)> getCondName);
 
-/// Returns the name of a branch condition for `annotateCFG`: the one of the
-/// operation defining it or, for a condition that is an argument (which has no
-/// operation to name), a placeholder made from its position.
-/// `restoreCfStructure` resolves a condition by operation name and cannot
-/// resolve a placeholder (it warns and falls back to a compare in the block),
-/// so a flow that restores the CFG needs the condition materialized first.
-std::string getConditionName(Value condition, NameAnalysis &namer);
-
 /// Use an handshake function ot build the cf structure again, thanks to the
 /// information in `edges`.
 LogicalResult restoreCfStructure(handshake::FuncOp &funcOp,

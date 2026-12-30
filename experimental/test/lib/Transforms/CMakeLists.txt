@@ -1,5 +1,4 @@
 add_dynamatic_library(DynamaticExperimentalTestTransforms
-  TestFtdExitMerges.cpp
   TestHandshakeSimulator.cpp
   TestPrintFormalProperties.cpp
 
@@ -15,5 +14,4 @@ add_dynamatic_library(DynamaticExperimentalTestTransforms
   DynamaticSupport
   DynamaticHandshake
   DynamaticExperimentalSupport
-  DynamaticConversionUtils
 )

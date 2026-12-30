@@ -32,8 +32,7 @@ namespace dynamatic {
 /// - constants and undefined values are triggered by the function's start.
 ///
 /// The func-level function is the CFG that the FTD analyses run on: it is left
-/// untouched until the end of the translation, where the exit block of several
-/// returns is added to it.
+/// untouched until the end of the translation.
 class FtdCfToHandshakeTranslator : public CfToHandshakeTranslator {
 public:
   FtdCfToHandshakeTranslator(mlir::func::FuncOp cfFunc,
@@ -60,9 +59,6 @@ protected:
   /// Placeholders for the func-level values that the GSA gates take as
   /// operands, which may not be translated yet when the gates are created.
   SmallVector<std::pair<Value, Backedge>> gateOperandPlaceholders;
-  /// Block arguments that take the same func-level value from every
-  /// predecessor (and thus have no GSA gate), with that value.
-  DenseMap<Value, Value> singleValueArgs;
 
   LogicalResult initTranslation() override;
   LogicalResult createMerges(Block *block) override;
@@ -77,17 +73,12 @@ protected:
   /// Creates the muxes implementing the GSA gates of all non-entry blocks, and
   /// maps the block arguments to them.
   LogicalResult createGsaGates();
-
-  /// If the function has several returns, gives the FTD analyses the block that
-  /// the function's end belongs to, and has each return's values delivered to
-  /// the end's merges only when that return's block runs.
-  LogicalResult createExitBlock();
 };
 
 /// Lowers all func-level functions of the module to Handshake functions with
-/// a `FtdCfToHandshakeTranslator`. The GSA analysis runs on each function
-/// separately, so the module can have any number of them.
-LogicalResult ftdLowerCfToHandshake(mlir::ModuleOp modOp, NameAnalysis &namer);
+/// a `FtdCfToHandshakeTranslator`.
+LogicalResult ftdLowerCfToHandshake(mlir::ModuleOp modOp, NameAnalysis &namer,
+                                    const experimental::gsa::GSAAnalysis &gsa);
 
 } // namespace dynamatic
 

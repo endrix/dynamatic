@@ -92,11 +92,8 @@ LogicalResult FtdCfToHandshakeTranslator::createGsaGates() {
   llvm::MapVector<unsigned, Operation *> gateMuxes;
   // For each gate replacing a block argument, an anchor operation using the
   // gate's mux, so that the block argument can be mapped to the mux's final
-  // replacement once the muxes are simplified. The inputs that a MU gate takes
-  // from outside or from inside of its loop may themselves be selected by
-  // GAMMA gates, which are roots for the same block argument; the block
-  // argument is the MU gate, which comes first
-  llvm::MapVector<Value, Operation *> rootAnchors;
+  // replacement once the muxes are simplified
+  SmallVector<std::pair<Value, Operation *>> rootAnchors;
 
   for (Block &block : llvm::drop_begin(cfRegion)) {
     Block *staging = stagingBlock[&block];
@@ -167,10 +164,10 @@ LogicalResult FtdCfToHandshakeTranslator::createGsaGates() {
           conditionValue, operands);
       if (nullOperand >= 0)
         oneInputGammas.insert(mux);
-      if (gate->isRoot && !rootAnchors.contains(gate->result)) {
+      if (gate->isRoot) {
         auto anchor = UnrealizedConversionCastOp::create(
             builder, loc, mux.getResult().getType(), mux.getResult());
-        rootAnchors.insert({gate->result, anchor});
+        rootAnchors.emplace_back(gate->result, anchor);
       }
       gateMuxes.insert({gate->index, mux});
       mux->setAttr(gate->gsaGateFunction == MuGate ? ftd::FTD_EXPLICIT_MU
@@ -207,42 +204,65 @@ LogicalResult FtdCfToHandshakeTranslator::createGsaGates() {
     eraseMux(mux);
   }
 
-  // Merge and bypass redundant muxes. Placeholders of the same func-level value
-  // are equivalent
+  // Two values are equivalent if they are the same value or the placeholders
+  // of the same func-level value
   DenseMap<Value, Value> placeholderToCfVal;
   for (auto &[cfVal, placeholder] : gateOperandPlaceholders)
     placeholderToCfVal[placeholder] = cfVal;
-  SmallVector<Operation *> remainingMuxes;
-  for (auto &[_, mux] : gateMuxes) {
-    if (mux)
-      remainingMuxes.push_back(mux);
+  auto areEquivalent = [&](Value lhs, Value rhs) {
+    if (lhs == rhs)
+      return true;
+    if (!lhs || !rhs)
+      return false;
+    return placeholderToCfVal.lookup(lhs) &&
+           placeholderToCfVal.lookup(lhs) == placeholderToCfVal.lookup(rhs);
+  };
+
+  // Simplify the mux trees until they converge: merge muxes with equivalent
+  // operands, and bypass muxes whose data operands are equivalent
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (auto it1 = gateMuxes.begin(); it1 != gateMuxes.end(); ++it1) {
+      auto mux1 = dyn_cast_if_present<handshake::MuxOp>(it1->second);
+      if (!mux1 || mux1.getNumOperands() != 3)
+        continue;
+      for (auto it2 = std::next(it1); it2 != gateMuxes.end(); ++it2) {
+        auto mux2 = dyn_cast_if_present<handshake::MuxOp>(it2->second);
+        if (!mux2 || mux2.getNumOperands() != 3)
+          continue;
+        if (areEquivalent(mux1.getSelectOperand(), mux2.getSelectOperand()) &&
+            areEquivalent(mux1.getDataOperands()[0],
+                          mux2.getDataOperands()[0]) &&
+            areEquivalent(mux1.getDataOperands()[1],
+                          mux2.getDataOperands()[1])) {
+          mux2.getResult().replaceAllUsesWith(mux1.getResult());
+          eraseMux(mux2);
+          changed = true;
+        }
+      }
+    }
+
+    for (auto &[_, op] : gateMuxes) {
+      auto mux = dyn_cast_if_present<handshake::MuxOp>(op);
+      if (!mux || mux.getNumOperands() != 3)
+        continue;
+      if (areEquivalent(mux.getDataOperands()[0], mux.getDataOperands()[1])) {
+        mux.getResult().replaceAllUsesWith(mux.getDataOperands()[0]);
+        eraseMux(mux);
+        changed = true;
+      }
+    }
   }
-  ftd::simplifyGsaMuxes(
-      std::move(remainingMuxes), /*deferredErasures=*/{},
-      [&](Value val) {
-        Value cfVal = placeholderToCfVal.lookup(val);
-        return cfVal ? cfVal : val;
-      },
-      [](Operation *mux) { mux->erase(); });
 
   // Map each block argument to what replaces its gate's mux
   for (auto &[blockArg, anchor] : rootAnchors) {
     valueMap.map(blockArg, anchor->getOperand(0));
     anchor->erase();
   }
-  // A phi with a single operand has no gate: it is its operand. If that is a
-  // value, it may not be translated yet, so the block argument is mapped to it
-  // when its block is translated
-  for (Gate *phi : gsaAnalysis.getSingleOperandPhis()) {
-    GateInput *operand = phi->operands.front();
-    if (operand->isTypeGate())
-      valueMap.map(phi->result, valueMap.lookup(operand->getGate()->result));
-    else
-      singleValueArgs[phi->result] = operand->getValue();
-  }
   for (Block &block : llvm::drop_begin(cfRegion)) {
     for (BlockArgument arg : block.getArguments()) {
-      if (!valueMap.contains(arg) && !singleValueArgs.contains(arg))
+      if (!valueMap.contains(arg))
         return emitError(arg.getLoc()) << "block argument has no GSA gate";
     }
   }
@@ -254,12 +274,6 @@ LogicalResult FtdCfToHandshakeTranslator::createMerges(Block *block) {
   // merge
   if (preds[block].empty())
     return block->front().emitError() << "block must have predecessors";
-  // The value that a block argument always takes dominates the block, so it is
-  // already translated
-  for (BlockArgument arg : block->getArguments()) {
-    if (Value cfVal = singleValueArgs.lookup(arg))
-      valueMap.map(arg, valueMap.lookup(cfVal));
-  }
   createControlMerge(block);
   return success();
 }
@@ -298,49 +312,13 @@ Value FtdCfToHandshakeTranslator::getBlockControlChannel(Block *block) {
 void FtdCfToHandshakeTranslator::finalizeBlocks() {
   // Operations belong to the block whose staging block they are in, including
   // the ones that the FTD circuits created with another "bb" attribute. Memory
-  // interfaces do not naturally belong to any block, and the merge of the
-  // control signals of several returns belongs to the block after all others
-  unsigned numBlocks = blockID.size();
+  // interfaces do not naturally belong to any block
   for (auto [idx, staging] : llvm::enumerate(funcOp.getBody())) {
     for (Operation &op : staging) {
-      if (!isa<handshake::MemoryOpInterface>(op) &&
-          getLogicBB(&op) != numBlocks)
+      if (!isa<handshake::MemoryOpInterface>(op))
         setBB(&op, idx);
     }
   }
-}
-
-LogicalResult FtdCfToHandshakeTranslator::createExitBlock() {
-  ReturnBlocks returnBlocks = getReturnBlocks(cfFunc.getBody());
-  if (!returnBlocks.hasExitBlock())
-    return success();
-
-  // Every path reaches the exit block, so its merges would receive the values
-  // of all returns: each operand is branched in its own return block, and only
-  // delivered when that block runs
-  if (failed(ftd::branchExitMergeOperands(
-          funcOp, builder, cfFunc.getNumResults(), returnBlocks.blocks)))
-    return failure();
-
-  // The function's end and its merges are tagged with a block that the
-  // func-level function does not have; add it for the FTD analyses. The
-  // func-level function is erased after the translation
-  Region &cfRegion = cfFunc.getBody();
-  SmallVector<Operation *> returnOps;
-  for (Block &block : cfRegion) {
-    if (isa<func::ReturnOp>(block.getTerminator()))
-      returnOps.push_back(block.getTerminator());
-  }
-  Block *exitBlock = builder.createBlock(&cfRegion, cfRegion.end());
-  func::ReturnOp::create(builder, cfFunc.getLoc());
-  for (Operation *returnOp : returnOps) {
-    Block *block = returnOp->getBlock();
-    Location loc = returnOp->getLoc();
-    returnOp->erase();
-    builder.setInsertionPointToEnd(block);
-    cf::BranchOp::create(builder, loc, exitBlock);
-  }
-  return success();
 }
 
 LogicalResult FtdCfToHandshakeTranslator::finalizeTranslation() {
@@ -363,10 +341,8 @@ LogicalResult FtdCfToHandshakeTranslator::finalizeTranslation() {
   }
 
   cfg::annotateCFG(funcOp, cfFunc.getBody(), [&](Value cond) {
-    return cfg::getConditionName(valueMap.lookup(cond), namer);
+    return namer.getName(valueMap.lookup(cond).getDefiningOp()).str();
   });
-  if (failed(createExitBlock()))
-    return failure();
 
   if (!cfFunc.getBody().hasOneBlock()) {
     ftd::addRegen(funcOp, builder, cfgView);
@@ -377,25 +353,11 @@ LogicalResult FtdCfToHandshakeTranslator::finalizeTranslation() {
   return success();
 }
 
-LogicalResult dynamatic::ftdLowerCfToHandshake(ModuleOp modOp,
-                                               NameAnalysis &namer) {
-  // The GSA analysis needs a CFG without unreachable blocks, whose arguments it
-  // would read as inputs, and without edges sending two values. The frequency
-  // profiler, run with `--ftd`, rewrites the CFG the same way before it numbers
-  // the blocks; a rewrite added here goes there too
-  eraseUnreachableBlocksOfFunctions(modOp);
-  for (auto funcOp : modOp.getOps<func::FuncOp>())
-    ftd::splitEdgesSendingTwoValues(funcOp.getBody());
-
+LogicalResult
+dynamatic::ftdLowerCfToHandshake(ModuleOp modOp, NameAnalysis &namer,
+                                 const experimental::gsa::GSAAnalysis &gsa) {
   OpBuilder builder(modOp.getContext());
   return lowerFuncsToHandshake(modOp, [&](func::FuncOp funcOp) {
-    // There is nothing to analyze in a function without a body
-    if (funcOp.isExternal())
-      return CfToHandshakeTranslator(funcOp, builder, namer).translate();
-    // The analysis of a module only supports a single function
-    gsa::GSAAnalysis gsa(funcOp.getOperation());
-    if (gsa.hasFailed())
-      return LogicalResult(failure());
     return FtdCfToHandshakeTranslator(funcOp, builder, namer, gsa).translate();
   });
 }
