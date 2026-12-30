@@ -1,19 +1,7 @@
 from generators.support.arith_binary import generate_arith_binary
-from generators.support.sequential_divider import generate_sequential_divider
 
 
 def generate_divui(name, params):
-    impl = params.get("impl", "pipelined")
-    if impl == "sequential":
-        return _generate_divui_sequential(name, params)
-    if impl != "pipelined":
-        raise ValueError(f"divui: unknown impl {impl!r} (pipelined or sequential)")
-    return _generate_divui_pipelined(name, params)
-
-
-def _generate_divui_pipelined(name, params):
-    """The Vitis long-division IP: one stage per bit, a new division every
-    cycle, the quotient BITWIDTH + 3 cycles after the operands."""
 
     latency = params["latency"]
     # FIXME: The latency of the long division depends on the bitwidth, but it
@@ -53,15 +41,3 @@ def _generate_divui_pipelined(name, params):
         latency=latency,
         extra_signals=extra_signals
     )
-
-
-def _generate_divui_sequential(name, params):
-    """The unsigned quotient of the shared sequential iteration: BITWIDTH
-    restoring steps on one register set, the dividend register holding the
-    quotient at the end, division by zero giving all ones the way the Vitis
-    IP does. Latency BITWIDTH + 1."""
-
-    if params.get("extra_signals", None):
-        raise ValueError("divui: the sequential divider carries no extra signals")
-    return generate_sequential_divider(
-        name, "divui", params["bitwidth"], signed=False, remainder=False)

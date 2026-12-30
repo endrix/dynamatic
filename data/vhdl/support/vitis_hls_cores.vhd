@@ -488,16 +488,6 @@ end architecture;
 Library IEEE;
 use IEEE.std_logic_1164.all;
 
--- The unsigned remainder: the same urem core the remsi wrapper above
--- instantiates, under the name of the handshake unit that is unsigned.
--- This is the module that is instantiated in the handshake unit.
--- See `tools/unit-generators/vhdl/generators/support/arith_ip.py` for its instantiation logic
-
--- Total latency of this module: 35 cycles : 
--- > 2 (from the input/output regs) 
--- > 32 (divider regs) 
--- > 1 (input reg of the divider)
-
 entity remui_vitis_hls_wrapper is
     generic (
         din0_width   : INTEGER :=32;

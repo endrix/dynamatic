@@ -195,20 +195,14 @@
   },
   {
     "name": "handshake.divsi",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string", "eq": "pipelined" }
-    ],
+    "parameters": [{ "name": "LATENCY", "type": "unsigned" }],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divsi --abstract-data -p latency=$LATENCY bitwidth=$BITWIDTH",
     "hdl": "smv"
   },
   {
     "name": "handshake.divui",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string" }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divui --abstract-data -p latency=$LATENCY impl='\"$IMPL\"' bitwidth=$BITWIDTH",
+    "parameters": [{ "name": "LATENCY", "type": "unsigned" }],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t divui --abstract-data -p latency=$LATENCY bitwidth=$BITWIDTH",
     "hdl": "smv"
   },
   {
@@ -260,11 +254,8 @@
   },
   {
     "name": "handshake.muli",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string" }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t muli --abstract-data -p latency=$LATENCY impl='\"$IMPL\"' bitwidth=$BITWIDTH",
+    "parameters": [{ "name": "LATENCY", "type": "unsigned" }],
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/smv/smv-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.smv -t muli --abstract-data -p latency=$LATENCY bitwidth=$BITWIDTH",
     "hdl": "smv"
   },
   {

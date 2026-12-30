@@ -219,10 +219,8 @@ def main():
     # Printing parameters for diagnostic purposes
     header = f"-- {args.name} : {args.type}({args.parameters})\n\n"
 
-    code = generate_code(args.name, args.type, parameters)
-
     with open(args.output, "w") as file:
-        print(header + code, file=file)
+        print(header + generate_code(args.name, args.type, parameters), file=file)
 
 
 if __name__ == "__main__":
