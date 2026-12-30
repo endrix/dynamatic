@@ -20,7 +20,7 @@ add_custom_target(
   run-espresso-tests
   COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG> --timeout 1500 --output-on-failure
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-  COMMENT "Run the unit tests of the logic minimizer."
+  COMMENT "Run the unit tests of Espresso."
   VERBATIM
   USES_TERMINAL
   DEPENDS espresso-unit-tests

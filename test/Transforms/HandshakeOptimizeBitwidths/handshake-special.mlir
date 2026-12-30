@@ -142,3 +142,81 @@ handshake.func @complexCycle(%arg0: <i8>, %arg1: <i16>, %arg2: <i24>, %bigIndex:
   %condTrue2, %condFalse2 = cond_br %cond, %mux2 : <i1>, <i32>
   end %condFalse2 : <i32>
 }
+
+// -----
+
+// The value goes through 30 if-else in the loop: a search that visits all paths
+// (2^30) does not terminate in a reasonable time
+
+// CHECK-LABEL:   handshake.func @cycleThroughBranches(
+// CHECK:           mux %{{.*}} {{\[}}%{{.*}}, %{{.*}}] : <i1>, [<i8>, <i8>] to <i8>
+// CHECK-COUNT-30:  merge %{{.*}}, %{{.*}} : <i8>
+// CHECK:           %{{.*}}, %[[EXIT:.*]] = cond_br %{{.*}}, %{{.*}} : <i1>, <i8>
+// CHECK:           %[[EXT:.*]] = extsi %[[EXIT]] : <i8> to <i32>
+// CHECK:           end %[[EXT]] : <i32>
+handshake.func @cycleThroughBranches(%arg0: <i8>, %index: <i1>, %cond: <i1>, %start: <>) -> (<i32>) {
+  %ext0 = extsi %arg0 : <i8> to <i32>
+  %val0 = mux %index [%ext0, %back] : <i1>, [<i32>, <i32>] to <i32>
+  %true0, %false0 = cond_br %cond, %val0 : <i1>, <i32>
+  %val1 = merge %true0, %false0 : <i32>
+  %true1, %false1 = cond_br %cond, %val1 : <i1>, <i32>
+  %val2 = merge %true1, %false1 : <i32>
+  %true2, %false2 = cond_br %cond, %val2 : <i1>, <i32>
+  %val3 = merge %true2, %false2 : <i32>
+  %true3, %false3 = cond_br %cond, %val3 : <i1>, <i32>
+  %val4 = merge %true3, %false3 : <i32>
+  %true4, %false4 = cond_br %cond, %val4 : <i1>, <i32>
+  %val5 = merge %true4, %false4 : <i32>
+  %true5, %false5 = cond_br %cond, %val5 : <i1>, <i32>
+  %val6 = merge %true5, %false5 : <i32>
+  %true6, %false6 = cond_br %cond, %val6 : <i1>, <i32>
+  %val7 = merge %true6, %false6 : <i32>
+  %true7, %false7 = cond_br %cond, %val7 : <i1>, <i32>
+  %val8 = merge %true7, %false7 : <i32>
+  %true8, %false8 = cond_br %cond, %val8 : <i1>, <i32>
+  %val9 = merge %true8, %false8 : <i32>
+  %true9, %false9 = cond_br %cond, %val9 : <i1>, <i32>
+  %val10 = merge %true9, %false9 : <i32>
+  %true10, %false10 = cond_br %cond, %val10 : <i1>, <i32>
+  %val11 = merge %true10, %false10 : <i32>
+  %true11, %false11 = cond_br %cond, %val11 : <i1>, <i32>
+  %val12 = merge %true11, %false11 : <i32>
+  %true12, %false12 = cond_br %cond, %val12 : <i1>, <i32>
+  %val13 = merge %true12, %false12 : <i32>
+  %true13, %false13 = cond_br %cond, %val13 : <i1>, <i32>
+  %val14 = merge %true13, %false13 : <i32>
+  %true14, %false14 = cond_br %cond, %val14 : <i1>, <i32>
+  %val15 = merge %true14, %false14 : <i32>
+  %true15, %false15 = cond_br %cond, %val15 : <i1>, <i32>
+  %val16 = merge %true15, %false15 : <i32>
+  %true16, %false16 = cond_br %cond, %val16 : <i1>, <i32>
+  %val17 = merge %true16, %false16 : <i32>
+  %true17, %false17 = cond_br %cond, %val17 : <i1>, <i32>
+  %val18 = merge %true17, %false17 : <i32>
+  %true18, %false18 = cond_br %cond, %val18 : <i1>, <i32>
+  %val19 = merge %true18, %false18 : <i32>
+  %true19, %false19 = cond_br %cond, %val19 : <i1>, <i32>
+  %val20 = merge %true19, %false19 : <i32>
+  %true20, %false20 = cond_br %cond, %val20 : <i1>, <i32>
+  %val21 = merge %true20, %false20 : <i32>
+  %true21, %false21 = cond_br %cond, %val21 : <i1>, <i32>
+  %val22 = merge %true21, %false21 : <i32>
+  %true22, %false22 = cond_br %cond, %val22 : <i1>, <i32>
+  %val23 = merge %true22, %false22 : <i32>
+  %true23, %false23 = cond_br %cond, %val23 : <i1>, <i32>
+  %val24 = merge %true23, %false23 : <i32>
+  %true24, %false24 = cond_br %cond, %val24 : <i1>, <i32>
+  %val25 = merge %true24, %false24 : <i32>
+  %true25, %false25 = cond_br %cond, %val25 : <i1>, <i32>
+  %val26 = merge %true25, %false25 : <i32>
+  %true26, %false26 = cond_br %cond, %val26 : <i1>, <i32>
+  %val27 = merge %true26, %false26 : <i32>
+  %true27, %false27 = cond_br %cond, %val27 : <i1>, <i32>
+  %val28 = merge %true27, %false27 : <i32>
+  %true28, %false28 = cond_br %cond, %val28 : <i1>, <i32>
+  %val29 = merge %true28, %false28 : <i32>
+  %true29, %false29 = cond_br %cond, %val29 : <i1>, <i32>
+  %val30 = merge %true29, %false29 : <i32>
+  %back, %exit = cond_br %cond, %val30 : <i1>, <i32>
+  end %exit : <i32>
+}

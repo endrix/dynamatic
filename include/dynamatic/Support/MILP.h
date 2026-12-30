@@ -92,6 +92,10 @@ public:
     model->optimize();
 
     switch (model->status) {
+    case CPSolver::NO_SOLUTION:
+      llvm::errs() << "The solver stopped before it found an integer solution! "
+                      "Try again with a longer timeout.\n";
+      return failure();
     case CPSolver::INFEASIBLE:
       llvm::errs() << "The model is infeasible!\n";
       return failure();

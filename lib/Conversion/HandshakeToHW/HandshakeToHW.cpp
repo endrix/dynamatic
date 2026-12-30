@@ -47,7 +47,6 @@
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <algorithm>
-#include <bitset>
 #include <cctype>
 #include <cstdint>
 #include <deque>
@@ -650,20 +649,14 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         // Determine the constant value based on the constant's return type
         // and convert it to a binary string value
         TypedAttr valueAttr = cstOp.getValueAttr();
-        std::string bitValue;
+        APInt value;
         if (isa<IntegerType>(cstType.getDataType())) {
-          APInt value = cast<mlir::IntegerAttr>(valueAttr).getValue();
-          for (unsigned i = bitwidth; i-- > 0;)
-            bitValue += value[i] ? '1' : '0';
+          value = cast<mlir::IntegerAttr>(valueAttr).getValue();
         } else if (isa<FloatType>(cstType.getDataType())) {
-          mlir::FloatAttr attr = cast<mlir::FloatAttr>(valueAttr);
-          APInt floatInt = attr.getValue().bitcastToAPInt();
+          value = cast<mlir::FloatAttr>(valueAttr).getValue().bitcastToAPInt();
 
           // We only support specific bitwidths for floating point numbers
-          bitValue = std::bitset<64>(floatInt.getZExtValue()).to_string();
-          if (floatInt.getBitWidth() == 32) {
-            bitValue = bitValue.substr(32);
-          } else if (floatInt.getBitWidth() != 64) {
+          if (bitwidth != 32 && bitwidth != 64) {
             cstOp.emitError() << "Constant has unsupported floating point "
                                  "bitwidth. Expected 32 or 64 but got "
                               << bitwidth << ".";
@@ -677,6 +670,9 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
           return;
         }
 
+        std::string bitValue =
+            llvm::toString(value, /*Radix=*/2, /*Signed=*/false);
+        bitValue.insert(0, bitwidth - bitValue.size(), '0');
         addString("VALUE", bitValue);
         addUnsigned("DATA_WIDTH", bitwidth);
       })

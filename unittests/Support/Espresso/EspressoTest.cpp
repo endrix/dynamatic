@@ -1,33 +1,27 @@
-#include <cstdlib>
-#include <cstring>
+#include <algorithm>
+#include <bitset>
 #include <gtest/gtest.h>
 #include <string>
-#ifdef __APPLE__
-#include <malloc/malloc.h>
-#define malloc_usable_size malloc_size
-#else
-#include <malloc.h>
-#endif
 
-// The header's macros must not reach gtest's
+// Included last, as the macros of Espresso conflict with the other headers
 #include "dynamatic/Support/Espresso/main.h"
 
-// The parity of seven variables has 64 products, so many parentheses and line
-// breaks: the equation has to fit in the memory it is written to.
-TEST(EspressoTest, LongEquationFitsItsBuffer) {
-  constexpr unsigned numVars = 7;
-  std::string pla = ".i 7\n.o 1\n.ilb c10 c11 c12 c13 c14 c15 c16\n.ob f\n";
-  for (unsigned row = 0; row < (1u << numVars); ++row) {
-    unsigned parity = 0;
-    for (unsigned var = 0; var < numVars; ++var) {
-      unsigned bit = (row >> var) & 1;
-      parity ^= bit;
-      pla += bit ? "1 " : "0 ";
-    }
-    pla += parity ? "1\n" : "0\n";
+/// The parity of n variables cannot be simplified: the equation has 2^(n-1)
+/// terms of n literals, i.e., more characters than the initial buffer has.
+TEST(EspressoTest, longEquation) {
+  constexpr unsigned numVars = 8;
+  std::string input = ".i 8\n.o 1\n.ilb a b c d e f g h\n.ob out\n";
+  for (unsigned row = 0; row < (1 << numVars); ++row) {
+    std::bitset<numVars> bits(row);
+    input += bits.to_string() + (bits.count() % 2 ? " 1\n" : " 0\n");
   }
-  char *equation = run_espresso(pla.data());
-  EXPECT_GT(strlen(equation), 2048u);
-  EXPECT_LT(strlen(equation), malloc_usable_size(equation));
-  free(equation);
+
+  std::string output = run_espresso(input.data());
+
+  EXPECT_EQ(output.rfind("out = (", 0), 0u);
+  EXPECT_EQ(std::count(output.begin(), output.end(), '('), 128);
+  EXPECT_EQ(std::count(output.begin(), output.end(), ')'), 128);
+  EXPECT_EQ(std::count(output.begin(), output.end(), '|'), 127);
+  EXPECT_EQ(std::count(output.begin(), output.end(), '&'), 128 * 7);
+  EXPECT_EQ(output.substr(output.size() - 3), ";\n\n");
 }

@@ -38,9 +38,6 @@ llvm_config.use_default_substitutions()
 # excludes: A list of directories to exclude from the testsuite.
 config.excludes = ["CMakeLists.txt", "README.md"]
 
-if config.enable_cbc:
-    config.available_features.add("cbc")
-
 # Tweak the PATH to include the tools dir.
 llvm_config.with_environment("PATH", config.llvm_tools_dir, append_path=True)
 

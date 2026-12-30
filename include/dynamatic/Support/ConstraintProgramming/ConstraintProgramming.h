@@ -205,7 +205,19 @@ TempConstr operator==(const QuadExpr &lhs, const QuadExpr &rhs);
 /// constraints/objectives.
 class CPSolver {
 public:
-  enum Status { OPTIMAL, NONOPTIMAL, INFEASIBLE, UNBOUNDED, UNKNOWN, ERROR };
+  enum Status {
+    OPTIMAL,
+    // The solver stopped early (e.g., on its timeout) with a solution that it
+    // has not proved optimal
+    NONOPTIMAL,
+    INFEASIBLE,
+    UNBOUNDED,
+    UNKNOWN,
+    ERROR,
+    // The solver stopped early before it found any integer solution: there are
+    // no values to read
+    NO_SOLUTION
+  };
   Status status = UNKNOWN;
 
   // LLVM Implementation of rtti functions like dyn_cast<>, isa<> needs these
@@ -260,6 +272,8 @@ public:
       return "OPTIMAL";
     if (status == NONOPTIMAL)
       return "NONOPTIMAL";
+    if (status == NO_SOLUTION)
+      return "NO_SOLUTION";
     if (status == INFEASIBLE)
       return "INFEASIBLE";
     if (status == UNBOUNDED)

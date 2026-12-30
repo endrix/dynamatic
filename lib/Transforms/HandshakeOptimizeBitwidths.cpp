@@ -313,10 +313,10 @@ static ChannelVal modBitWidth(const MinimalValue &extVal, unsigned targetWidth,
 }
 
 /// Recursive version of isOperandInCycle which includes an additional
-/// parameter to keep the answer for each operation already visited during
-/// backtracking, which is true while still backtracking through it. This avoids
-/// looping forever, and walking every path through a sequence of diamonds. See
-/// overload's documentation for more details.
+/// parameter to keep track of which operations were already visited during
+/// backtracking, and whether they are part of a cycle, to avoid looping forever
+/// and to visit each operation only once. See overload's documentation for more
+/// details.
 static bool isOperandInCycle(Value val, Value res,
                              DenseSet<Value> &mergedValues,
                              DenseMap<Operation *, bool> &visitedOps) {
@@ -329,8 +329,9 @@ static bool isOperandInCycle(Value val, Value res,
   if (!defOp)
     return false;
 
-  // Stop when reaching an operation that was already backtracked through
-  if (auto [it, isNewOp] = visitedOps.insert({defOp, true}); !isNewOp)
+  // Stop when reaching an operation that was already backtracked through. If we
+  // are still backtracking through it, then we just found a cycle
+  if (auto [it, isNewOp] = visitedOps.try_emplace(defOp, true); !isNewOp)
     return it->second;
 
   // Backtrack through operations that end up "forwarding" one of their
@@ -1442,6 +1443,7 @@ struct ArithShrUIFW : OpRewritePattern<handshake::ShRUIOp> {
         auto constant = handshake::ConstantOp::create(
             rewriter, op.getLoc(), op.getType(),
             rewriter.getZeroAttr(op.getType().getDataType()), constantControl);
+        // Replacing the shift erases it, so inherit its basic block before
         inheritBB(op, constant);
         rewriter.replaceOp(op, constant);
         return success();

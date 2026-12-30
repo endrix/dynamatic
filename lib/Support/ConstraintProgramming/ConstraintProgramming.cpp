@@ -59,9 +59,13 @@ mlir::LogicalResult CbcSoluParser::parseSolverOutput(StringRef soluFileName) {
       status = CPSolver::Status::INFEASIBLE;
     } else if (line.starts_with("Unbounded")) {
       status = CPSolver::Status::UNBOUNDED;
-    } else if (line.starts_with("Stopped on time") &&
-               // The values are then the relaxation's, not a solution
-               !line.contains("no integer solution")) {
+    } else if (line.starts_with("Stopped on") &&
+               line.contains("no integer solution")) {
+      // Example:
+      // "Stopped on time (no integer solution - continuous used) - ..."
+      // The values below are those of the LP relaxation
+      status = CPSolver::Status::NO_SOLUTION;
+    } else if (line.starts_with("Stopped on time")) {
       status = CPSolver::Status::NONOPTIMAL;
     } else {
       status = CPSolver::Status::UNKNOWN;
