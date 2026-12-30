@@ -365,11 +365,7 @@ def HandshakePlaceBuffers : Pass<"handshake-place-buffers"> {
     "The MILP solver. Choices are: 'gurobi', 'cbc'">,
     Option<"frequencies", "frequencies", "std::string", "",
     "Path to CSV-formatted file containing estimated transition frequencies "
-    "between basic blocks in the kernel. A function carrying a "
-    "'handshake.frequencies' attribute (an array of [srcBB, dstBB, "
-    "numTransitions, isBackedge] quadruplets) uses that instead, which lets "
-    "a module of several functions be placed in one run. Functions with no "
-    "basic-block annotations are skipped with a remark.">,
+    "between basic blocks in the kernel.">,
     Option<"timingModels", "timing-models", "std::string", "",
     "Path to JSON-formatted file containing timing models for dataflow "
     "components.">,
@@ -384,11 +380,6 @@ def HandshakePlaceBuffers : Pass<"handshake-place-buffers"> {
     "Timeout (in seconds) for the buffer placement MILP (0 for no timeout)">,
     Option<"dumpMILPModels", "dump-milp-models", "bool", "false",
     "If true, dump MILP models into a directory named 'buffer-placement'.">,
-    Option<"initSlots", "init-slots", "unsigned", "1",
-           "Slots the on-merges placement puts on every init output, opaque "
-           "and transparent each (fast token delivery's loop-condition inits; "
-           "one is enough where a function runs one token at a time, more is a "
-           "throughput depth for a pipelined loop)">,
     Option<"ftd", "ftd", "bool", "false",
     "If true, use FTD-specific CFDFC extraction and backedge "
     "identification.">,

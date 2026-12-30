@@ -123,22 +123,6 @@ void pls_label(pPLA PLA, FILE *fp) {
     }
 }
 
-/* Appends `s` to the equation `*output` of length `*length`, growing its
-   buffer of `*output_size` bytes first if it cannot hold it */
-static void eqn_append(char **output, size_t *output_size, size_t *length,
-                       const char *s) {
-  size_t len = strlen(s);
-  if (*length + len + 1 > *output_size) {
-    while (*length + len + 1 > *output_size)
-      *output_size *= 2;
-    *output = (char *)realloc(*output, *output_size);
-    if (*output == NULL)
-      fatal("out of memory in eqn_output");
-  }
-  memcpy(*output + *length, s, len + 1);
-  *length += len;
-}
-
 /*
     eqntott output mode -- output algebraic equations
 */
@@ -154,8 +138,15 @@ char *eqn_output(pPLA PLA) {
     fatal("Must have binary-valued function for EQNTOTT output mode");
   makeup_labels(PLA);
 
-  // Initial output size (eqn_append grows the buffer before it writes)
+  // Initial output size: room for every equation, since the checks below count
+  // neither the parentheses nor the line breaks
+  size_t cube_size = sizeof(" | ()");
+  for (var = 0; var < cube.num_binary_vars; var++)
+    cube_size += strlen(INLABEL(var)) + sizeof("\n    &!");
   size_t output_size = 1024;
+  for (i = 0; i < cube.part_size[cube.output]; i++)
+    output_size +=
+        strlen(OUTLABEL(i)) + sizeof(" = ;\n\n") + PLA->F->count * cube_size;
 
   char *output = (char *)malloc(output_size);
   if (output == NULL) {
@@ -168,8 +159,17 @@ char *eqn_output(pPLA PLA) {
   for (i = 0; i < cube.part_size[cube.output]; i++) {
     // printf("%s = ", OUTLABEL(i));
     char temp[256];
-    snprintf(temp, sizeof(temp), "%s = ", OUTLABEL(i));
-    eqn_append(&output, &output_size, &current_length, temp);
+    int temp_length = snprintf(temp, sizeof(temp), "%s = ", OUTLABEL(i));
+    current_length += temp_length;
+    // Check if buffer needs to be resized
+    if (current_length >= output_size) {
+      output_size *= 2;
+      output = (char *)realloc(output, output_size);
+      if (output == NULL) {
+        return NULL; // Memory reallocation failed
+      }
+    }
+    strcat(output, temp);
 
     col = strlen(OUTLABEL(i)) + 3;
     firstor = TRUE;
@@ -178,9 +178,9 @@ char *eqn_output(pPLA PLA) {
     foreach_set(PLA->F, last,
                 p) if (is_in_set(p, i + cube.first_part[cube.output])) {
       if (firstor)
-        eqn_append(&output, &output_size, &current_length, "("), col += 1;
+        strcat(output, "("), col += 1;
       else
-        eqn_append(&output, &output_size, &current_length, " | ("), col += 4;
+        strcat(output, " | ("), col += 4;
       firstor = FALSE;
       firstand = TRUE;
 
@@ -189,26 +189,35 @@ char *eqn_output(pPLA PLA) {
         if ((x = GETINPUT(p, var)) != DASH) {
           len = strlen(INLABEL(var));
           if (col + len > 72) {
-            eqn_append(&output, &output_size, &current_length, "\n    ");
+            strcat(output, "\n    ");
             col = 4;
           }
           if (!firstand) {
-            eqn_append(&output, &output_size, &current_length, "&");
+            strcat(output, "&");
             col += 1;
           }
           firstand = FALSE;
           if (x == ZERO) {
-            eqn_append(&output, &output_size, &current_length, "!");
+            strcat(output, "!");
             col += 1;
           }
-          eqn_append(&output, &output_size, &current_length, INLABEL(var));
+          strcat(output, INLABEL(var));
           col += len;
+          current_length += len + (x == ZERO ? 1 : 0) + (firstand ? 0 : 1);
+          // Check if buffer needs to be resized
+          if (current_length >= output_size) {
+            output_size *= 2;
+            output = (char *)realloc(output, output_size);
+            if (output == NULL) {
+              return NULL; // Memory reallocation failed
+            }
+          }
         }
       }
-      eqn_append(&output, &output_size, &current_length, ")");
+      strcat(output, ")");
       col += 1;
     }
-    eqn_append(&output, &output_size, &current_length, ";\n\n");
+    strcat(output, ";\n\n");
   }
   return output;
 }

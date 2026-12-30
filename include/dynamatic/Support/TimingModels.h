@@ -22,7 +22,6 @@
 #include "dynamatic/Support/LLVM.h"
 #include "dynamatic/Support/Utils/Utils.h"
 #include "llvm/ADT/StringMap.h"
-#include "llvm/ADT/StringSet.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/JSON.h"
 #include <functional>
@@ -89,20 +88,6 @@ public:
   /// documentation for more details.
   FailureOr<std::reference_wrapper<const M>> select(Operation *op) const {
     return select(getOpDatawidth(op));
-  }
-
-  /// The widest characterised bitwidth; fails only when there is no data
-  /// point at all. For a metric that does not grow with the bitwidth (a
-  /// unit's latency is its stage count, a generator parameter) the entry at
-  /// this bitwidth is the value for any wider operation too.
-  FailureOr<unsigned> widestBitwidth() const {
-    std::optional<unsigned> widest;
-    for (const auto &[width, m] : data)
-      if (!widest.has_value() || width > *widest)
-        widest = width;
-    if (!widest.has_value())
-      return failure();
-    return *widest;
   }
 };
 
@@ -242,22 +227,6 @@ public:
     double validDelay = 0.0;
     /// Delay of port's ready wire.
     double readyDelay = 0.0;
-    /// The valid and ready delays at every data width the model measured
-    /// them at (`validDelay` and `readyDelay` are the "1" entries): a
-    /// register's enable, or the select of a slot's multiplexer, fans out
-    /// over the data, so they grow with it.
-    BitwidthDepMetric<double> validDelays, readyDelays;
-
-    /// The data delay at `bitwidth`: the entry at the smallest width at or
-    /// above it; past the widest, the widest, which understates what the
-    /// width adds to a register's path (an enable's or a select's fan-out)
-    /// but does not leave the register out.
-    double dataDelayAt(unsigned bitwidth) const;
-    /// The valid delay at `bitwidth`, as `dataDelayAt`; `validDelay` when the
-    /// model has it at no width but "1".
-    double validDelayAt(unsigned bitwidth) const;
-    /// The ready delay at `bitwidth`, as `validDelayAt`.
-    double readyDelayAt(unsigned bitwidth) const;
   };
 
   /// Operation's latency and max frequency (as clock period)
@@ -279,11 +248,9 @@ public:
   /// Delay of ready wire.
   double readyDelay = 0.0;
 
-  /// Input ports' timing model: for a unit with registers, the delay from
-  /// an input port into one, its setup included (`inport`).
+  /// Input ports' timing model.
   PortModel inputModel;
-  /// Output ports' timing model: for a unit with registers, the delay from
-  /// one to an output port, its clock to output included (`outport`).
+  /// Output ports' timing model.
   PortModel outputModel;
 
   /// Combinational delay from any valid input to a ready output pin.
@@ -432,14 +399,6 @@ public:
   const TimingModel *getModel(StringRef timingModelKey) const;
 
   /// Returns the timing model corresponding to the operation, if any exists.
-  ///
-  /// An operation whose implementation was chosen before placement is looked
-  /// up under a key that names that implementation: the sequential divider and
-  /// multiplier (`hw.parameters` with `IMPL = "sequential"`, and `STEP`
-  /// multiplier bits a cycle) are `handshake.divui.sequential` and
-  /// `handshake.muli.sequential.<STEP>`, the way the floating-point units are
-  /// `handshake.addf.flopoco`. A variant the model does not hold falls back to
-  /// the entry for the implementation, then to the base entry.
   const TimingModel *getModel(Operation *op) const;
 
   /// Returns the operation's latency for a specific signal type, or failure
@@ -449,16 +408,6 @@ public:
   /// to return the real latency for those signal types too.
   FailureOr<double> getLatency(Operation *op, SignalType signalType,
                                double targetPeriod, unsigned pathId = 0) const;
-
-  /// Returns the operation's initiation interval in cycles: how often it
-  /// accepts a new set of operands. The model has no entry for it: the
-  /// units it describes accept one every cycle, and a sequential unit's
-  /// entry (keyed by its implementation) carries delays and latency only. A
-  /// unit whose implementation was chosen before placement and runs one
-  /// operation at a time (hw.parameters IMPL = "sequential") carries the
-  /// interval on the op, next to its latency, and that is the number
-  /// returned. Every other operation's interval is 1.
-  double getInitiationInterval(Operation *op) const;
 
   LogicalResult getInternalCombinationalDelay(Operation *op,
                                               SignalType signalType,
@@ -500,23 +449,9 @@ public:
   const SpecTimingModel *getSpecModel(Operation *op) const;
 
 private:
-  /// The entry of `baseName` at the size at or above `size`, the smallest
-  /// there is one for: a unit whose delays grow with a size is characterized
-  /// at several, each an entry `<baseName>.size.<N>`. Past the largest size
-  /// characterized, the largest entry, with a remark (once per key). Null
-  /// when `size` is zero -- the unit is not sized -- or the model carries no
-  /// sized entry for the name, so that the caller falls back to the plain
-  /// entry.
-  const TimingModel *getSizedModel(StringRef baseName, unsigned size,
-                                   Operation *op) const;
-
   /// Maps from an operation's timing key to their timing model.
   /// Timing keys are generated based on operation name and implementation
   llvm::StringMap<TimingModel> models;
-
-  /// The implementation keys getModel has already reported as missing, so
-  /// that the remark is emitted once per key and not once per query.
-  mutable llvm::StringSet<> reportedMissingImpls;
 
   /// Maps from an operation's timing key to their timing model.
   /// for operations which require more expressivity
