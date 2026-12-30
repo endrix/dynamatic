@@ -603,9 +603,11 @@ struct SimplifyKnownConditionBranch
 
       // Collect downstream branches using branchOutput as condition
       SmallVector<handshake::ConditionalBranchOp> toSimplify;
-      for (auto *user : branchOutput.getUsers()) {
-        if (auto br = dyn_cast<handshake::ConditionalBranchOp>(user)) {
-          if (br.getConditionOperand() == branchOutput)
+      // (once, even if they use it as data as well)
+      for (OpOperand &use : branchOutput.getUses()) {
+        if (auto br =
+                dyn_cast<handshake::ConditionalBranchOp>(use.getOwner())) {
+          if (&use == &br.getConditionOperandMutable())
             toSimplify.push_back(br);
         }
       }
