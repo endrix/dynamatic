@@ -59,14 +59,9 @@ mlir::LogicalResult CbcSoluParser::parseSolverOutput(StringRef soluFileName) {
       status = CPSolver::Status::INFEASIBLE;
     } else if (line.starts_with("Unbounded")) {
       status = CPSolver::Status::UNBOUNDED;
-    } else if (line.starts_with("Stopped on") &&
-               line.contains("(no integer solution")) {
-      // Example:
-      // "Stopped on time (no integer solution - continuous used) - ..."
-      // The values that follow are the continuous relaxation's, not a
-      // solution.
-      status = CPSolver::Status::NOSOLUTION;
-    } else if (line.starts_with("Stopped on time")) {
+    } else if (line.starts_with("Stopped on time") &&
+               // The values are then the relaxation's, not a solution
+               !line.contains("no integer solution")) {
       status = CPSolver::Status::NONOPTIMAL;
     } else {
       status = CPSolver::Status::UNKNOWN;
@@ -534,8 +529,7 @@ void GurobiSolver::optimize() {
     break;
   case GRB_SUBOPTIMAL:
   case GRB_TIME_LIMIT:
-    // Stopped on its time limit, Gurobi has a solution only if it found one.
-    status = model->get(GRB_IntAttr_SolCount) > 0 ? NONOPTIMAL : NOSOLUTION;
+    status = NONOPTIMAL;
     break;
   case GRB_UNBOUNDED:
   case GRB_INF_OR_UNBD:
@@ -716,11 +710,11 @@ static bool containsInvalid(StringRef filePath) {
 
 void CbcSolver::optimize() {
 
-  // Parallel MILP instances must not share files: neither two threads of a
-  // process nor two processes in one directory (e.g., lit tests).
-  std::string id = llvm::formatv(
-      "{0}_{1}", llvm::sys::Process::getProcessId(),
-      std::hash<std::thread::id>()(std::this_thread::get_id()));
+  // To make sure that parallel running MILP instances will generate different
+  // files, we append the name with the IDs of the current process and thread.
+  std::stringstream ss;
+  ss << llvm::sys::Process::getProcessId() << "_" << std::this_thread::get_id();
+  std::string id = ss.str();
 
   std::string lpFile = llvm::formatv("cbc_model_{0}_{1}.lp", id, modelCount);
   std::string solFile =

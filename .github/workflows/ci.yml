@@ -6,13 +6,13 @@ on:
   pull_request:
     paths-ignore:
       - 'docs/**'
-    branches: ["streamblocks"]
+    branches: ["main"]
     types: [opened, synchronize, reopened, ready_for_review]
   
   push:
     paths-ignore:
       - 'docs/**'
-    branches: ["streamblocks"]
+    branches: ["main"]
 
   # Allows to run this workflow manually from the Actions tab
   workflow_dispatch:
@@ -37,7 +37,7 @@ jobs:
           source /tmp/clang-format-venv/bin/activate
           pip install clang-format==$CLANG_FORMAT_VERSION
           clang-format --version
-          git fetch origin streamblocks --no-recurse-submodules
+          git fetch origin main --no-recurse-submodules
           git clang-format --diff FETCH_HEAD --extensions c,h,m,mm,cc,cp,cpp,c++,cxx,hh,hpp,hxx,inc
 
       - name: check-format-python
@@ -47,7 +47,7 @@ jobs:
           source venv/bin/activate
           pip install autopep8==2.3.2
           echo "Running autopep8..."
-          git fetch origin streamblocks --no-recurse-submodules
+          git fetch origin main --no-recurse-submodules
           git reset FETCH_HEAD
           FILES=$(comm -23 <(git ls-files '*.py' --modified | sort) <(git ls-files '*.py' --deleted | sort))
           STATUS=$?
@@ -67,11 +67,8 @@ jobs:
           deactivate
           exit $STATUS
 
-  # The integration tests build LLVM and run on a self-hosted runner that
-  # only the upstream repository has; on a fork the job would queue for ever
-  # and hold the workflow open, so it runs upstream only.
   integration:
-    if: github.repository == 'EPFL-LAP/dynamatic' && github.event.pull_request.draft == false
+    if: github.event.pull_request.draft == false
     runs-on: self-hosted
 
     steps:
