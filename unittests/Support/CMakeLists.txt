@@ -1,3 +1,3 @@
-add_subdirectory(BooleanLogic)
 add_subdirectory(ConstraintProgramming)
+add_subdirectory(Espresso)
 add_subdirectory(PropertyExpr)

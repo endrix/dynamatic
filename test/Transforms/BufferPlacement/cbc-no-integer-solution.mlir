@@ -2,6 +2,7 @@
 // integer solution: those of the relaxation, which are no placement. The
 // `cbc` here is a stand-in that says so, and notes the file it is given.
 //
+// REQUIRES: cbc
 // RUN: rm -rf %t && mkdir -p %t/bin
 // RUN: echo '#!/bin/sh' > %t/bin/cbc
 // RUN: echo 'echo $1 >> models; for last; do :; done; echo "Stopped on time (no integer solution - continuous used) - objective value -0.5" > $last' >> %t/bin/cbc
