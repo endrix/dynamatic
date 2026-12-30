@@ -752,9 +752,13 @@ static bool areEquivalent(Value lhs, Value rhs, Block *block,
              });
 }
 
-void ftd::simplifyGsaGates(SmallVector<Operation *> gates,
-                           function_ref<Value(Value)> getCfValue,
-                           function_ref<void(Operation *)> eraseGate) {
+/// Bypass the multiplexers of GSA gates that choose between two equivalent
+/// inputs. `getCfValue` returns the value a placeholder stands for, and any
+/// other value as it is. Two gates that read the same are not made one: each
+/// takes its own tokens, and a run of the function may take only one of them.
+static void simplifyGsaGates(SmallVector<Operation *> gates,
+                             function_ref<Value(Value)> getCfValue,
+                             function_ref<void(Operation *)> eraseGate) {
   auto erase = [&](Operation *gate) {
     *llvm::find(gates, gate) = nullptr;
     eraseGate(gate);
