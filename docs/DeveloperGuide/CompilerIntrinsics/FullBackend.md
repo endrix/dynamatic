@@ -312,10 +312,6 @@ For string parameters, only exact matches/differences are currently supported wi
 }
 ```
 
-A string parameter used as a generic of a VHDL component is written as a string literal in the instance's generic map (`generic map("ult", 8)`). The entity may declare the generic as a `string` (a predicate) or as a `std_logic_vector` (a bit string, such as the value of a constant).
-
-A string parameter used as a generic of a Verilog component is a bit string, the value of a constant, and is written as a sized binary literal of its length (`#(.VALUE(8'b00101010), .DATA_WIDTH(8))`), which is what the module's parameter is: `handshake_constant` drives it as it is. Unsized it would read as a decimal number. A Verilog component takes no predicate as a generic: the generators that need one take it on their command line.
-
 #### Backend parameters
 
 During component concretization, the backend injects extra *backend parameters* that are available for parameter substitution in addition to the parameters of the component being concretized. These parameters have reserved names which cannot be used by user-declared parameters in the RTL configuration file. All backend parameters are listed below.
@@ -440,8 +436,6 @@ The `arch-name` option, when present, must map to a string which overrides the d
 }
 ```
 
-One entity may have several architectures, each a component of its own: the four sequential dividers are one entity, `handshake_divider_sequential`, whose entries name the architectures `divui`, `divsi`, `remui` and `remsi`. The option is for VHDL components. Verilog has no architectures, and the Verilog emission writes the name in place of the module's, so an entry that sets it does not export to Verilog.
-
 #### `use-json-config`
 
 > [!NOTE]
@@ -524,8 +518,6 @@ We would need to name its data inputs `dataInputs_0` and `dataInputs_1` during i
 
 In both cases, the base name `dataInputs` is part of the specification of `handshake.mux`, the matching MLIR operation. Within the IR, these ports are always named following the `flat` convention: `dataInputs_0` and `dataInputs_1`. During RTL emission, they will be converted to the first hierarchical form by default, or left as is if the `io-kind` is explicitly set to `flat`.
 
-The convention holds for an array of one. A merge, a first, a mux, a control merge, a join or a blocker of a single input names it `ins_0`, and a fork of a single output names it `outs_0`: the index is what tells the emission that the port is an array's element, and the same name is what the units' modules define in every backend. A unit whose port is not an array names a lone operand `ins` and a lone result `outs` (a buffer, a fork's input, a control merge's data output).
-
 #### `io-signals`
 
 The backend has naming convention when it comes to signals part of the same dataflow channel. By default, if the channel name is `channel_name`, then all signal names will start with the channel name and be suffixed by a specific (possibly empty) string.
@@ -545,24 +537,6 @@ For example, the `handshake.mux` component could modify its empty-by-default dat
   "name": "handshake.mux",
   "generator": "/my/chisel/mux/generator $SIZE $DATA_WIDTH $SELECT_WIDTH",
   "io-signals": { "data": "_bits" }
-}
-```
-
-#### `no-extra-signals`
-
-A component's parameters usually show the channel types of the unit it implements, and a `dataflow` parameter's `extra-eq` constraint keeps a component written for plain channels away from a unit that carries an extra signal (the `spec` bit of a speculative region). Some units have no such parameter: a `handshake.source` has none at all, and a `handshake.constant` has its value and its width only.
-
-The `no-extra-signals` option, when present, must map to a boolean. When it is true, the component matches only a module none of whose channel or control ports carries an extra signal, whatever its parameters. The option is false by default.
-
-```json
-{
-  "name": "handshake.constant",
-  "parameters": [
-    { "name": "VALUE", "type": "string" },
-    { "name": "DATA_WIDTH", "type": "unsigned" }
-  ],
-  "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_constant.vhd",
-  "no-extra-signals": true
 }
 ```
 

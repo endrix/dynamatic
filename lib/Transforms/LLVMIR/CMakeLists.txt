@@ -5,8 +5,6 @@ set(LLVM_OPTIONAL_SOURCES
   CanonicalizeGEPs.cpp
 )
 
-# compile.sh and the tests name the plugins .so, on macOS too
-set(LLVM_PLUGIN_EXT ".so")
 
 # Link to required LLVM and Polly libraries
 add_llvm_pass_plugin(MemDepAnalysis

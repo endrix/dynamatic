@@ -225,30 +225,11 @@ LogicalResult HandshakePlaceBuffersPass::placeUsingMILP() {
   for (handshake::FuncOp funcOp : modOp.getOps<handshake::FuncOp>()) {
     auto info = FuncInfo(funcOp);
 
-    // A function without basic-block annotations has no control-flow graph
-    // for the MILP: no archs, no CFDFC to extract, and possibly no port names
-    // to build variable names from (a network of instances, for example).
-    // Its buffers are left as they are.
-    if (!hasBasicBlocks(funcOp)) {
-      funcOp->emitRemark()
-          << "function has no basic-block annotations, so the MILP has "
-             "nothing to optimize; its buffers are left as they are";
-      continue;
-    }
-
-    // Arch information (number of transitions between pairs of basic blocks):
-    // the function's own attribute first, so that a module holding several
-    // functions with different CFGs can be placed in one run; otherwise the
-    // CSV file from disk, which then applies to every function.
-    if (hasFrequenciesAttr(funcOp)) {
-      if (failed(readFrequenciesAttr(funcOp, info.archs)))
-        return failure();
-    } else if (frequencies.empty()) {
-      return funcOp->emitError()
-             << "no transition frequencies: pass a CSV file with the "
-                "'frequencies' option or set the '"
-             << FREQUENCIES_ATTR_NAME << "' attribute on the function";
-    } else if (failed(StdProfiler::readCSV(frequencies, info.archs))) {
+    // Read the CSV containing arch information (number of transitions between
+    // pairs of basic blocks) from disk. While the rest of this pass works if
+    // the module contains multiple functions, this only makes sense if the
+    // module has a single function
+    if (failed(StdProfiler::readCSV(frequencies, info.archs))) {
       return funcOp->emitError()
              << "Failed to read profiling information from CSV";
     }
@@ -329,11 +310,6 @@ LogicalResult HandshakePlaceBuffersPass::checkFuncInvariants(FuncInfo &info) {
 
     std::optional<unsigned> srcBB = opBlocks[&op];
     for (OpResult res : op.getResults()) {
-      // A result nothing uses has no transition to check; dereferencing its
-      // first user is a null dereference (a round of an esa actor holds the
-      // controller's accesses, whose results are not all used).
-      if (res.use_empty())
-        continue;
       Operation *user = *res.getUsers().begin();
       std::optional<unsigned> dstBB = opBlocks[user];
 
@@ -346,15 +322,6 @@ LogicalResult HandshakePlaceBuffersPass::checkFuncInvariants(FuncInfo &info) {
           /// NOTE: (lucas-rami) This is probably the start->end control channel
           /// which goes from the entry block to the exit block. This is fine in
           /// general so we let this pass without triggering a warning or error
-          continue;
-        }
-        if (isa<handshake::EndOp>(user)) {
-          // A function output produced inside a loop and handed straight to
-          // the end -- a streamed result, one token per iteration -- rather
-          // than routed to the exit block through branches the way a
-          // returned scalar is. The channel takes part in no cycle (the end
-          // has no outputs) and no CFDFC (the transition is not an arch), so
-          // the MILP only ever sees it as a plain timing path.
           continue;
         }
 
@@ -819,8 +786,7 @@ LogicalResult HandshakePlaceBuffersPass::placeWithoutUsingMILP() {
     for (auto initOp : funcOp.getOps<handshake::InitOp>()) {
       ChannelBufProps &resProps = channelProps[initOp->getResult(0)];
       if (resProps.maxTrans.value_or(1) >= 1) {
-        resProps.minTrans =
-            std::max(resProps.minTrans, static_cast<unsigned>(initSlots));
+        resProps.minTrans = std::max(resProps.minTrans, 1U);
       } else {
         initOp->emitWarning()
             << "Cannot place transparent buffer on init operation's output "
@@ -829,8 +795,7 @@ LogicalResult HandshakePlaceBuffersPass::placeWithoutUsingMILP() {
                "an invalid buffering.";
       }
       if (resProps.maxOpaque.value_or(1) >= 1) {
-        resProps.minOpaque =
-            std::max(resProps.minOpaque, static_cast<unsigned>(initSlots));
+        resProps.minOpaque = std::max(resProps.minOpaque, 1U);
       } else {
         initOp->emitWarning()
             << "Cannot place opaque buffer on init operation's output due to "
@@ -841,19 +806,12 @@ LogicalResult HandshakePlaceBuffersPass::placeWithoutUsingMILP() {
 
     // Place the minimal number of buffers (as specified by the buffering
     // constraints on each channel) for each channel, deducting internal unit
-    // buffers at the same time. A minimum on the total number of slots that
-    // the opaque and transparent minimums do not already meet is made up with
-    // transparent slots: that is the slot set-buffering-properties asks for
-    // in front of every LSQ access, which the MILP placers honour and this
-    // one used to drop, leaving the allocation-to-access lag on the loop.
+    // buffers at the same time
     BufferPlacement placement;
     for (auto &[channel, props] : channelProps) {
       PlacementResult result;
       result.numOneSlotDV = props.minOpaque;
       result.numOneSlotR = props.minTrans;
-      unsigned minimum = props.minOpaque + props.minTrans;
-      if (props.minSlots > minimum)
-        result.numOneSlotR += props.minSlots - minimum;
       placement[channel] = result;
     }
 
