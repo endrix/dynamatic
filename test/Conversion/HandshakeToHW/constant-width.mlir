@@ -10,7 +10,7 @@
 // CHECK: hw.parameters = {DATA_WIDTH = 65 : ui32, VALUE = "11111111111111111111111111111111111111111111111111111111111111111"}
 // And the width that always worked.
 // CHECK: hw.parameters = {DATA_WIDTH = 8 : ui32, VALUE = "00101010"}
-handshake.func @wide(%start: !handshake.control<>, ...) -> (!handshake.channel<i65>, !handshake.channel<i65>, !handshake.channel<i8>, !handshake.control<>) attributes {argNames = ["start"], resNames = ["a", "b", "c", "end"]} {
+handshake.func @wide(%start: !handshake.control<>) -> (!handshake.channel<i65>, !handshake.channel<i65>, !handshake.channel<i8>, !handshake.control<>) attributes {argNames = ["start"], resNames = ["a", "b", "c", "end"]} {
   %f:4 = fork [4] %start : <>
   %a = constant %f#0 {value = 4096 : i65} : <>, <i65>
   %b = constant %f#1 {value = -1 : i65} : <>, <i65>

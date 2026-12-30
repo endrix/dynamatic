@@ -31,10 +31,11 @@ def Synth_Dialect : Dialect {
   }];
 
   let hasConstantMaterializer = 1;
-  // Inherent attributes (e.g., the latch type of synth.latch) are stored as
-  // properties. LLVM 22 prints them in `attr-dict` without being asked; newer
-  // LLVMs need `let useStrictPropertiesInAssemblyFormat = 0;` here for that, a
-  // field that LLVM 22 does not have.
+  // Keep printing inherent attributes in `attr-dict` (e.g., the latch type of
+  // synth.latch), as before properties became mandatory.
+  // FIXME: This option is deprecated: bind the inherent attributes in the
+  // assembly formats or use `prop-dict` instead.
+  // let useStrictPropertiesInAssemblyFormat = 0; (LLVM 22 has no such field)
 }
 
 include "dynamatic/Dialect/Synth/SynthOps.td"

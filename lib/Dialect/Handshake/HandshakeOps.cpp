@@ -41,10 +41,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/ErrorHandling.h"
-#include <algorithm>
-#include <array>
 #include <cassert>
-#include <map>
 
 using namespace mlir;
 using namespace dynamatic;
@@ -704,93 +701,6 @@ LogicalResult FuncOp::verify() {
   return success();
 }
 
-//===----------------------------------------------------------------------===//
-// QueueOp
-//===----------------------------------------------------------------------===//
-
-/// Looks up one of the occupancy signals on a channel, checking that it runs
-/// in the direction that makes sense for it.
-static std::optional<handshake::ExtraSignal>
-findOccupancySignal(ChannelType channel, StringRef name, bool downstream) {
-  for (const handshake::ExtraSignal &extra : channel.getExtraSignals())
-    if (extra.name == name && extra.downstream == downstream)
-      return extra;
-  return std::nullopt;
-}
-
-std::optional<handshake::ExtraSignal> QueueOp::getSizeSignal() {
-  return findOccupancySignal(cast<ChannelType>(getOuts().getType()), kSizeName,
-                             /*downstream=*/true);
-}
-
-std::optional<handshake::ExtraSignal> QueueOp::getSpaceSignal() {
-  return findOccupancySignal(cast<ChannelType>(getIns().getType()), kSpaceName,
-                             /*downstream=*/false);
-}
-
-LogicalResult QueueOp::verify() {
-  auto insType = cast<ChannelType>(getIns().getType());
-  auto outsType = cast<ChannelType>(getOuts().getType());
-
-  // A queue carries tokens through unchanged; only the occupancy signals
-  // differ between its two sides.
-  if (insType.getDataType() != outsType.getDataType())
-    return emitOpError("passes tokens through unchanged, so its input and "
-                       "output data types must match, but got ")
-           << insType.getDataType() << " and " << outsType.getDataType();
-
-  unsigned width = getOccupancyWidth();
-  auto checkWidth = [&](const handshake::ExtraSignal &extra,
-                        StringRef what) -> LogicalResult {
-    if (extra.getBitWidth() != width)
-      return emitOpError()
-             << "'" << what << "' counts from 0 to " << getNumSlots()
-             << " inclusive, which needs " << width << " bits, but it is "
-             << extra.getBitWidth() << " wide";
-    return success();
-  };
-
-  if (auto size = getSizeSignal())
-    if (failed(checkWidth(*size, kSizeName)))
-      return failure();
-  if (auto space = getSpaceSignal())
-    if (failed(checkWidth(*space, kSpaceName)))
-      return failure();
-
-  // A signal carried in the wrong direction is almost certainly a mistake
-  // rather than an unrelated signal that happens to share the name: `size` is
-  // published by the queue to whoever reads from it, `space` back to whoever
-  // writes.
-  if (findOccupancySignal(insType, kSizeName, /*downstream=*/true) ||
-      findOccupancySignal(outsType, kSpaceName, /*downstream=*/false))
-    return emitOpError("'size' belongs on the output channel and 'space' on "
-                       "the input channel; they are published in opposite "
-                       "directions");
-
-  // The tokens held at reset are the queue's contents like any other: no more
-  // than it has slots, and each of the type it carries, exactly. A literal of
-  // another width or kind is refused rather than converted here: the producer
-  // of the IR knows how its source language converts, this op does not.
-  if (ArrayAttr tokens = getInitialTokensAttr()) {
-    if (tokens.size() > getNumSlots())
-      return emitOpError() << "holds " << tokens.size()
-                           << " initial tokens but has " << getNumSlots()
-                           << " slots";
-    Type dataType = insType.getDataType();
-    for (auto [idx, token] : llvm::enumerate(tokens)) {
-      auto typed = dyn_cast<TypedAttr>(token);
-      if (!typed || !isa<IntegerAttr, FloatAttr>(token) ||
-          typed.getType() != dataType)
-        return emitOpError() << "initial token #" << idx << " (" << token
-                             << ") is not an integer or float attribute of "
-                                "the channel's data type "
-                             << dataType;
-    }
-  }
-
-  return success();
-}
-
 LogicalResult BufferOp::verify() {
   // this is additional verification
   // so both attributes have already been verified as present
@@ -930,18 +840,7 @@ ParseResult FuncOp::parse(OpAsmParser &parser, OperationState &result) {
   // The arguments, named by their SSA names
   // Example: `(%a: <i32>, %start: <>)`
   SmallVector<OpAsmParser::Argument> args;
-  bool hasEllipsis = false;
   auto parseArg = [&]() -> ParseResult {
-    // The signature used to be printed as a variadic function's. A trailing
-    // `...` is still accepted, and ignored; it is never printed
-    // Example: `(%a: <i32>, %start: <>, ...)`
-    if (hasEllipsis)
-      return parser.emitError(parser.getCurrentLocation(),
-                              "expected no argument after '...'");
-    if (succeeded(parser.parseOptionalEllipsis())) {
-      hasEllipsis = true;
-      return success();
-    }
     OpAsmParser::Argument &arg = args.emplace_back();
     // A function without a body has no SSA names
     // Example: `%a`
@@ -1142,7 +1041,7 @@ bool ConditionalBranchOp::isControl() {
 
 LogicalResult ConstantOp::inferReturnTypes(
     MLIRContext *context, std::optional<Location> location, ValueRange operands,
-    DictionaryAttr attributes, mlir::OpaqueProperties properties,
+    DictionaryAttr attributes, ::mlir::OpaqueProperties properties,
     mlir::RegionRange regions,
     SmallVectorImpl<mlir::Type> &inferredReturnTypes) {
   ConstantOp::Adaptor adaptor(operands, attributes, properties, regions);
@@ -1208,32 +1107,6 @@ LogicalResult InstanceOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
              << getResult(i).getType() << " for result number " << i;
 
   return success();
-}
-
-/// The instantiated function, when the symbol resolves.
-static handshake::FuncOp lookupInstantiated(InstanceOp op) {
-  return SymbolTable::lookupNearestSymbolFrom<handshake::FuncOp>(
-      op, op.getModuleAttr());
-}
-
-/// An instance's ports are named after the instantiated function's, which is
-/// what the buffer placement MILP needs to name the channels around it. An
-/// instance whose callee cannot be found or has no port names falls back to
-/// positional names.
-std::string InstanceOp::getOperandName(unsigned idx) {
-  assert(idx < getNumOperands() && "index too high");
-  if (handshake::FuncOp callee = lookupInstantiated(*this))
-    if (ArrayAttr names = callee.getArgNames(); names && idx < names.size())
-      return cast<StringAttr>(names[idx]).str();
-  return "in" + std::to_string(idx);
-}
-
-std::string InstanceOp::getResultName(unsigned idx) {
-  assert(idx < getNumResults() && "index too high");
-  if (handshake::FuncOp callee = lookupInstantiated(*this))
-    if (ArrayAttr names = callee.getResNames(); names && idx < names.size())
-      return cast<StringAttr>(names[idx]).str();
-  return "out" + std::to_string(idx);
 }
 
 FunctionType InstanceOp::getModuleType() {
@@ -2411,7 +2284,7 @@ void UnbundleOp::print(OpAsmPrinter &p) {
 
 LogicalResult UnbundleOp::inferReturnTypes(
     MLIRContext *context, std::optional<Location> location, ValueRange operands,
-    DictionaryAttr attributes, mlir::OpaqueProperties properties,
+    DictionaryAttr attributes, ::mlir::OpaqueProperties properties,
     mlir::RegionRange regions,
     SmallVectorImpl<mlir::Type> &inferredReturnTypes) {
 
@@ -2445,7 +2318,7 @@ LogicalResult UnbundleOp::verify() {
 LogicalResult
 CmpFOp::inferReturnTypes(MLIRContext *context, std::optional<Location> location,
                          ValueRange operands, DictionaryAttr attributes,
-                         mlir::OpaqueProperties properties,
+                         ::mlir::OpaqueProperties properties,
                          mlir::RegionRange regions,
                          SmallVectorImpl<mlir::Type> &inferredReturnTypes) {
   OpBuilder builder(context);
@@ -2467,7 +2340,7 @@ CmpFOp::inferReturnTypes(MLIRContext *context, std::optional<Location> location,
 LogicalResult
 CmpIOp::inferReturnTypes(MLIRContext *context, std::optional<Location> location,
                          ValueRange operands, DictionaryAttr attributes,
-                         mlir::OpaqueProperties properties,
+                         ::mlir::OpaqueProperties properties,
                          mlir::RegionRange regions,
                          SmallVectorImpl<mlir::Type> &inferredReturnTypes) {
   OpBuilder builder(context);

@@ -33,10 +33,11 @@ def HWDialect : Dialect {
   let hasConstantMaterializer = 1;
   let useDefaultTypePrinterParser = 1;
 
-  // Inherent attributes are stored as properties, which is the default. LLVM 22
-  // prints them in `attr-dict` without being asked; newer LLVMs need
-  // `let useStrictPropertiesInAssemblyFormat = 0;` here for that, a field that
-  // LLVM 22 does not have.
+  // Keep printing inherent attributes in `attr-dict` (e.g., the visibility of
+  // hw.module), as before properties became mandatory.
+  // FIXME: This option is deprecated: bind the inherent attributes in the
+  // assembly formats or use `prop-dict` instead.
+  // let useStrictPropertiesInAssemblyFormat = 0; (LLVM 22 has no such field)
 
   let extraClassDeclaration = [{
     /// Register all HW types.
