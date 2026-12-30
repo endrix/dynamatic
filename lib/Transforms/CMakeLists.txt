@@ -5,6 +5,7 @@ add_dynamatic_library(DynamaticTransforms
   ForceMemoryInterface.cpp
   FuncMaximizeSSA.cpp
   FuncMergeReturns.cpp
+  FuncSetArgNames.cpp
   ConsumeProducerOutputAttrMarker.cpp
   HandshakeCanonicalize.cpp
   HandshakeDeactivateMemDependencies.cpp
@@ -43,9 +44,9 @@ add_dynamatic_library(DynamaticTransforms
   MLIRTransformUtils
   DynamaticSupport
   DynamaticAnalysis
+  libclang
 )
 
 add_subdirectory(BufferPlacement)
-add_subdirectory(ParallelRegions)
 add_subdirectory(ResourceSharing)
 add_subdirectory(LLVMIR)

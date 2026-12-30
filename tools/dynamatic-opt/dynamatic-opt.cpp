@@ -13,7 +13,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "dynamatic/Frontend/Passes.h"
 #include "dynamatic/InitAllDialects.h"
 #include "dynamatic/InitAllPasses.h"
 #include "experimental/InitAllPasses.h"
@@ -33,19 +32,9 @@
 #include "experimental/xls/InitAllPasses.h"
 #endif // DYNAMATIC_ENABLE_XLS
 
-// Experimental test pass, no public header.
-namespace dynamatic {
-namespace experimental {
-namespace test {
-void registerTestFtdExitMerges();
-} // namespace test
-} // namespace experimental
-} // namespace dynamatic
-
 void registerTestPasses() {
   dynamatic::test::registerPasses();
   dynamatic::experimental::test::registerPasses();
-  dynamatic::experimental::test::registerTestFtdExitMerges();
 }
 
 int main(int argc, char **argv) {
@@ -62,8 +51,6 @@ int main(int argc, char **argv) {
   // Register specific dialects and passes we want
   dynamatic::registerAllDialects(registry);
   dynamatic::registerAllPasses();
-  // The C frontend's libclang passes, which registerAllPasses() leaves out.
-  dynamatic::registerFrontendPasses();
   dynamatic::tutorials::registerAllPasses();
   dynamatic::experimental::registerAllPasses();
   registerTestPasses();
