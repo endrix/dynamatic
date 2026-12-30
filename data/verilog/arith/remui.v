@@ -91,7 +91,7 @@ module remui_vitis_hls_wrapper #(
     wire [DATA_TYPE-1:0] sig_quot;
     wire [DATA_TYPE-1:0] sig_remd;
 
-    remui_urem_div #(
+    dynamatic_units_urem_32ns_32ns_32_36_1_div #(
         .in0_WIDTH(DATA_TYPE),
         .in1_WIDTH(DATA_TYPE),
         .out_WIDTH(DATA_TYPE)
@@ -107,7 +107,7 @@ module remui_vitis_hls_wrapper #(
 
 endmodule
 
-module remui_urem_div #(
+module dynamatic_units_urem_32ns_32ns_32_36_1_div #(
     parameter in0_WIDTH = 32,
     parameter in1_WIDTH = 32,
     parameter out_WIDTH = 32
@@ -131,7 +131,7 @@ module remui_urem_div #(
     wire [in1_WIDTH-1:0] divisor_u  = divisor0;
 
     // Instantiate core divider
-    remui_urem_div_u #(
+    dynamatic_units_urem_32ns_32ns_32_36_1_div_u #(
         .in0_WIDTH(in0_WIDTH),
         .in1_WIDTH(in1_WIDTH),
         .out_WIDTH(out_WIDTH)
@@ -163,7 +163,7 @@ module remui_urem_div #(
 
 endmodule
 
-module remui_urem_div_u #(
+module dynamatic_units_urem_32ns_32ns_32_36_1_div_u #(
     parameter in0_WIDTH = 32,
     parameter in1_WIDTH = 32,
     parameter out_WIDTH = 32

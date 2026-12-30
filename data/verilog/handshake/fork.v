@@ -1,8 +1,7 @@
 `timescale 1ns/1ps
 module fork_type #(
 	parameter SIZE = 2,
-	parameter DATA_TYPE = 32,
-	parameter PHASE_FORM = 1
+	parameter DATA_TYPE = 32
 )(
 	input  clk,
 	input  rst,
@@ -17,8 +16,7 @@ module fork_type #(
 );
 
   fork_dataless #(
-    .SIZE(SIZE),
-    .PHASE_FORM(PHASE_FORM)
+    .SIZE(SIZE)
   ) control (
     .clk        (clk        ),
     .rst        (rst        ),
