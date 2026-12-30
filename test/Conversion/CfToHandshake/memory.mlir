@@ -102,7 +102,7 @@ func.func @forwardLoadToBB(%arg0 : i1, %arg1 : index, %arg2: memref<4xi32>) {
 // CHECK:           %[[VAL_9]] = constant %[[VAL_22]] {handshake.bb = 1 : ui32, value = 1 : i32} : <>, <i32>
 // CHECK:           %[[VAL_2]], %[[VAL_24:.*]] = load{{\[}}%[[VAL_21]]] %[[VAL_0]] {handshake.bb = 1 : ui32} : <i32>, <i32>, <i32>, <i32>
 // CHECK:           %[[VAL_10]], %[[VAL_11]] = store{{\[}}%[[VAL_21]]] %[[VAL_24]] {handshake.bb = 1 : ui32} : <i32>, <i32>, <i32>, <i32>
-// CHECK:           %[[VAL_6]] = merge %[[VAL_22]], %[[VAL_25:.*]] {handshake.bb = 3 : ui32} : <>
+// CHECK:           %[[VAL_6]] = merge %[[VAL_22]], %[[VAL_25:.*]] {handshake.bb = 2 : ui32} : <>
 // CHECK:           %[[VAL_26:.*]] = merge %[[VAL_20]] {handshake.bb = 2 : ui32} : <i32>
 // CHECK:           %[[VAL_25]], %[[VAL_27:.*]] = control_merge {{\[}}%[[VAL_18]]]  {handshake.bb = 2 : ui32} : [<>] to <>, <i1>
 // CHECK:           %[[VAL_3]] = constant %[[VAL_25]] {handshake.bb = 2 : ui32, value = 1 : i32} : <>, <i32>

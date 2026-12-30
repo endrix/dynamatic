@@ -33,19 +33,6 @@
 
 namespace dynamatic {
 
-/// Converts a func-level type to its Handshake-level equivalent. Returns
-/// `nullptr` for unsupported types.
-mlir::Type channelifyType(mlir::Type type);
-
-/// Determines whether a memref type is suitable for conversion, emitting an
-/// error at the location if it is not.
-bool isValidMemrefType(mlir::Location loc, mlir::MemRefType type);
-
-/// Erases the blocks that no path reaches in every function of the module.
-/// They have no control token and no predecessor to take their arguments from,
-/// so they must be gone before anything looks at the CFG.
-void eraseUnreachableBlocksOfFunctions(mlir::ModuleOp modOp);
-
 /// Lowers all func-level functions of the module to Handshake functions, in
 /// order, with `translateFunc`, which must leave the func-level function in
 /// place. Memory globals and __init functions (which only declare the outputs

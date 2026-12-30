@@ -60,9 +60,7 @@
 #include "mlir/IR/BuiltinDialect.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/IRMapping.h"
-#include "mlir/IR/PatternMatch.h"
 #include "mlir/IR/RegionGraphTraits.h"
-#include "mlir/Transforms/RegionUtils.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/SetVector.h"
@@ -76,7 +74,9 @@ using namespace dynamatic;
 // Helper functions
 //===----------------------------------------------------------------------===//
 
-Type dynamatic::channelifyType(Type type) {
+/// Converts a func-level type to its Handshake-level equivalent. Returns
+/// `nullptr` for unsupported types.
+static Type channelifyType(Type type) {
   return llvm::TypeSwitch<Type, Type>(type)
       .Case<IndexType, IntegerType, FloatType>(
           [](auto type) { return handshake::ChannelType::get(type); })
@@ -91,7 +91,8 @@ Type dynamatic::channelifyType(Type type) {
       .Default([](auto type) { return nullptr; });
 }
 
-bool dynamatic::isValidMemrefType(Location loc, MemRefType type) {
+/// Determines whether a memref type is suitable for conversion.
+static bool isValidMemrefType(Location loc, MemRefType type) {
   if (type.getNumDynamicDims() != 0 || type.getShape().size() != 1) {
     emitError(loc) << "memref's must be both statically sized and "
                       "unidimensional.";
@@ -627,13 +628,6 @@ LogicalResult CfToHandshakeTranslator::translateIndexCast(Operation *op) {
   };
   unsigned srcWidth = getWidth(op->getOperand(0).getType());
   unsigned dstWidth = getWidth(op->getResult(0).getType());
-  // An index is as wide as an i32 here, so a cast between the two changes no
-  // bit: it is its operand. The verifier refuses a truncation from a width to
-  // itself
-  if (srcWidth == dstWidth) {
-    valueMap.map(op->getResult(0), valueMap.lookup(op->getOperand(0)));
-    return success();
-  }
   Type dstType = handshake::ChannelType::get(builder.getIntegerType(dstWidth));
 
   SmallVector<Value> operands = lookup(op->getOperands());
@@ -862,22 +856,7 @@ LogicalResult CfToHandshakeTranslator::translateCall(func::CallOp callOp) {
   SmallVector<NamedAttribute> parameters;
 
   if (auto calledHandshakeFuncOp = dyn_cast<handshake::FuncOp>(callee)) {
-    // The callee was translated before this call. A placeholder keeps its
-    // role-named arguments as its argument names; a plain function does not and
-    // is refused, as it is below when it comes after the call
-    auto hasRole = [](Attribute attr) {
-      StringRef name = cast<StringAttr>(attr).getValue();
-      return name.starts_with("input_") || name.starts_with("output_") ||
-             name.starts_with("parameter_");
-    };
-    ArrayAttr argNames = calledHandshakeFuncOp.getArgNames();
-    if (!argNames || llvm::none_of(argNames, hasRole)) {
-      return callOp->emitError()
-             << "call to '" << calledHandshakeFuncOp.getName()
-             << "': lowered before the call and not a placeholder module; "
-                "only a function whose arguments are named input_*, output_* "
-                "or parameter_* can be called as an instance";
-    }
+    // Regular call to an already translated function
     operands = lookup(callOp.getOperands());
     llvm::append_range(resultTypes,
                        calledHandshakeFuncOp.getFunctionType().getResults());
@@ -895,11 +874,7 @@ LogicalResult CfToHandshakeTranslator::translateCall(func::CallOp callOp) {
           calledFuncOp.getArgAttrOfType<StringAttr>(i, "handshake.arg_name");
       if (!nameAttr || nameAttr.getValue().empty()) {
         return callOp->emitError()
-               << "call to '" << calledFuncOp.getSymName() << "': argument "
-               << i
-               << " has no 'handshake.arg_name' attribute; only a function "
-                  "whose arguments are named input_*, output_* or "
-                  "parameter_* can be called as an instance";
+               << "placeholder argument " << i << " has no name";
       }
       StringRef name = nameAttr.getValue();
       Value operand = callOp.getOperand(i);
@@ -931,16 +906,13 @@ LogicalResult CfToHandshakeTranslator::translateCall(func::CallOp callOp) {
             builder.getStringAttr(name.drop_front(strlen("parameter_"))),
             cstOp.getValue());
       } else {
-        return callOp->emitError()
-               << "call to '" << calledFuncOp.getSymName() << "': argument "
-               << i << " is named '" << name
-               << "', which is not input_*, output_* or parameter_*";
+        return callOp->emitError() << "placeholder argument " << i
+                                   << " does not follow the naming convention";
       }
     }
     if (outputIndices.empty()) {
       return callOp->emitError()
-             << "call to '" << calledFuncOp.getSymName()
-             << "': a placeholder function needs at least one output_ "
+             << "placeholder functions must have at least one output_ "
                 "argument";
     }
 
@@ -1026,10 +998,8 @@ LogicalResult CfToHandshakeTranslator::createMemInterfaces() {
   if (retBlocks.size() == 1) {
     ctrlEnd = blockCtrl[retBlocks.front()];
   } else {
-    // Merge the control signals of all blocks with a return. The merge belongs
-    // to the "fake block" of several returns, like the function's end (see
-    // `createEnd`); it is only created in the last of these blocks for want of
-    // a better place
+    // Merge the control signals of all blocks with a return, at the beginning
+    // of the last of these blocks
     SmallVector<Value> controls;
     for (Block *block : retBlocks)
       controls.push_back(blockCtrl[block]);
@@ -1037,7 +1007,7 @@ LogicalResult CfToHandshakeTranslator::createMemInterfaces() {
     builder.setInsertionPointToStart(stagingBlock[lastRetBlock]);
     auto mergeOp = handshake::MergeOp::create(
         builder, lastRetBlock->getTerminator()->getLoc(), controls);
-    setBB(mergeOp, blockID.size());
+    setBB(mergeOp, blockID[lastRetBlock]);
     ctrlEnd = mergeOp.getResult();
   }
 
@@ -1100,12 +1070,13 @@ void CfToHandshakeTranslator::createEnd() {
 
   // Returns are ordered by their block in the func-level function. When
   // identifying basic blocks, the end node is either put in the same block as
-  // the function's single return statement (which need not be the last block)
-  // or, in the case of multiple return statements, it is put in a "fake block"
-  // along with the merges that feed it its data inputs. This is the rule of
-  // `getReturnBlocks`, which the readers of the tag share
+  // the function's single return statement or, in the case of multiple return
+  // statements, it is put in a "fake block" along with the merges that feed it
+  // its data inputs
   llvm::stable_sort(returns, llvm::less_first());
-  unsigned exitBlockID = getReturnBlocks(cfFunc.getBody()).exitBlockID;
+  size_t exitBlockID = blockID.size();
+  if (returns.size() == 1)
+    exitBlockID -= 1;
 
   // The terminator's operands are, in order
   // 1. the original function's results
@@ -1161,14 +1132,6 @@ void CfToHandshakeTranslator::createEnd() {
 // lowerCfToHandshake
 //===----------------------------------------------------------------------===//
 
-void dynamatic::eraseUnreachableBlocksOfFunctions(ModuleOp modOp) {
-  IRRewriter rewriter(modOp.getContext());
-  for (auto funcOp : modOp.getOps<func::FuncOp>()) {
-    if (!funcOp.isExternal())
-      (void)mlir::eraseUnreachableBlocks(rewriter, funcOp.getBody());
-  }
-}
-
 LogicalResult dynamatic::lowerFuncsToHandshake(
     ModuleOp modOp, function_ref<LogicalResult(func::FuncOp)> translateFunc) {
   // Translate all functions in order. __init functions only declare the
@@ -1197,8 +1160,6 @@ LogicalResult dynamatic::lowerFuncsToHandshake(
 
 LogicalResult dynamatic::lowerCfToHandshake(ModuleOp modOp,
                                             NameAnalysis &namer) {
-  eraseUnreachableBlocksOfFunctions(modOp);
-
   // The translation relies on all live-ins of each block being passed through
   // block arguments, which become merge-like operations
   SSAMaximizationStrategy strategy;
