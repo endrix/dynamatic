@@ -76,7 +76,7 @@ struct BoolExpression {
   //---------Generating Truth Table For any Boolean Expression-----------
 
   /// Evaluates a Boolean Expression baed on a cerain setting on the variables
-  bool evaluate(std::map<std::string, bool> row);
+  bool evaluate(const std::map<std::string, bool> &row);
 
   /// Generates the truth table for any BooleanExpression by evaluating each
   /// row in it

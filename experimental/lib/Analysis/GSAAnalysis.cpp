@@ -507,8 +507,9 @@ void experimental::gsa::GSAAnalysis::convertPhiToGamma(
               getPathExpression(path, blocksWithConditionInPath, bi);
           phiInputCondition =
               BoolExpression::boolOr(condition, phiInputCondition);
-          phiInputCondition = phiInputCondition->boolMinimize();
         }
+        // Once, after the last path: a table has a row per combination
+        phiInputCondition = phiInputCondition->boolMinimizeSop();
 
         // Associate the expression to the phi operand
         expressionsList.emplace_back(phiInputCondition, operand);

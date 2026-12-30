@@ -728,6 +728,66 @@ void ftd::addRegen(handshake::FuncOp &funcOp, mlir::OpBuilder &builder,
 // GSA Gates
 // ===--------------------------------------------------------------------=== //
 
+/// Returns the multiplexer that makes a value if it is a GAMMA of `block`.
+static handshake::MuxOp getGamma(Value value, Block *block) {
+  auto mux = value.getDefiningOp<handshake::MuxOp>();
+  bool isGamma =
+      mux && mux->getBlock() == block && mux->hasAttr(FTD_EXPLICIT_GAMMA);
+  return isGamma ? mux : nullptr;
+}
+
+/// Determines whether two inputs of a gate of `block` are the same value, or
+/// trees of GAMMAs that choose alike between the same values.
+static bool areEquivalent(Value lhs, Value rhs, Block *block,
+                          function_ref<Value(Value)> getCfValue) {
+  if (getCfValue(lhs) == getCfValue(rhs))
+    return true;
+  handshake::MuxOp lhsMux = getGamma(lhs, block), rhsMux = getGamma(rhs, block);
+  return lhsMux && rhsMux &&
+         llvm::all_of(
+             llvm::zip_equal(lhsMux->getOperands(), rhsMux->getOperands()),
+             [&](auto pair) {
+               return areEquivalent(std::get<0>(pair), std::get<1>(pair), block,
+                                    getCfValue);
+             });
+}
+
+void ftd::simplifyGsaGates(SmallVector<Operation *> gates,
+                           function_ref<Value(Value)> getCfValue,
+                           function_ref<void(Operation *)> eraseGate) {
+  auto erase = [&](Operation *gate) {
+    *llvm::find(gates, gate) = nullptr;
+    eraseGate(gate);
+  };
+
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (Operation *op : gates) {
+      auto mux = dyn_cast_if_present<handshake::MuxOp>(op);
+      if (!mux || mux.getNumOperands() != 3)
+        continue;
+      Value input = mux.getDataOperands()[0];
+      SmallVector<Value> duplicates = {mux.getDataOperands()[1]};
+      Block *block = mux->getBlock();
+      if (!areEquivalent(input, duplicates.front(), block, getCfValue))
+        continue;
+
+      mux.getResult().replaceAllUsesWith(input);
+      erase(mux);
+      // Every GAMMA of a tree feeds only one other
+      while (!duplicates.empty()) {
+        if (handshake::MuxOp gamma =
+                getGamma(duplicates.pop_back_val(), block)) {
+          llvm::append_range(duplicates, gamma.getDataOperands());
+          erase(gamma);
+        }
+      }
+      changed = true;
+    }
+  }
+}
+
 LogicalResult experimental::ftd::addGsaGates(
     Region &region, PatternRewriter &rewriter, const gsa::GSAAnalysis &gsa,
     DenseMap<Value, SmallVector<Backedge, 2>> *pendingMuxOperands,
@@ -965,93 +1025,13 @@ LogicalResult experimental::ftd::addGsaGates(
     }
   }
 
-  // Helper functions evaluate the structural equivalence of two values.
-  // Equivalence is based on Value identity (SSA identity): two Values are
-  // equivalent iff they are the same SSA wire. Backedge placeholders are
-  // resolved to their original CF values first.
-  auto getEffectiveValue = [&](Value v) -> Value {
-    if (!v)
-      return v;
-    auto it = backedgeToOriginal.find(v);
-    if (it != backedgeToOriginal.end())
-      return it->second;
-    return v;
-  };
-
-  auto areEquivalentValues = [&](Value a, Value b) {
-    if (a == b)
-      return true;
-    if (!a || !b)
-      return false;
-
-    Value effA = getEffectiveValue(a);
-    Value effB = getEffectiveValue(b);
-    return effA == effB;
-  };
-
-  // Iterate through the generated operations until the tree structure fully
-  // converges. The first step performs common subexpression elimination by
-  // scanning horizontally across all generated multiplexers. Whenever two
-  // distinct multiplexers share identical selection conditions and data
-  // inputs, they are merged into a single operation to eliminate structural
-  // duplication.
-  bool changed = true;
-  while (changed) {
-    changed = false;
-
-    for (auto it1 = gsaList.begin(); it1 != gsaList.end(); ++it1) {
-      if (!it1->second)
-        continue;
-      auto mux1 = dyn_cast<handshake::MuxOp>(it1->second);
-      if (!mux1 || mux1.getNumOperands() != 3)
-        continue;
-
-      for (auto it2 = std::next(it1); it2 != gsaList.end(); ++it2) {
-        if (!it2->second)
-          continue;
-        auto mux2 = dyn_cast<handshake::MuxOp>(it2->second);
-        if (!mux2 || mux2.getNumOperands() != 3)
-          continue;
-        // Every user takes the merged token: it must be one, that takes both
-        if (!mux1->hasOneUse() || !mux2->hasOneUse() ||
-            *mux1->user_begin() != *mux2->user_begin())
-          continue;
-
-        if (areEquivalentValues(mux1.getSelectOperand(),
-                                mux2.getSelectOperand()) &&
-            areEquivalentValues(mux1.getDataOperands()[0],
-                                mux2.getDataOperands()[0]) &&
-            areEquivalentValues(mux1.getDataOperands()[1],
-                                mux2.getDataOperands()[1])) {
-
-          mux2.getResult().replaceAllUsesWith(mux1.getResult());
-          rewriter.eraseOp(mux2);
-          it2->second = nullptr;
-          changed = true;
-        }
-      }
-    }
-
-    // The second step applies the reduction rule by scanning vertically
-    // through the tree. Any multiplexer whose true and false data inputs
-    // resolve to the same underlying value is fundamentally redundant and
-    // is bypassed entirely by routing its data input directly to its users.
-    for (auto &[idx, op] : gsaList) {
-      if (!op)
-        continue;
-      auto mux = dyn_cast<handshake::MuxOp>(op);
-      if (!mux || mux.getNumOperands() != 3)
-        continue;
-
-      if (areEquivalentValues(mux.getDataOperands()[0],
-                              mux.getDataOperands()[1])) {
-        mux.getResult().replaceAllUsesWith(mux.getDataOperands()[0]);
-        rewriter.eraseOp(mux);
-        op = nullptr;
-        changed = true;
-      }
-    }
-  }
+  simplifyGsaGates(
+      llvm::to_vector(llvm::make_second_range(gsaList)),
+      [&](Value value) {
+        Value original = backedgeToOriginal.lookup(value);
+        return original ? original : value;
+      },
+      [&](Operation *gate) { rewriter.eraseOp(gate); });
 
   if (!removeTerminators)
     return success();
