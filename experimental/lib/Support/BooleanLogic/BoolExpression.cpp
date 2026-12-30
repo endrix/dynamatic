@@ -93,12 +93,11 @@ std::set<std::string> BoolExpression::getVariables() {
 
 //---------Generating Truth Table For any Boolean Expression-----------
 
-bool BoolExpression::evaluate(std::map<std::string, bool> row) {
+bool BoolExpression::evaluate(const std::map<std::string, bool> &row) {
   switch (type) {
   case (ExpressionType::Variable): {
     SingleCond *singleCond = static_cast<SingleCond *>(this);
-    return (singleCond->isNegated && !(row[singleCond->id])) ||
-           (!(singleCond->isNegated) && row[singleCond->id]);
+    return row.at(singleCond->id) != singleCond->isNegated;
     break;
   }
   case (ExpressionType::One):
