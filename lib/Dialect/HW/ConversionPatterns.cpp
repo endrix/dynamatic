@@ -90,9 +90,8 @@ LogicalResult dynamatic::doTypeConversion(Operation *op, ValueRange operands,
             newRegion->getArgumentTypes(), result)))
       return rewriter.notifyMatchFailure(op->getLoc(),
                                          "type conversion failed");
-    if (!newRegion->empty())
-      rewriter.applySignatureConversion(&newRegion->front(), result,
-                                        typeConverter);
+    rewriter.applySignatureConversion(&newRegion->front(), result,
+                                      typeConverter);
   }
   rewriter.finalizeOpModification(newOp);
 

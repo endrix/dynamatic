@@ -311,11 +311,6 @@ public:
   LogicalResult concretize(const RTLRequest &request, StringRef dynamaticPath,
                            StringRef outputDir) const;
 
-  /// Returns the component's dependencies with this match's parameters
-  /// substituted: a dependency may be named by a parameter, the way the
-  /// floating-point units' `${FPU_IMPL}_ip_cores` is.
-  std::vector<std::string> getDependencies() const;
-
 private:
   /// Concrete module name that the RTL component defines, derived from the
   /// module name in the RTL component description with RTL parameter values
@@ -396,11 +391,6 @@ public:
   /// Returns the component's module name.
   StringRef getModuleName() const { return moduleName; }
 
-  /// Returns whether the component only implements a unit none of whose
-  /// ports carries an extra signal ("no-extra-signals" in the RTL
-  /// configuration).
-  bool refusesExtraSignals() const { return noExtraSignals; }
-
   /// Returns the HDL in which the component is written.
   HDL getHDL() const { return hdl; }
 
@@ -463,11 +453,6 @@ private:
   /// makes sense for this to be defined for generated components. The filepath
   /// supports parameter substitution.
   std::optional<std::string> jsonConfig;
-
-  /// Whether the component matches only a module none of whose channel or
-  /// control ports carries an extra signal. For a unit whose parameters do
-  /// not show its channel types, so that no parameter constraint can say it.
-  bool noExtraSignals = false;
 
   /// IO kind used by the component, hierarchical by default.
   IOKind ioKind = IOKind::HIERARCICAL;
