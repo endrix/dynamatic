@@ -8,7 +8,6 @@ set(LLVM_OPTIONAL_SOURCES
 # compile.sh and the tests name the plugins .so, on macOS too
 set(LLVM_PLUGIN_EXT ".so")
 
-if (DYNAMATIC_ENABLE_POLLY)
 # Link to required LLVM and Polly libraries
 add_llvm_pass_plugin(MemDepAnalysis
   MemDepAnalysis.cpp
@@ -35,11 +34,6 @@ add_llvm_pass_plugin(ArrayPartition
   MLIRIR
   MLIRSupport
 )
-else()
-# An LLVM without Polly: nothing to build, but other targets name these
-add_custom_target(MemDepAnalysis)
-add_custom_target(ArrayPartition)
-endif()
 
 # Link to required LLVM libraries
 add_llvm_pass_plugin(GuardLoadStore
