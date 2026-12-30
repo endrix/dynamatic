@@ -235,7 +235,9 @@ bool isSelfRegenerateMux(handshake::MuxOp muxOp, int &muxCycleInputIdx) {
   for (auto *muxUser : muxOp.getResult().getUsers()) {
     if (isa_and_nonnull<handshake::ConditionalBranchOp>(muxUser)) {
       auto br = cast<handshake::ConditionalBranchOp>(muxUser);
-      branches.insert(br);
+      // A branch the mux only steers sends back another value
+      if (br.getDataOperand() == muxOp.getResult())
+        branches.insert(br);
     }
   }
 
@@ -340,7 +342,10 @@ struct CombineMuxes : public OpRewritePattern<handshake::MuxOp> {
         auto muxUser = cast<handshake::MuxOp>(selUser);
         int tempValue;
         if (isSelfRegenerateMux(muxUser, tempValue) &&
-            dataMuxUsers.contains(muxUser)) {
+            dataMuxUsers.contains(muxUser) &&
+            // The traversals above also cross muxes that choose between values
+            muxUser.getDataOperands()[muxOutIdx] ==
+                muxOp.getDataOperands()[muxOutIdx]) {
           redundantMuxes.insert(muxUser);
         }
       }
