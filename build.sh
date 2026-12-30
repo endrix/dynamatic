@@ -28,23 +28,10 @@ List of options:
   --llvm-parallel-link-jobs <num-jobs> : maximum number of simultaneous link jobs when
                                          building llvm (defaults to 2)
   --disable-build-opt | -o             : don't use clang/lld/ccache to speed up builds
-  --linker <linker>                    : linker handed to clang as -fuse-ld (default lld);
-                                         a name, a path (e.g. /usr/bin/ld.lld-20 where
-                                         only a versioned lld is installed), or "system"
-                                         for the toolchain's default linker
   --experimental-enable-xls            : enable experimental xls integration
   --enable-leq-binaries                : download binaries for elastic-miter equivalence
                                          checking
-  --use-prebuilt-llvm                  : download and use the prebuilt LLVM 22.1.7 this
-                                         fork publishes (release asset prebuilt-llvm-22.1.7,
-                                         built by .github/workflows/prebuilt-llvm.yml)
-  --llvm-dir <path>                    : build against an existing LLVM/MLIR build or
-                                         install directory instead of building LLVM
-                                         (the directory must contain lib/cmake/llvm,
-                                         lib/cmake/mlir and lib/cmake/clang)
-  --enable-circt                       : build the circt submodule, for the Banba LSQ
-                                         generator (its commit must be one that builds
-                                         against the LLVM in use)
+  --use-prebuilt-llvm                  : download and use the prebuilt LLVM
   --enable-cbc                         : enable the CBC milp solver
   --enable-abc                         : enable the ABC logic synthesis tool
   --build-legacy-lsq                   : build the legacy chisel-based lsq
@@ -171,26 +158,18 @@ BUILD_VISUAL_DATAFLOW=0
 GODOT_PATH=""
 ENABLE_XLS_INTEGRATION=0
 PREBUILT_LLVM=0
-EXTERNAL_LLVM=0
-ENABLE_CIRCT=0
 BUILD_CHIESEL_LSQ=0
 ENABLE_CBC=0
 CMAKE_DYNAMATIC_ENABLE_CBC=""
 CMAKE_DYNAMATIC_ENABLE_ABC=""
-CMAKE_DYNAMATIC_ENABLE_POLLY=""
-CMAKE_DYNAMATIC_ENABLE_CIRCT=""
 CMAKE_LLVM_ENABLE_ASSERTIONS=""
 LLVM_DIR="$PWD/build/llvm-project"
-# Version of the prebuilt LLVM (release tag prebuilt-llvm-$PREBUILT_LLVM_VERSION
-# of this fork): the install tree of llvmorg-22.1.7 with mlir, clang and polly
-# for the host, Release with assertions, built on ubuntu-latest by
-# .github/workflows/prebuilt-llvm.yml. It has no CIRCT. One archive serves both
-# build types of Dynamatic. The version must match the llvm-project submodule
-# (the workflow checks this before it publishes), and the hash must be updated
-# whenever the workflow publishes the archive again
-PREBUILT_LLVM_VERSION="22.1.7"
-PREBUILT_LLVM_URL="https://github.com/endrix/dynamatic/releases/download/prebuilt-llvm-$PREBUILT_LLVM_VERSION"
-PREBUILT_LLVM_SHA256="d0e4e096d58cf763a7f6de5ac50dd0effd1ecc64bfa16ef022464ae91a3ee9ca"
+# Version of the prebuilt LLVM and CIRCT (release tag
+# llvm-$PREBUILT_LLVM_VERSION in ETHZ-DYNAMO/dynamatic-prebuilt-dependencies).
+# Its LLVM commit must match the llvm-project submodule
+PREBUILT_LLVM_VERSION="a17069f-circt-1.164.0"
+PREBUILT_LLVM_URL="https://github.com/ETHZ-DYNAMO/dynamatic-prebuilt-dependencies/releases/download/llvm-$PREBUILT_LLVM_VERSION"
+PREBUILT_LLVM_SHA256="0b5abbbdcea84e07a9dbc8214c7f7e5fda406837d918a4476820c5e0a01229fd"
 
 
 # Loop over command line arguments and update script variables
@@ -210,19 +189,6 @@ do
       PARSE_ARG=""
     elif [[ $PARSE_ARG == "llvm-parallel-link-jobs" ]]; then
       LLVM_PARALLEL_LINK_JOBS="$arg"
-      PARSE_ARG=""
-    elif [[ $PARSE_ARG == "linker" ]]; then
-      if [[ $arg == "system" ]]; then
-        CMAKE_LLVM_BUILD_OPTIMIZATIONS="${CMAKE_LLVM_BUILD_OPTIMIZATIONS/ -DLLVM_USE_LINKER=lld/}"
-        CMAKE_DYNAMATIC_BUILD_OPTIMIZATIONS="${CMAKE_DYNAMATIC_BUILD_OPTIMIZATIONS/ -DLLVM_USE_LINKER=lld/}"
-      else
-        CMAKE_LLVM_BUILD_OPTIMIZATIONS="${CMAKE_LLVM_BUILD_OPTIMIZATIONS/-DLLVM_USE_LINKER=lld/-DLLVM_USE_LINKER=$arg}"
-        CMAKE_DYNAMATIC_BUILD_OPTIMIZATIONS="${CMAKE_DYNAMATIC_BUILD_OPTIMIZATIONS/-DLLVM_USE_LINKER=lld/-DLLVM_USE_LINKER=$arg}"
-      fi
-      PARSE_ARG=""
-    elif [[ $PARSE_ARG == "llvm-dir" ]]; then
-      EXTERNAL_LLVM=1
-      LLVM_DIR="$(cd "$arg" && pwd)"
       PARSE_ARG=""
     else
       case "$arg" in
@@ -254,15 +220,6 @@ do
               ;;
           "--use-prebuilt-llvm")
               PREBUILT_LLVM=1
-              ;;
-          "--llvm-dir")
-              PARSE_ARG="llvm-dir"
-              ;;
-          "--enable-circt")
-              ENABLE_CIRCT=1
-              ;;
-          "--linker")
-              PARSE_ARG="linker"
               ;;
           "--export-godot" | "-e")
               PARSE_ARG="godot-path"
@@ -306,18 +263,8 @@ echo "##########################################################################
 echo "############# DYNAMATIC - DHLS COMPILER INFRASTRUCTURE - EPFL/LAP ##############"
 echo "################################################################################"
 
-if [[ $EXTERNAL_LLVM -eq 1 ]]; then
-  #### llvm-project (external) ####
-  echo_section "Using the LLVM/MLIR installation at $LLVM_DIR"
-  if [ ! -f "$LLVM_DIR/lib/cmake/llvm/LLVMConfig.cmake" ]; then
-    echo "No LLVMConfig.cmake under $LLVM_DIR/lib/cmake/llvm."
-    echo "--llvm-dir must point at an LLVM build or install directory."
-    exit 1
-  fi
-elif [[ $PREBUILT_LLVM -eq 1 ]]; then
+if [[ $PREBUILT_LLVM -eq 1 ]]; then
   #### llvm-project (prebuilt) ####
-  # NOTE: the archives downloaded below must match the LLVM version Dynamatic
-  # targets (see the `llvm-project` submodule).
   prepare_to_build_project "Dynamatic (prebuilt-llvm)" "build"
 
   if [[ "$(uname -s)" != "Linux" || "$(uname -m)" != "x86_64" ]]; then
@@ -327,7 +274,7 @@ elif [[ $PREBUILT_LLVM -eq 1 ]]; then
   fi
 
 
-  PREBUILT_LLVM_NAME="llvm-$PREBUILT_LLVM_VERSION-x86_64-linux-Release"
+  PREBUILT_LLVM_NAME="llvm-$PREBUILT_LLVM_VERSION-x86_64-linux"
   PREBUILT_LLVM_TARBALL=$(realpath "./$PREBUILT_LLVM_NAME.tar.gz")
   # Download only if the file doesn't exist
   if [ ! -f "$PREBUILT_LLVM_TARBALL" ]; then
@@ -380,15 +327,8 @@ else
   # Build
   run_ninja
   exit_on_fail "Failed to build llvm"
-fi
 
-if [[ $ENABLE_CIRCT -eq 1 ]]; then
   #### circt (from source) ####
-  if [ ! -f "$SCRIPT_CWD/circt/CMakeLists.txt" ]; then
-    echo "The circt submodule is not checked out. Run"
-    echo "  git submodule update --init --depth 1 circt"
-    exit 1
-  fi
   prepare_to_build_project "CIRCT" "build/circt"
 
   # CMake
@@ -462,39 +402,13 @@ fi
 prepare_to_build_project "Dynamatic" "build"
 
 
-# The location of the cmake configuration of polly differs between a build tree
-# and an install tree. Polly is optional: without it the LLVM-IR level memory
-# analysis and array partitioning pass plugins are simply not built.
-if [ -f "$LLVM_DIR/tools/polly/lib/cmake/polly/PollyConfig.cmake" ]; then
+# The location of the cmake configurations of polly is different after installed
+if [[ $PREBUILT_LLVM -eq 0 ]]; then
   POLLY_CMAKE_DIR="$LLVM_DIR/tools/polly/lib/cmake/polly"
-elif [ -f "$LLVM_DIR/lib/cmake/polly/PollyConfig.cmake" ]; then
-  POLLY_CMAKE_DIR="$LLVM_DIR/lib/cmake/polly"
-else
-  POLLY_CMAKE_DIR=""
-fi
-
-if [ -n "$POLLY_CMAKE_DIR" ]; then
-  CMAKE_DYNAMATIC_ENABLE_POLLY="-DDYNAMATIC_ENABLE_POLLY=ON"
-else
-  echo "Polly was not found in $LLVM_DIR; the MemDepAnalysis and ArrayPartition"
-  echo "pass plugins will not be built (the C frontend needs them)."
-  CMAKE_DYNAMATIC_ENABLE_POLLY="-DDYNAMATIC_ENABLE_POLLY=OFF"
-fi
-
-# CIRCT is optional too: only the Banba LSQ generator needs it. It is either
-# built above (--enable-circt) or part of the LLVM installation.
-if [[ $ENABLE_CIRCT -eq 1 ]]; then
   CIRCT_CMAKE_DIR="$SCRIPT_CWD/build/circt/lib/cmake/circt"
 else
+  POLLY_CMAKE_DIR="$LLVM_DIR/lib/cmake/polly"
   CIRCT_CMAKE_DIR="$LLVM_DIR/lib/cmake/circt"
-fi
-
-if [ -f "$CIRCT_CMAKE_DIR/CIRCTConfig.cmake" ]; then
-  CMAKE_DYNAMATIC_ENABLE_CIRCT="-DDYNAMATIC_ENABLE_CIRCT=ON"
-else
-  echo "Building without CIRCT; the Banba LSQ generator will not be built."
-  CIRCT_CMAKE_DIR=""
-  CMAKE_DYNAMATIC_ENABLE_CIRCT="-DDYNAMATIC_ENABLE_CIRCT=OFF"
 fi
 
 # CMake
@@ -508,8 +422,6 @@ if should_run_cmake ; then
       -DLLVM_TARGETS_TO_BUILD="host" \
       -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
       -DCMAKE_EXPORT_COMPILE_COMMANDS="ON" \
-      $CMAKE_DYNAMATIC_ENABLE_POLLY \
-      $CMAKE_DYNAMATIC_ENABLE_CIRCT \
       $CMAKE_COMPILERS \
       $CMAKE_DYNAMATIC_BUILD_OPTIMIZATIONS \
       $CMAKE_DYNAMATIC_ENABLE_XLS \
@@ -609,10 +521,7 @@ create_symlink ../build/bin/log2csv
 create_symlink ../build/bin/source-rewriter
 create_symlink ../build/bin/unit-characterization-gen
 create_symlink "../build/bin/rigidification-testbench"
-# Only built when CIRCT is available
-if [ -f build/bin/lsq-generator-banba ]; then
-  create_generator_symlink build/bin/lsq-generator-banba
-fi
+create_generator_symlink build/bin/lsq-generator-banba
 create_generator_symlink build/bin/rtl-cmpf-generator
 create_generator_symlink build/bin/rtl-cmpi-generator
 create_generator_symlink build/bin/rtl-text-generator
@@ -623,25 +532,14 @@ if [[ BUILD_CHIESEL_LSQ -eq 1 ]]; then
   create_generator_symlink "$LSQ_GEN_PATH/$LSQ_GEN_JAR"
 fi 
 
-# Only the fetched prebuilt is linked; a system cbc is already on PATH.
-if [[ ENABLE_CBC -eq 1 && -f build/cbc/bin/cbc ]]; then
+if [[ ENABLE_CBC -eq 1 ]]; then
   create_symlink "../build/cbc/bin/cbc"
 fi 
 
-# Create symbolic links to clang headers (standard c library for clang). The
-# directory is named after clang's major version, so it is discovered rather
-# than hardcoded.
-CLANG_RESOURCE_DIR=""
-for candidate in "$LLVM_DIR"/lib/clang/*/include; do
-  if [ -d "$candidate" ]; then
-    CLANG_RESOURCE_DIR="$candidate"
-  fi
-done
-if [ -n "$CLANG_RESOURCE_DIR" ]; then
-  create_include_symlink "$CLANG_RESOURCE_DIR"
-else
-  echo "Warning: no clang resource headers found under $LLVM_DIR/lib/clang"
-fi
+# Create symbolic links to clang headers (standard c library for clang)
+# The clang resource directory is named after clang's major version
+CLANG_RESOURCE_INCLUDE_DIR=$(ls -d "$LLVM_DIR"/lib/clang/*/include | head -n 1)
+create_include_symlink "$CLANG_RESOURCE_INCLUDE_DIR"
 
 
 if [[ $GODOT_PATH != "" ]]; then

@@ -156,8 +156,6 @@ struct IntegrationTest {
   bool instrumentII = false;
   // Size the LSQs from the buffer placement CFDFCs.
   bool useLSQSizing = false;
-  // Run independent consecutive loop nests concurrently.
-  bool useParallelRegions = false;
 
   // Results
   int simTime;
@@ -167,32 +165,7 @@ struct IntegrationTest {
   fs::path simReportPath() const {
     return benchmarkPath / name / ("out_" + testName) / "sim" / "report.txt";
   }
-
-  /// Runs tools/backend/check-logic-loops.sh on the exported Verilog: 0 when
-  /// the flattened netlist has no combinational loop, 1 when it has one (or
-  /// the check failed), 2 when yosys is not installed and nothing was
-  /// checked. Simulators settle such loops silently, so a design with one
-  /// can pass simulation and still be unsynthesizable.
-  int checkLogicLoops() const {
-    fs::path hdlDir = benchmarkPath / name / ("out_" + testName) / "hdl";
-    fs::path script =
-        fs::path(DYNAMATIC_ROOT) / "tools" / "backend" / "check-logic-loops.sh";
-    std::string cmd = "bash " + script.string() + " " + hdlDir.string() + " " +
-                      name + "_wrapper";
-    int status = system(cmd.c_str());
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
-  }
 };
-
-/// The simulator the integration tests should drive for a given HDL, as a
-/// `simulate` argument. Empty when none is configured, which leaves the choice
-/// to the frontend (ModelSim). Configure with
-/// `-DDYNAMATIC_VERILOG_SIMULATOR=verilator -DDYNAMATIC_VHDL_SIMULATOR=ghdl`
-/// to run the suite without any vendor tooling: Verilator only reads Verilog,
-/// and GHDL only reads VHDL, so each HDL needs its own.
-static std::string simulatorArg(const std::string &simulator) {
-  return simulator.empty() ? "" : " --simulator " + simulator;
-}
 
 int IntegrationTest::run() {
 
@@ -228,7 +201,6 @@ int IntegrationTest::run() {
              << (this->useDuplication ? " --enable-duplication" : "")
              << (this->instrumentII ? " --instrument-ii" : "")
              << (this->useLSQSizing ? " --lsq-sizing" : "")
-             << (this->useParallelRegions ? " --parallel-regions" : "")
              << " --milp-solver " << this->milpSolver << std::endl;
   // clang-format on
 
@@ -246,16 +218,14 @@ int IntegrationTest::run() {
   // Verify Verilog works correctly
   if (this->testVerilog) {
     scriptFile << "write-hdl --hdl verilog" << std::endl
-               << "simulate" << simulatorArg(DYNAMATIC_VERILOG_SIMULATOR)
-               << std::endl;
+               << "simulate" << std::endl;
   }
   // Verify VHDL works correctly
   if (this->testVHDL) {
     // By default, the report containing the simulation time is re-written
     // during the second simulation (i.e., the VHDL simulation).
     scriptFile << "write-hdl --hdl vhdl" << std::endl
-               << "simulate" << simulatorArg(DYNAMATIC_VHDL_SIMULATOR)
-               << std::endl;
+               << "simulate" << std::endl;
   }
   scriptFile << "exit" << std::endl;
 
@@ -335,8 +305,6 @@ class FtdFixture : public BaseFixture {};
 
 class RigidificationFixture : public BaseFixture {};
 class LSQSizingFixture : public BaseFixture {};
-// Kernels whose consecutive loop nests --parallel-regions runs at once.
-class ParallelRegionsFixture : public BaseFixture {};
 class VerifyInvariantsFixture : public BaseFixture {};
 
 TEST_P(BasicFixture, basic) {
@@ -353,29 +321,6 @@ TEST_P(BasicFixture, basic) {
       // clang-format on
   };
   EXPECT_EQ(config.run(), 0);
-  RecordProperty("cycles", std::to_string(config.simTime));
-  logPerformance(config.simTime);
-}
-
-TEST_P(ParallelRegionsFixture, parallel) {
-  IntegrationTest config{
-      // clang-format off
-      .name = GetParam(),
-      .testName = getVerboseOutdirSuffix(),
-      .benchmarkPath = fs::path(DYNAMATIC_ROOT) / "integration-test",
-      .testVerilog = true,
-      .useSharing = false,
-      .milpSolver = "gurobi",
-      .bufferAlgorithm = "fpga20",
-      .useParallelRegions = true,
-      .simTime = -1,
-      // clang-format on
-  };
-  EXPECT_EQ(config.run(), 0);
-  // The join and fork the transformation adds have no timing model, so the
-  // flattened netlist is where a ring would show; 2 means yosys is absent.
-  int loops = config.checkLogicLoops();
-  EXPECT_TRUE(loops == 0 || loops == 2) << "combinational loop in the netlist";
   RecordProperty("cycles", std::to_string(config.simTime));
   logPerformance(config.simTime);
 }
@@ -948,20 +893,6 @@ INSTANTIATE_TEST_SUITE_P(SharingUnitTests, SharingUnitTestFixture,
       [](const auto &info) {
         return "sharing_" + info.param;
       });
-
-// The kernels --cf-detect-parallel-regions accepts among the integration
-// tests (a survey of all of them, 2026-09-03): two nests each, except lu,
-// whose second nest is one block.
-INSTANTIATE_TEST_SUITE_P(ParallelRegionsBenchmarks, ParallelRegionsFixture,
-    testing::Values(
-      "mvt_float",
-      "kernel_3mm",
-      "kernel_3mm_float",
-      "lu"
-      ),
-    [](const auto &info) {
-      return "parallel_" + info.param;
-    });
 
 INSTANTIATE_TEST_SUITE_P(SharingBenchmarks, SharingFixture,
     testing::Values(
