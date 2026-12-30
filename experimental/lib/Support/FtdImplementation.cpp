@@ -675,6 +675,12 @@ void ftd::addSuppOperandConsumer(mlir::OpBuilder &builder,
     // Handle the suppression in all the other cases (including the operand
     // being a function argument)
     insertDirectSuppression(builder, funcOp, consumerOp, operand, shadow);
+  } else if (!llvm::isa<handshake::MemoryOpInterface, handshake::ControlMergeOp,
+                        handshake::ConditionalBranchOp>(consumerOp) &&
+             !llvm::isa<mlir::MemRefType>(operand.getType())) {
+    // A function argument is produced in the entry block, every time the
+    // function runs
+    insertDirectSuppression(builder, funcOp, consumerOp, operand, shadow);
   }
 }
 
