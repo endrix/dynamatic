@@ -56,6 +56,52 @@ namespace dynamatic {
 /// The function attribute the analysis writes and this pass consumes.
 static constexpr llvm::StringLiteral REGIONS_ATTR("handshake.parallel_regions");
 
+/// Name of the function attribute carrying the archs of its block graph.
+static constexpr llvm::StringLiteral
+    FREQUENCIES_ATTR_NAME("handshake.frequencies");
+
+static bool hasFrequenciesAttr(handshake::FuncOp funcOp) {
+  return funcOp->hasAttr(FREQUENCIES_ATTR_NAME);
+}
+
+static LogicalResult readFrequenciesAttr(
+    handshake::FuncOp funcOp, SmallVectorImpl<experimental::ArchBB> &archs) {
+  auto malformed = [&]() {
+    return funcOp->emitError()
+           << "'" << FREQUENCIES_ATTR_NAME
+           << "' must be an array of [srcBB, dstBB, numTransitions, "
+              "isBackedge] integer quadruplets";
+  };
+  auto list = funcOp->getAttrOfType<ArrayAttr>(FREQUENCIES_ATTR_NAME);
+  if (!list)
+    return malformed();
+  for (Attribute entry : list) {
+    auto quad = dyn_cast<ArrayAttr>(entry);
+    if (!quad || quad.size() != 4)
+      return malformed();
+    unsigned fields[4];
+    for (auto [i, field] : llvm::enumerate(quad)) {
+      auto integer = dyn_cast<IntegerAttr>(field);
+      if (!integer || integer.getValue().isNegative())
+        return malformed();
+      fields[i] = integer.getValue().getZExtValue();
+    }
+    archs.emplace_back(fields[0], fields[1], fields[2], fields[3] != 0);
+  }
+  return success();
+}
+
+static void writeFrequenciesAttr(
+    handshake::FuncOp funcOp, ArrayRef<experimental::ArchBB> archs) {
+  MLIRContext *ctx = funcOp.getContext();
+  Builder builder(ctx);
+  SmallVector<Attribute> entries;
+  for (const experimental::ArchBB &arch : archs)
+    entries.push_back(builder.getI64ArrayAttr(
+        {arch.srcBB, arch.dstBB, arch.numTrans, arch.isBackEdge ? 1 : 0}));
+  funcOp->setAttr(FREQUENCIES_ATTR_NAME, builder.getArrayAttr(entries));
+}
+
 namespace {
 
 /// One entry of the attribute: the block whose control starts the regions,
@@ -1246,8 +1292,8 @@ void HandshakeParallelizeRegionsPass::runOnOperation() {
         return signalPassFailure();
       }
       haveArchs = true;
-    } else if (buffer::hasFrequenciesAttr(funcOp)) {
-      if (failed(buffer::readFrequenciesAttr(funcOp, archs)))
+    } else if (hasFrequenciesAttr(funcOp)) {
+      if (failed(readFrequenciesAttr(funcOp, archs)))
         return signalPassFailure();
       haveArchs = true;
     }
@@ -1274,7 +1320,7 @@ void HandshakeParallelizeRegionsPass::runOnOperation() {
     else if (kept.size() != groups.size())
       funcOp->setAttr(REGIONS_ATTR, ArrayAttr::get(&getContext(), kept));
     if (haveArchs)
-      buffer::writeFrequenciesAttr(funcOp, archs);
+      writeFrequenciesAttr(funcOp, archs);
   }
 
   // Make sure all operation names are still unique and name operations that

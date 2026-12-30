@@ -105,7 +105,7 @@ An example entry is:
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t addf -p is_double=$IS_DOUBLE fpu_impl='\"$FPU_IMPL\"' internal_delay='\"$INTERNAL_DELAY\"' latency=$LATENCY extra_signals=$EXTRA_SIGNALS",
     "dependencies": [
-      "flopoco_ip_cores"
+      "flopoco_ip_cores", "vivado_ip_wrappers"
     ]
   },
   { 
@@ -115,7 +115,7 @@ An example entry is:
 ]
 ```
 
-At the moment the dependency management system is relatively barebone; only parameter-less components can appear in dependencies since there is no existing mechanism to transfer the original component's parameters to the component it depends on (therefore, any dependency with at least one parameter will fail to match due to the lack of parameters provided during dependency resolution, see [matching logic](#matching-logic)). The *name* of a dependency is substituted with the depending component's parameters, though (`$NAME`, or `${NAME}` where a letter or underscore follows). The floating-point units do not need it: they have one entry per `FPU_IMPL`, each with the dependency of its own implementation.
+At the moment the dependency management system is relatively barebone; only parameter-less components can appear in dependencies since there is no existing mechanism to transfer the original component's parameters to the component it depends on (therefore, any dependency with at least one parameter will fail to match due to the lack of parameters provided during dependency resolution, see [matching logic](#matching-logic)).
 
 #### `module-name`
 
@@ -241,91 +241,6 @@ However, systems like speculation and taint tracking means that even simple unit
 
 While pivoting from the Hardware IR is not possible in the immediate future, the goal is to remove both sets of if statements, and the JSON file, relatively soon. Instead interfaces will be used such that each Handshake operation has its own code to build its (correctly serialized) `HWModuleExternOp` dictionary.
 
-## The sequential divider and multiplier in the three configurations
-
-`handshake.muli` and `handshake.divui` have two implementations. The
-pipelined one takes a pair of operands every cycle: the Vitis long division,
-one stage a quotient bit, and the product in one cycle behind the unit's
-latency in registers. The sequential one runs a single operation at a time on
-one register set: the divider a quotient bit a cycle, the multiplier `STEP`
-multiplier bits a cycle. On an FPGA the pipelined units are what the tool
-retimes; on a cell library nothing retimes them, and the sequential units are
-a fraction of the cells.
-
-Which one an op gets is the op's own. `HandshakeToHW` writes `IMPL`
-(`pipelined` or `sequential`) and, for the multiplier, `STEP` into the
-`hw.parameters` of the `HWModuleExternOp`, from the `hw.parameters` the
-frontend put on the op, and `LATENCY` comes from the op's latency attribute.
-The three RTL configurations then read the same three parameters, each in the
-way its own units are written.
-
-A sequential multiplier may also name `ITER_WIDTH`: how many low bits of its
-multiplier (`rhs`) can be set, every bit above them zero, as they are when
-the operand is the zero extension of a narrower value (a 32 x 32 product
-computed in 64 bits). The unit then steps over those bits only,
-ceil(`ITER_WIDTH` / `STEP`) iterations instead of ceil(width / `STEP`), and
-the op's `LATENCY` is the one that says so. `HandshakeToHW` passes it through
-as the op carries it, an unsigned integer. The generic VHDL entity
-(`data/vhdl/handshake/generic/handshake_muli_sequential.vhd`) and the Verilog
-module take it as their last generic, 0 by default (every bit), and each
-configuration has an entry naming it ahead of the entry that does not, so an
-op without it matches as before. The VHDL generator does not take it: an op
-reaches the generator only with extra signals, which its sequential
-multiplier refuses.
-
-- `rtl-config-vhdl.json` has one entry per op. The generator is given
-  `impl` and `step`, and `tools/unit-generators/vhdl/generators/handshake/`
-  dispatches on `impl` and writes the entity.
-- `rtl-config-verilog.json` has no generator tree: its units are
-  parameterized files. So it has two entries per op. The first names
-  `data/verilog/arith/muli_sequential.v` or `divider_sequential.v` (whose
-  `divui_sequential` module the entry's `arch-name` names) and matches
-  only when `IMPL` is `sequential`, with `DATA_TYPE` and `STEP` as module
-  parameters; the second is the pipelined entry, which carries no `IMPL`
-  constraint and stays the fallback. A match is the first component whose
-  parameters are all satisfied, so the order of the two entries is what makes
-  the sequential one win.
-- `rtl-config-smv.json` passes `latency=$LATENCY` and `impl` to the SMV
-  generator. Both were fixed before: the model of a divider carried 35 cycles
-  and a multiplier 4, whatever the op said. The sequential model is not the
-  pipelined one with another latency: the pipelined model is a join and a
-  delay buffer, which accepts a pair every cycle, where a sequential unit
-  accepts a pair every `LATENCY` cycles and holds its result until it is
-  taken.
-
-The Verilog and the VHDL units are the same circuit, the Verilog one written
-from the VHDL generator's output. Both were run against the same operand
-streams under the same handshake testbench (exhaustive at 8 bits, 20,000
-pairs at 32 and 64 with the edges, operands offered in different cycles and
-the result channel's ready driven by an LFSR) and produce the same results
-on the same cycles.
-
-A whole `esa` design still does not export as Verilog, and the arithmetic is
-not what stops it. On the picorv32 Core three kinds of unit find no
-component: `handshake.blocker`, `handshake.init` and `handshake.queue`, which
-the Verilog configuration does not name at all. Every `muli` and `divui` of that design matches.
-
-The Verilog configuration keeps the pipelined entry as the fallback, so an
-op whose `IMPL` is neither `pipelined` nor `sequential` gets the pipelined
-unit without a word, where the VHDL and SMV generators refuse the name.
-
-`divsi`, `remui` and `remsi` are the other side of that. They have a
-sequential implementation in VHDL and none in Verilog or SMV, and a
-cell-library target now asks for it by default, so the fallback would have
-handed back the Vitis unit at the pipelined latency against a compiler that
-had placed the sequential one. Their entries in those two configurations
-are therefore constrained to `IMPL` eq `pipelined`, and an op that asks for
-the sequential unit finds no component at all: `Failed to find matching RTL
-component`, which is the loud form of the same news. Writing the three
-sequential units for those backends is what would replace the refusal with
-a second entry apiece, as `divui` has. The SMV `divsi` entry hardcodes a
-latency of 35, which is the pipelined unit's, and the constraint is what
-makes that honest.
-`rtl-config-verilog-beta.json` is not covered: it is opt-in
-(`--hdl verilog-beta`), its multiplier generator is fixed at a latency of 4
-and knows no `IMPL`, and it has no divider generator, so a sequential op
-through it gets the pipelined multiplier.
-
 ## The Beta Backend
 
 The majority of the Beta Backend is very simple: it prints RTL code which is only lightly parameterized.
@@ -340,39 +255,6 @@ Speculation. taint tracking, and tagged tokens for multi-threading, require wrap
 
 To avoid communication between the generators of each unit, each unit generates its own dependencies. This means there are many copies of common dependencies, such as joins and forks.
 
-
-### SRAM Macros for `handshake.ram`
-
-A `handshake.ram` is a flop array in the VHDL the `ram` generator writes (`tools/unit-generators/vhdl/generators/handshake/ram.py`): one read port, one write port, a registered read. On an ASIC a 64-word buffer is then 2,048 flip-flops and their muxes where an SRAM macro is one cell, so the generator also writes, for a memory large enough, a *synthesis view* of the same entity whose body instantiates a macro. Two options on the generator's line in `data/rtl-config-vhdl.json` control it:
-
-```
--t ram -p ... sram_threshold=64 sram_name="'${SRAM_NAME:-}'" sram_interface="'${SRAM_INTERFACE:-fakeram}'" sram_ports=$PORTS sram_macros="${SRAM_MACROS:-[]}"
-```
-
-- `sram_threshold`: a memory of at least this many words gets the view; `0` means none does. The default line says 64, so an 8-word memory stays flops and a 64-word one becomes a macro.
-- `sram_name`: the macro's cell name under `fakeram`, a Python format with `{size}` (words), `{width}` (bits) and `{addr}` (address bits); empty (the config's default, `SRAM_NAME` overrides it) means `fakeram7_{size}x{width}` for a one-port macro and `fakeram7_dp_{size}x{width}` for a dual-port one, the names `tools/backend/fakeram7.sh` generates macros for.
-
-- `sram_interface`: the macro family, and with it the port map: `fakeram` (the default) is [FakeRAM2.0](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/tree/master/tools/FakeRAM2.0): its dual-port RAM, two read-write ports (`we_a`, `addr_a`, `din_a`, `dout_a`, `clk_a` and the same with `_b`), the store on port a and the load on port b, or, for a memory that needs one port (`sram_ports`, below), its one-port RAM (`rd_out`, `addr_in`, `we_in`, `wd_in`, `clk`, `ce_in`); `openram` is OpenRAM's 1rw1r macros (`clk0`, `csb0`, `web0`, `wmask0`, `addr0`, `din0`, `dout0` for the read-write port, `clk1`, `csb1`, `addr1`, `dout1` for the read port), as OpenROAD's flow scripts ship them for sky130 under `flow/platforms/sky130ram`. The config reads both from the environment: `SRAM_INTERFACE` and `SRAM_MACROS`.
-- `sram_ports`: how many ports the memory needs, the RAM's `PORTS` parameter: `HandshakeToHW` copies a `handshake.ram_ports` attribute the front end put on the `handshake.ram` (streamblocks' `esa-annotate-ram-ports`: 1 where a load and a store never reach the memory in one cycle), and `export-rtl` serializes 2 when there is none. Two is always safe. Under `fakeram` it picks the macro; OpenRAM's macros have both ports whatever it says.
-- `sram_macros`: the macros on hand, a Python list of `(name, words, width)` triples, for instance `[('sky130_sram_1rw1r_64x256_8',256,64),('sky130_sram_1rw1r_44x64_8',64,44)]` (the config double-quotes the value, so spaces are fine); a triple may carry the macro's area as a fourth element, `(name, words, width, area)`. Under `openram` the smallest macro that holds the memory is taken, the fewest words first and then the narrowest, and padded with zeros where it is deeper or wider; a memory no macro holds is tiled (below). FakeRAM (either interface) generates a macro of the memory's own size from `sram_name` and does not read the list: one macro, whatever the size. The string values reach the generator as Python literals, which is why the config wraps them in quotes.
-
-A memory with a non-zero initial value never gets the view, whatever its size: a macro powers up empty, and the flop model's initial values are the reset content only flops carry.
-
-The view is a companion file, `sram/<module>.vhd` next to the flop model `<module>.vhd`, both holding the entity. Nothing that reads the export's directory changes (the simulation scripts, `hdl-read.sh`, the harness's yosys runs all glob `*.vhd` at the top level), so a simulation keeps the flop model; a synthesis that wants the macro reads `sram/<module>.vhd` in place of `<module>.vhd` and gives yosys the macro's liberty as a blackbox before the design (`read_liberty -lib`), which the GHDL plugin binds the unbound component to, and OpenSTA the same liberty for the macro's arcs. Generators return companion files as a second value, `{relative path: code}`, and the driver writes them beside the unit.
-
-The OpenRAM view serves the store on the read-write port and the load on the read port, so a load and a store in one cycle at different addresses are both served; at the same address the macro's read data is undefined (OpenRAM's own model warns), where the flop model reads the old word; chip select and write enable are active low, and every byte lane of the write mask is written. OpenRAM launches its read data on the falling edge of the cycle that sampled the address, so `dout1` is valid before the next rising edge, where the flop model's registered `loadData` would be sampled: the same cycle, with half of it for the path from the macro to the reader.
-
-A memory deeper or wider than every macro on hand is *tiled* under `openram`: `ceil(words / macro words)` rows of one macro in depth and `ceil(width / macro width)` columns in width, all of one kind. The kind is the one of least total macro area, rows x columns x the macro's area, then the fewest macros: a macro is 0.1 to 0.7 mm^2 on sky130 and the decode around a tiling a few hundred cells, so area is what the choice costs and the count only breaks ties. Without an area in the table the macro's capacity (words x width) stands in for it, which ignores the periphery and so undercounts a small macro: on the sky130 macros it agrees with the liberties on MPEG-4 texture's 832 x 13 (13 rows of 44x64, 1.37 mm^2, before 4 of 64x256, 1.68 mm^2) and disagrees on 1,024 x 200 (80 x 44x64 at 8.5 mm^2 where 8 x 128x256 is 5.8), so a table meant for large memories should carry the areas. A row holds a power-of-two number of words, so the address's low bits are the macro's address and its top bits the row; a table with no power-of-two depth cannot tile, and the memory stays flops with a note on stderr.
-
-Every macro of a tiling keeps the single macro's port map, the store on port 0 and the load on port 1. A store drives only its row's port-0 chip select low, a load only its row's port-1 chip select; address, data and write enable are shared, the data split across the columns and the last column padded with zeros. The read data comes from the row that load selected: a one-hot register takes the row select at the load's rising edge and holds it until the next load, and `loadData` is the AND-OR of each row's `dout1` with its bit. The register does not move while `dout1` settles after the falling edge, and the path from the macros to `loadData` is one AND and an OR tree, inside the half cycle OpenRAM leaves. The memory controller reads `loadData` only in the cycle after a load and keeps it itself, which is where the view and the flop model agree word for word; between loads the flop model holds its last word and the macros' model drives X. Checked in simulation against the flop model, the view synthesized by yosys with the GHDL plugin and run with OpenRAM's behavioural Verilog under Icarus, 200,000 random cycles each, a load and a store in the same cycle at different addresses included: 832 x 13 on 4 x 64x256 and on 13 x 44x64, 300 x 150 on 5 x 2 of 80x64, 1,000 x 200 on 16 x 5 of 44x64, and 64 x 200 on 1 x 5 of 44x64, every loaded word bit-exact (some 116,000 a run; two broken views, the row register loading on a store and the read select taken from the store address, fail it at once). Tested in `test/unit-generators/vhdl/ram-sram-openram-tiled.mlir`.
-
-What the FakeRAM 1RW macro cannot do is a load and a store in one cycle: the flop model serves both, the load reading the old word; in the one-port view the store takes the port and the load is lost. The memory controller does issue the two together: MPEG-4 texture's 208 x 6 RAM in the intra/inter prediction actor gets two such cycles over the bench, and with the one-port view the output is wrong from the 129th value on (120 mismatches, the cycle count moved by the wrong data); with that one RAM left as flops and the other eight on macros it passes. So a memory gets the dual-port macro unless the front end says one port is enough: the store goes to port a and the load to port b, both clocked by the design's clock, so both are served, and at the same address the load reads the old word as in the flop model. The dual-port macro has no enable: port b reads `loadAddr` at every edge, and its registered `dout_b` is the flop model's `loadData` in the cycle after a load, the cycle the memory controller samples it. streamblocks' `esa-annotate-ram-ports` gives one port to a memory only loaded or only stored, and to a buffer local to an action body whose accesses its lowering chained (no parallel regions); an actor's memory, which several action bodies reach, gets two. Measured with the macros' Verilog models in place of the flop models, the same export and bench: the IDCT on 4 one-port macros, MPEG-4 texture on 8 one-port and 1 dual-port (the 208 x 6), the flop model's tokens and cycles exactly (texture's last token at cycle 16,461, the IDCT's at 3,431), no load and store together on a one-port macro and texture's two served by the dual-port one. Tested in `test/unit-generators/vhdl/ram-sram-dp.mlir` (no `PORTS`) and `ram-sram.mlir` (`PORTS = 1`).
-
-The FakeRAM macros themselves come from `tools/backend/fakeram7.sh <hdl-dir> [out-dir]`: it collects the `fakeram7_dp_<words>x<bits>` and `fakeram7_<words>x<bits>` names the export's `sram/` views declare, generates each once with FakeRAM2.0 (`FAKERAM_DIR`, OpenROAD-flow-scripts' `tools/FakeRAM2.0`; ASAP7's pitches, one bank) and prints `MACRO_LIBS` and `MACRO_LEFS` for the caller to `eval` before `HDL_SRAM=1 report-timing.sh`, whose `macros:` line then carries each macro's area and whose cell area includes them. On MPEG-4 texture's export: 64x13 is 34.9 um^2, 64x32 86.0, 208x6 52.4 and 832x13 454.2; the transposer's actor is 697.7 um^2 of cells and two 64x32 macros, 869.6 um^2 in all, with the same critical path. FakeRAM2.0's area follows the size and not the ports (a dual-port macro has the one-port macro's area, where a real two-port bitcell is larger: the dual-port areas are a lower bound); its timing and power follow neither (constants in its model), so the area is the one figure of a macro this measures. The script corrects the Verilog models for simulation and leaves the liberty and the LEF alone: the dual-port model reads through a registered address (`dout_a <= mem[addr_a_reg]`), a read two cycles after its address where the liberty and the flop model have one, and is rewritten to read the address it samples; the one-port model of the standalone FakeRAM2.0 repository ORs a store into the old word (`mem[addr_in] <= (wd_in) | (mem[addr_in])`) and is rewritten to overwrite. A model with neither the line to correct nor the corrected one stops the script. Checked under Verilator: the corrected dual-port model reads a word the cycle after its address and serves a load and a store in one cycle (old word at the same address); FakeRAM2.0's own returns every read a cycle late. The OR-ing store reads back `0xff` from two stores of `0xF0` and `0x0F`; the corrected one `0x0f`.
-
-A macro powers up with whatever its bitcells hold, and the view is given to a memory whose declared content is all zeros. A program that uses a word it never stored relies on that zero, which the flop model's reset (`RAM_RESET_CONTENT`) gives and a macro does not: MPEG-4 texture's 832 x 13 RAM in the inverse AC prediction actor loads seven words before any store reaches them, and with the macros' contents random at power-up (Verilator's `--x-initial unique`, three seeds) the texture failed (119 to 128 mismatches) where the flop model under the same randomization passes. So every view keeps a bit a word beside the macro, in flip-flops: cleared by the reset, set by a store to the word, read by a load at the edge that samples its address, as the macro reads the word; `loadData` is the macro's word when the bit was set and zero when it was not. `size` flip-flops and a `size`-way mux, no cycle. With it the texture passes under the same three seeds, its cycles the flop model's.
-
-A program may promise that no bit of a word it has not stored since reset reaches what it does: an output, a guard, a branch or select condition, a loop bound, a load or store address, or data stored to state that any of these later reads (streamblocks' `handshake.ram_stored_before_load` on the `handshake.ram`, from CalPy's `@memory(name, kind="ram", stored_before_load=True)`). Such a word may be loaded, and its bits may pass through intermediate values, if each is shifted or masked away before it reaches one of those, as when a reader fetches a fixed window reaching past the last stored word, inside the memory; storing a value that still carries such bits does not make them stored. Then nothing uses the declared zeros, and the bits are spent for nothing: AV1's entropy actor has 1,279,267 of them on its three largest memories (1,048,576, 147,456 and 83,235 words), and its ASAP7 synthesis stalled in yosys. `HandshakeToHW` makes the attribute the RAM's `STORED_BEFORE_LOAD` parameter, 1, and sets nothing on a memory that does not say it; the generator reads it as `stored_before_load` from the unit's parameters file (`use-json-config`, which carries `INITIAL_VALUES` too) rather than from its command line, because it prints the parameters it was given at the head of each file it writes, and a parameter on the command line would change the files of every RAM, those that do not say it included. The view of such a memory has no bits and no mux: `loadData` is the macro's read data (the tiled view keeps its row register and the AND-OR of its rows). The flop model is unchanged and keeps its reset (`RAM_RESET_CONTENT`). Nothing checks the promise: a load that breaks it reads what the macro holds, random bits at power-up and after a later reset the word from before it, where the flop model reads zero. Simulate the macros with 2-state randomized contents (Verilator's `--x-initial unique`): in a 4-state simulation an X reaches an add or a compare before the mask and shows X where the promise holds. Tested in `test/unit-generators/vhdl/ram-sram-stored-before-load.mlir` and `test/Conversion/HandshakeToHW/ram-stored-before-load.mlir`.
 
 ### Arithmetic Units with IP cores
 
