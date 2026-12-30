@@ -7,7 +7,6 @@ def generate_cmpf(name, params):
     impl = params["fpu_impl"]
     latency = params["latency"]
 
-    # only used by flopoco
     is_double = params.get("is_double", None)
 
     if impl == FLOPOCO_IMPL:
@@ -15,12 +14,17 @@ def generate_cmpf(name, params):
         if is_double is None:
             raise ValueError(f"is_double was missing for generating a flopoco cmpf")
 
-        signals = _get_flopoco_signals(bitwidth, latency)
-        body = _get_flopoco_body(bitwidth, predicate, latency)
+        # The FloPoCo comparators are combinational (see flopoco_ip_cores.vhd).
+        if latency != 0:
+            raise ValueError(f"the flopoco cmpf is combinational, but its latency is {latency}")
+        signals = _get_flopoco_signals(bitwidth)
+        body = _get_flopoco_body(bitwidth, predicate)
     elif impl == VIVADO_IMPL:
+        if is_double is None:
+            raise ValueError(f"is_double was missing for generating a vivado cmpf")
+        bitwidth = 64 if is_double else 32
         signals = _get_vivado_signals()
-        body = _get_vivado_body(predicate)
-        bitwidth = 32
+        body = _get_vivado_body(predicate, is_double)
     else:
         raise ValueError(f"Invalid fpu implementation on cmpf: {impl}")
 
@@ -41,17 +45,7 @@ def generate_cmpf(name, params):
 ##################################################
 
 
-def _get_flopoco_signals(bitwidth, latency):
-    # For the pipelined (latency > 0) core, the 'unordered' and 'XeqY' outputs
-    # are combinational while the inequality outputs are pipelined (see the
-    # comment in '_get_flopoco_body'). We delay the former by one cycle so
-    # that every output feeding the result expression is valid at the same cycle.
-    delayed_signals = ""
-    if latency > 0:
-        delayed_signals = """
-  signal unordered_delayed : std_logic;
-  signal XeqY_delayed : std_logic;"""
-
+def _get_flopoco_signals(bitwidth):
     return f"""
   signal unordered : std_logic;
   signal XltY : std_logic;
@@ -60,45 +54,13 @@ def _get_flopoco_signals(bitwidth, latency):
   signal XleY : std_logic;
   signal XgeY : std_logic;
   signal ip_lhs: std_logic_vector({bitwidth + 2} - 1 downto 0);
-  signal ip_rhs: std_logic_vector({bitwidth + 2} - 1 downto 0);{delayed_signals}
+  signal ip_rhs: std_logic_vector({bitwidth + 2} - 1 downto 0);
   """
 
 
-def _get_flopoco_body(bitwidth, predicate, latency):
-    # A pipelined core (latency > 0, e.g. the 64-bit one) must have its clock
-    # enable driven by 'valid_buffer_ready' so the pipeline freezes on
-    # downstream stalls; a combinational core (latency == 0) has no valid buffer
-    # and ties 'ce' high.
-    #
-    # The pipelined core is also internally inconsistent: 'XltY/XgtY/XleY/XgeY'
-    # are registered (1-cycle) but 'unordered' and 'XeqY' are combinational
-    # (0-cycle). We delay 'unordered' and 'XeqY' by one cycle to make every
-    # output identical in latency.
-    #
-    # This is arguably a bug in flopoco and/or something that could be modeled
-    # in components.json in the future.
-    # TODO: Double check this/fix when regenerating the FloPoCo IP!
-    if latency > 0:
-        clock_enable = "valid_buffer_ready"
-        unordered_sig, xeqy_sig = "unordered_delayed", "XeqY_delayed"
-        align_process = """
-  align_delayed : process (clk) is
-  begin
-    if rising_edge(clk) then
-      if valid_buffer_ready = '1' then
-        unordered_delayed <= unordered;
-        XeqY_delayed <= XeqY;
-      end if;
-    end if;
-  end process;
-"""
-    else:
-        clock_enable = "'1'"
-        unordered_sig, xeqy_sig = "unordered", "XeqY"
-        align_process = ""
-
+def _get_flopoco_body(bitwidth, predicate):
     expression = _get_flopoco_expression_from_predicate(
-        predicate, unordered_sig, xeqy_sig)
+        predicate, "unordered", "XeqY")
     return f"""
   ieee2nfloat_0: entity work.InputIEEE_{bitwidth}bit(arch)
     port map(
@@ -116,8 +78,7 @@ def _get_flopoco_body(bitwidth, predicate, latency):
         R=> ip_rhs
     );
   operator: entity work.FPComparator_{bitwidth}bit(arch)
-  port map (clk=> clk,
-        ce=> {clock_enable},
+  port map (
         X=> ip_lhs,
         Y=> ip_rhs,
         unordered=> unordered,
@@ -126,7 +87,7 @@ def _get_flopoco_body(bitwidth, predicate, latency):
         XgtY=> XgtY,
         XleY=> XleY,
         XgeY=> XgeY);
-{align_process}
+
   result(0) <= {expression};
   """
 
@@ -166,13 +127,16 @@ def _get_vivado_signals():
 """
 
 
-def _get_vivado_body(predicate):
+def _get_vivado_body(predicate, is_double):
     opcode, is_complemented = _get_vivado_operation_from_predicate(predicate)
+    # The double-precision comparison has its own wrapper, around the
+    # double-precision IP core.
+    wrapper = "cmpf_double_vitis_hls_wrapper" if is_double else "cmpf_vitis_hls_wrapper"
     result = "not ip_result(0)" if is_complemented else "ip_result(0)"
     return f"""
       -- Predicate: {predicate}
       alu_opcode <= "{opcode}";
-      array_RAM_fcmp_32ns_32ns_1_2_1_u1 : entity work.cmpf_vitis_hls_wrapper
+      array_RAM_fcmp_32ns_32ns_1_2_1_u1 : entity work.{wrapper}
         port map(
           clk     => clk,
           reset   => rst,
