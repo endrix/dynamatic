@@ -209,51 +209,13 @@ LogicalResult FtdCfToHandshakeTranslator::createGsaGates() {
   DenseMap<Value, Value> placeholderToCfVal;
   for (auto &[cfVal, placeholder] : gateOperandPlaceholders)
     placeholderToCfVal[placeholder] = cfVal;
-  auto areEquivalent = [&](Value lhs, Value rhs) {
-    if (lhs == rhs)
-      return true;
-    if (!lhs || !rhs)
-      return false;
-    return placeholderToCfVal.lookup(lhs) &&
-           placeholderToCfVal.lookup(lhs) == placeholderToCfVal.lookup(rhs);
-  };
-
-  // Simplify the mux trees until they converge: merge muxes with equivalent
-  // operands, and bypass muxes whose data operands are equivalent
-  bool changed = true;
-  while (changed) {
-    changed = false;
-    for (auto it1 = gateMuxes.begin(); it1 != gateMuxes.end(); ++it1) {
-      auto mux1 = dyn_cast_if_present<handshake::MuxOp>(it1->second);
-      if (!mux1 || mux1.getNumOperands() != 3)
-        continue;
-      for (auto it2 = std::next(it1); it2 != gateMuxes.end(); ++it2) {
-        auto mux2 = dyn_cast_if_present<handshake::MuxOp>(it2->second);
-        if (!mux2 || mux2.getNumOperands() != 3)
-          continue;
-        if (areEquivalent(mux1.getSelectOperand(), mux2.getSelectOperand()) &&
-            areEquivalent(mux1.getDataOperands()[0],
-                          mux2.getDataOperands()[0]) &&
-            areEquivalent(mux1.getDataOperands()[1],
-                          mux2.getDataOperands()[1])) {
-          mux2.getResult().replaceAllUsesWith(mux1.getResult());
-          eraseMux(mux2);
-          changed = true;
-        }
-      }
-    }
-
-    for (auto &[_, op] : gateMuxes) {
-      auto mux = dyn_cast_if_present<handshake::MuxOp>(op);
-      if (!mux || mux.getNumOperands() != 3)
-        continue;
-      if (areEquivalent(mux.getDataOperands()[0], mux.getDataOperands()[1])) {
-        mux.getResult().replaceAllUsesWith(mux.getDataOperands()[0]);
-        eraseMux(mux);
-        changed = true;
-      }
-    }
-  }
+  ftd::simplifyGsaGates(
+      llvm::to_vector(llvm::make_second_range(gateMuxes)),
+      [&](Value value) {
+        Value cfVal = placeholderToCfVal.lookup(value);
+        return cfVal ? cfVal : value;
+      },
+      [](Operation *mux) { mux->erase(); });
 
   // Map each block argument to what replaces its gate's mux
   for (auto &[blockArg, anchor] : rootAnchors) {
