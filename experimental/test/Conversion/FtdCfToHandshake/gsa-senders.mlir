@@ -53,3 +53,28 @@ func.func @sentAgain(%n: i32, %x: i32) -> i32 {
 ^exit:
   return %v : i32
 }
+
+// -----
+
+// A phi with one input chooses nothing, and has no gate even where every path
+// from its senders' dominator reaches it.
+
+// CHECK-LABEL: handshake.func @oneInput(
+// CHECK-DAG:     %[[P:[0-9]+]] = cmpi slt, %in0, %in1
+// CHECK-DAG:     %[[V:[0-9]+]] = addi %in0, %in1
+// CHECK-DAG:     %{{.*}}, %[[X:[a-zA-Z0-9_]+]] = cond_br %[[P]], %[[V]]
+// CHECK-DAG:     muli %[[X]],
+// CHECK:         mux %[[P]]
+// CHECK-NOT:     = mux
+func.func @oneInput(%a: i32, %b: i32) -> i32 {
+  %v = arith.addi %a, %b : i32
+  %p = arith.cmpi slt, %a, %b : i32
+  cf.cond_br %p, ^exit(%a : i32), ^one
+^one:
+  cf.br ^two(%v : i32)
+^two(%x: i32):
+  %w = arith.muli %x, %a : i32
+  cf.br ^exit(%w : i32)
+^exit(%y: i32):
+  return %y : i32
+}

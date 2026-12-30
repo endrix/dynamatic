@@ -520,7 +520,8 @@ void WriteModData::writeSignalDeclarations(
           bool forceArrayType =
               port.contains("_address") || port.contains("_loadAddr") ||
               port.contains("_storeAddr") || port.contains("_loadData") ||
-              port.contains("_storeData");
+              port.contains("_storeData") || port.contains("_din") ||
+              port.contains("_dout");
 
           writeDeclaration(valueAndName.second,
                            !forceArrayType
@@ -669,7 +670,9 @@ RTLWriter::EntityIO::EntityIO(hw::HWModuleOp modOp) {
               portName.find("_loadAddr") != std::string::npos ||
               portName.find("_storeAddr") != std::string::npos ||
               portName.find("_loadData") != std::string::npos ||
-              portName.find("_storeData") != std::string::npos;
+              portName.find("_storeData") != std::string::npos ||
+              portName.find("_din") != std::string::npos ||
+              portName.find("_dout") != std::string::npos;
           down.emplace_back(portName,
                             !forceArrayType
                                 ? getRawType(intType)

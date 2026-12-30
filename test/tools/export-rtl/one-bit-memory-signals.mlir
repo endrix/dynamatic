@@ -12,6 +12,11 @@
 // CHECK-DAG: signal the_loadAddr_storeData : std_logic_vector(0 downto 0);
 // CHECK-DAG: signal ram0_loadData : std_logic_vector(0 downto 0);
 
+// So are those of an external memory's interface.
+
+// CHECK-DAG: mem_din0 : in std_logic_vector(0 downto 0);
+// CHECK-DAG: mem_dout0 : out std_logic_vector(0 downto 0)
+
 //--- config.json
 [
   {
@@ -25,10 +30,10 @@
 ]
 
 //--- hw.mlir
-hw.module @test(in %clk : i1, in %rst : i1, out loadData : i1) {
+hw.module @test(in %mem_din0 : i1, in %clk : i1, in %rst : i1, out loadData : i1, out mem_dout0 : i1) {
   %the_loadAddr:5 = hw.instance "the_loadAddr" @wires(clk: %clk: i1, rst: %rst: i1) -> (loadEn: i1, loadAddr: i1, storeEn: i1, storeAddr: i1, storeData: i1)
   %ram0.loadData = hw.instance "ram0" @handshake_ram_0(loadEn: %the_loadAddr#0: i1, loadAddr: %the_loadAddr#1: i1, storeEn: %the_loadAddr#2: i1, storeAddr: %the_loadAddr#3: i1, storeData: %the_loadAddr#4: i1, clk: %clk: i1, rst: %rst: i1) -> (loadData: i1)
-  hw.output %ram0.loadData : i1
+  hw.output %ram0.loadData, %mem_din0 : i1, i1
 }
 hw.module @wires(in %clk : i1, in %rst : i1, out loadEn : i1, out loadAddr : i1, out storeEn : i1, out storeAddr : i1, out storeData : i1) {
   hw.output %clk, %clk, %clk, %clk, %clk : i1, i1, i1, i1, i1

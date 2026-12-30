@@ -451,14 +451,15 @@ void experimental::gsa::GSAAnalysis::convertPhiToGamma(
       // in the phi inputs. Also add all the blocks to the list of 'blocks to
       // avoid'. The blocks of an input are its senders, if they are recorded:
       // the phi takes the input exactly when it is reached from one of them,
-      // wherever the input is produced
+      // wherever the input is produced. (An only input is always taken, and its
+      // gamma, which is bypassed, takes any condition on the input's way)
       std::vector<Block *> blocksToAvoid;
       Block *commonDominator = nullptr;
       for (GateInput *operand : phiOperands) {
         blocksToAvoid.push_back(operand->getBlock());
         SmallVector<Block *> blocks = llvm::to_vector(operand->senders);
-        if (blocks.empty())
-          blocks.push_back(operand->getBlock());
+        if (blocks.empty() || phiOperands.size() == 1)
+          blocks = {operand->getBlock()};
         for (Block *bb : blocks)
           commonDominator =
               commonDominator
