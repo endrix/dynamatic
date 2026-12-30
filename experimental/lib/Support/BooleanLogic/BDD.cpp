@@ -58,6 +58,10 @@ BDD *dynamatic::experimental::boolean::buildBDD(
       exp->type == ExpressionType::Zero || exp->type == ExpressionType::One)
     return new BDD(exp);
 
+  // A variable the expression does not depend on gets no node
+  if (!exp->containsMintern(variableList[0]))
+    return buildBDD(exp, {std::next(variableList.begin()), variableList.end()});
+
   // Get the next variable to expand
   const std::string &var = variableList[0];
 
