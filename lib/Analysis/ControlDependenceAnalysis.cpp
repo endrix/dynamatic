@@ -166,16 +166,8 @@ void dynamatic::ControlDependenceAnalysis::addDepsOfDeps(Region &region) {
       SmallVector<Block *, 4> currentDeps(blockDeps.begin(), blockDeps.end());
 
       for (Block *oneDep : currentDeps) {
-        // A lookup, not operator[]: `blockDeps` points into the map, and an
-        // insertion can grow the map and move every entry. A dependence may
-        // have no entry yet (a block that is itself control dependent on
-        // nothing, such as the latch of a bottom-tested loop, which comes
-        // after the blocks that depend on it), and it then has no dependences
-        // to add.
-        auto oneDepIt = blocksControlDeps.find(oneDep);
-        if (oneDepIt == blocksControlDeps.end())
-          continue;
-        DenseSet<Block *> &oneDepDeps = oneDepIt->second.allControlDeps;
+        DenseSet<Block *> &oneDepDeps =
+            blocksControlDeps[oneDep].allControlDeps;
         for (Block *oneDepDep : oneDepDeps) {
           if (blockDeps.insert(oneDepDep).second)
             changed = true; // Found a new dependency
@@ -204,11 +196,8 @@ void dynamatic::ControlDependenceAnalysis::identifyForwardControlDeps(
 
   dfs(dfs, &region.front());
 
-  // lookup, not operator[]: a block the DFS did not reach has no number (0,
-  // as before), and nothing is inserted while the other operand's reference
-  // into the map is pending.
   auto comesBeforeInCFG = [&](Block *a, Block *b) -> bool {
-    return dfsNum.lookup(a) < dfsNum.lookup(b);
+    return dfsNum[a] < dfsNum[b];
   };
 
   // oneDep is considered a forwardControlDep if it comes before block in the
@@ -219,28 +208,26 @@ void dynamatic::ControlDependenceAnalysis::identifyForwardControlDeps(
         blocksControlDeps[&block].forwardControlDeps.insert(oneDep);
 }
 
-const DenseSet<Block *> *
+std::optional<DenseSet<Block *>>
 dynamatic::ControlDependenceAnalysis::getBlockAllControlDeps(
     Block *block) const {
-  auto it = blocksControlDeps.find(block);
-  if (it == blocksControlDeps.end())
-    return nullptr;
+  if (!blocksControlDeps.contains(block))
+    return std::nullopt;
 
-  return &it->second.allControlDeps;
+  return blocksControlDeps.lookup(block).allControlDeps;
 }
 
-const DenseSet<Block *> *
+std::optional<DenseSet<Block *>>
 dynamatic::ControlDependenceAnalysis::getBlockForwardControlDeps(
     Block *block) const {
-  auto it = blocksControlDeps.find(block);
-  if (it == blocksControlDeps.end())
-    return nullptr;
+  if (!blocksControlDeps.contains(block))
+    return std::nullopt;
 
-  return &it->second.forwardControlDeps;
+  return blocksControlDeps.lookup(block).forwardControlDeps;
 }
 
 // Return the map of the control dependencies as stored in the class
-const ControlDependenceAnalysis::BlockControlDepsMap &
+ControlDependenceAnalysis::BlockControlDepsMap
 dynamatic::ControlDependenceAnalysis::getAllBlockDeps() const {
   return blocksControlDeps;
 }

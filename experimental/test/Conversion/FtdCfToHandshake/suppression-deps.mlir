@@ -1,80 +1,40 @@
-// The suppression of a value delivered to a gamma, where the condition driving
-// the gamma is itself control dependent on another condition. The suppression
-// condition must be built over both: the gamma's own condition and the
-// conditions the gamma's block is reached under. A suppression which reads only
-// the gamma's own condition emits no branch in front of the input taken on the
-// other path, and that input's token is left behind.
+// The suppression of a value for a GAMMA reads the control dependences of the
+// blocks that steer the GAMMA. It once read them from a freed set, which
+// dropped some of them or crashed on some runs only. The second RUN line fills
+// freed memory with a pattern (glibc's MALLOC_PERTURB_; other C libraries
+// ignore it), with which such a read fails on every run.
 //
-// The second RUN line fills freed memory with a pattern (glibc's
-// MALLOC_PERTURB_; other C libraries ignore it). The suppression once read
-// those dependences from a freed set, which dropped them on some runs only;
-// with freed memory poisoned such a read fails on every run.
-//
-// RUN: dynamatic-opt --force-memory-interface=force-mc=true --ftd-lower-cf-to-handshake --handshake-combine-steering-logic %s | FileCheck %s
-// RUN: env MALLOC_PERTURB_=165 dynamatic-opt --force-memory-interface=force-mc=true --ftd-lower-cf-to-handshake --handshake-combine-steering-logic %s | FileCheck %s
+// RUN: dynamatic-opt %s --ftd-lower-cf-to-handshake --handshake-combine-steering-logic | FileCheck %s
+// RUN: env MALLOC_PERTURB_=165 dynamatic-opt %s --ftd-lower-cf-to-handshake --handshake-combine-steering-logic | FileCheck %s
 
-// A loop whose exit join takes either a value from before the loop (%x, when
-// the loop never runs) or the value of the last iteration (%i2, when the
-// in-loop condition ends it). The exit gamma selects on the loop condition
-// (suppressed to one token per delivery, %[[SEL]]); its before-the-loop input
-// must arrive through a branch on that same condition, so that %x is dropped on
-// the executions the loop runs.
-//
-// CHECK-LABEL: handshake.func @exitx(
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[SEL:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %[[CH:[0-9]+]] {ftd.skip
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[X:[a-zA-Z0-9_]+]] = cond_br %[[SEL]], %in2 {ftd.skip
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[I2:[a-zA-Z0-9_]+]] = cond_br %[[CB:[0-9]+]], %{{[0-9]+}} {handshake.bb = 2
-// CHECK-DAG:     %[[CH]] = cmpi slt, %{{[a-zA-Z0-9_]+}}, %{{[a-zA-Z0-9_]+}} {handshake.bb = 1
-// CHECK-DAG:     %[[CB]] = cmpi slt, %{{[a-zA-Z0-9_]+}}, %{{[a-zA-Z0-9_]+}} {handshake.bb = 2
-// CHECK-DAG:     %[[J:[0-9]+]] = mux %[[SEL]] [%[[X]], %[[I2]]] {ftd.GAMMA
-// CHECK:         end {{.*}} %[[J]], %start
-func.func @exitx(%n: i32, %m: i32, %x: i32) -> i32 {
-  %c0 = arith.constant 0 : i32
-  %c1 = arith.constant 1 : i32
-  cf.br ^h(%c0 : i32)
-^h(%i: i32):
-  %ch = arith.cmpi slt, %i, %n : i32
-  cf.cond_br %ch, ^body, ^p(%x : i32)
-^body:
-  %i2 = arith.addi %i, %c1 : i32
-  %cb = arith.cmpi slt, %i2, %m : i32
-  cf.cond_br %cb, ^h(%i2 : i32), ^p(%i2 : i32)
-^p(%v: i32):
-  return %v : i32
-}
+// %x is taken when %p and then %q hold.
 
-// The same exit, with a diamond inside the loop between the header and the
-// latch: the condition of the exit gamma (the loop condition, %[[SEL]]) is
-// reached under conditions of its own. Again the before-the-loop input of the
-// exit gamma (%x, sent from the header's exit) passes a branch on %[[SEL]],
-// while the in-loop input comes from the latch's own exit.
-//
-// CHECK-LABEL: handshake.func @mexit(
-// CHECK-DAG:     %[[XKEPT:[a-zA-Z0-9_]+]], %{{[a-zA-Z0-9_]+}} = cond_br %[[SEL:[a-zA-Z0-9_]+]], %in3 {handshake.bb = 0
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[SEL]] = cond_br %{{[0-9]+}}, %{{[0-9]+}} {ftd.skip
-// CHECK-DAG:     %{{[a-zA-Z0-9_]+}}, %[[S:[a-zA-Z0-9_]+]] = cond_br %{{[0-9]+}}, %{{[0-9]+}} {handshake.bb = 1
-// CHECK-DAG:     %[[J:[0-9]+]] = mux %[[SEL]] [%[[S]], %[[XKEPT]]] {ftd.GAMMA, handshake.bb = 7
-// CHECK:         end {{.*}} %[[J]], %start
-func.func @mexit(%n: i32, %m: i32, %p: i1, %x: i32) -> i32 {
-  %c0 = arith.constant 0 : i32
-  %c1 = arith.constant 1 : i32
-  cf.br ^h(%c0, %c0 : i32, i32)
-^h(%i: i32, %s: i32):
-  %ch = arith.cmpi slt, %i, %n : i32
-  cf.cond_br %ch, ^b, ^e1
-^b:
-  %i2 = arith.addi %i, %c1 : i32
-  cf.cond_br %p, ^t, ^jn(%i2 : i32)
-^t:
-  cf.br ^jn(%x : i32)
-^jn(%v: i32):
-  %s2 = arith.addi %s, %v : i32
-  %cm = arith.cmpi slt, %s2, %m : i32
-  cf.cond_br %cm, ^h(%i2, %s2 : i32, i32), ^e2
-^e1:
-  cf.br ^p(%s : i32)
-^e2:
-  cf.br ^p(%x : i32)
-^p(%r: i32):
+// CHECK-LABEL: handshake.func @choice(
+// CHECK-DAG:     %[[X:[0-9]+]] = muli
+// CHECK-DAG:     %[[P:[0-9]+]] = cmpi slt, %in0, %in1
+// CHECK-DAG:     %[[XP:[a-zA-Z0-9_]+]], %{{.*}} = cond_br %[[P]], %[[X]] {
+// CHECK-DAG:     %[[Q:[0-9]+]] = cmpi eq, %[[XP]],
+// CHECK-DAG:     %[[XQ:[a-zA-Z0-9_]+]], %{{.*}} = cond_br %[[Q]], %[[XP]] {
+// CHECK-DAG:     %[[U:[0-9]+]] = addi %[[XQ]], %[[XQ]]
+// CHECK-DAG:     %[[INNER:[0-9]+]] = mux %[[Q]] [%{{.*}}, %[[U]]] {ftd.GAMMA
+// CHECK-DAG:     %[[R:[0-9]+]] = mux %[[P]] [%{{.*}}, %[[INNER]]] {ftd.GAMMA
+// CHECK:         end {{.*}} %[[R]], %start
+func.func @choice(%a: i32, %b: i32) -> i32 {
+  %x = arith.muli %a, %b : i32
+  %p = arith.cmpi slt, %a, %b : i32
+  cf.cond_br %p, ^one, ^two
+^one:
+  %q = arith.cmpi eq, %x, %b : i32
+  cf.cond_br %q, ^three, ^four
+^two:
+  %s = arith.subi %a, %b : i32
+  cf.br ^join(%s : i32)
+^three:
+  %u = arith.addi %x, %x : i32
+  cf.br ^join(%u : i32)
+^four:
+  %v = arith.ori %a, %b : i32
+  cf.br ^join(%v : i32)
+^join(%r: i32):
   return %r : i32
 }

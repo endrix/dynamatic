@@ -29,7 +29,6 @@
 #include "mlir/Transforms/DialectConversion.h"
 #include "llvm/Support/Debug.h"
 #include <regex>
-#include <set>
 
 using namespace mlir;
 using namespace dynamatic;
@@ -144,7 +143,6 @@ static cfg::CFGAnnotation
 getCFGEdges(Region &funcRegion, function_ref<std::string(Value)> getCondName) {
 
   cfg::CFGAnnotation edgeMap;
-  SmallVector<unsigned> returnBlocks;
 
   // The ID of a block is its position in the region
   DenseMap<Block *, unsigned> blockIDs;
@@ -167,48 +165,21 @@ getCFGEdges(Region &funcRegion, function_ref<std::string(Value)> getCondName) {
     } else if (auto condBranchOp = dyn_cast<cf::CondBranchOp>(terminator);
                condBranchOp) {
       // Get the name of the operation which defines the condition used for the
-      // branch. The condition is read as an operand rather than through
-      // `getCondition()`, which casts to an `i1`: a condition that is a phi may
-      // already be the channel of its GSA mux
-      std::string conditionName =
-          getCondName(condBranchOp.getConditionMutable().get());
+      // branch
+      std::string conditionName = getCondName(condBranchOp.getCondition());
 
       // Get IDs of both true and false destinations
       unsigned trueDestID = getIDBlock(condBranchOp.getTrueDest());
       unsigned falseDestID = getIDBlock(condBranchOp.getFalseDest());
       edgeMap.insert(
           {blockID, cfg::CFGNode(trueDestID, falseDestID, conditionName)});
-    } else if (llvm::isa_and_nonnull<func::ReturnOp>(terminator)) {
-      returnBlocks.push_back(blockID);
-    } else {
+    } else if (!llvm::isa_and_nonnull<func::ReturnOp>(terminator)) {
       terminator->emitError()
           << "Not a cf terminator for BB" << blockID << "\n";
     }
   }
 
-  // Several returns: the lowering puts the end and the merges of the returned
-  // values in a "fake" exit block numbered one past the last block
-  // (flattenAndTerminate, by getReturnBlocks' rule), and tags them with it.
-  // The annotation has that block as every returning block's successor, so
-  // that restoreCfStructure rebuilds it as a block of its own; without the
-  // edges the returning blocks were not in the restored CFG at all, and the
-  // first branch to one of them aborted the straight-to-queue pass.
-  ReturnBlocks returns = getReturnBlocks(funcRegion);
-  if (returns.hasExitBlock()) {
-    for (unsigned blockID : returnBlocks)
-      edgeMap.insert({blockID, cfg::CFGNode(returns.exitBlockID)});
-  }
-
   return edgeMap;
-}
-
-std::string
-dynamatic::experimental::cfg::getConditionName(Value condition,
-                                               NameAnalysis &namer) {
-  if (Operation *defOp = condition.getDefiningOp())
-    return namer.getName(defOp).str();
-  unsigned argNo = cast<BlockArgument>(condition).getArgNumber();
-  return "arg" + std::to_string(argNo);
 }
 
 void dynamatic::experimental::cfg::annotateCFG(
@@ -290,70 +261,71 @@ dynamatic::experimental::cfg::restoreCfStructure(handshake::FuncOp &funcOp,
     return failure();
   CFGAnnotation &edges = *failureOrEdges;
 
-  // The original blocks of the CFG: the entry, every source and every
-  // successor of an edge. A block without an outgoing edge (the return's, or
-  // the exit block of several returns) is only a successor, and a return
-  // block need not be the last: listing the sources and one past the last of
-  // them rebuilt such a function with its return block missing and a phantom
-  // block after the last.
-  std::set<unsigned> blockIndices{0};
-  for (auto &[source, edge] : edges) {
-    blockIndices.insert(source);
-    if (edge.isConditional()) {
-      blockIndices.insert(edge.getTrueSuccessor());
-      blockIndices.insert(edge.getFalseSuccessor());
-    } else {
-      blockIndices.insert(edge.getSuccessor());
-    }
-  }
-  SmallVector<unsigned> blocksList(blockIndices.begin(), blockIndices.end());
-
-  // The operations of each block, in program order. An operation that is not
-  // annotated (the end, the memory interfaces) stays in the entry block. One
-  // tagged with a block no edge names is an error: a block invented for it
-  // gave the restored CFG a second exit, and a shadow CFG that no block
-  // post-dominates.
-  DenseMap<unsigned, SmallVector<Operation *>> opsByBlock;
-  for (Operation &op : funcOp.getOps()) {
-    std::optional<unsigned> bb = getLogicBB(&op);
-    if (!bb && !cannotBelongToCFG(&op))
-      op.emitError() << "Operation should have basic block attribute.";
-    unsigned opBlock = bb.value_or(0);
-    if (!blockIndices.count(opBlock))
-      return op.emitError() << "the operation is tagged with block " << opBlock
-                            << ", which no edge of the CFG annotation names";
-    opsByBlock[opBlock].push_back(&op);
+  // List of the original blocks in the CFG, obtained from the list of edges.
+  // The final node (without any outgoing edge) is added as well.
+  SmallVector<unsigned> blocksList;
+  for (auto &[source, _] : edges)
+    blocksList.push_back(source);
+  std::sort(blocksList.begin(), blocksList.end());
+  if (blocksList.empty()) {
+    // A function with a single block and no outgoing branches serializes to an
+    // empty edge set. Rebuild it as the trivial block 0 CFG instead of
+    // dereferencing an empty vector.
+    blocksList.push_back(0);
+  } else {
+    blocksList.push_back(blocksList.back() + 1);
   }
 
-  // The entry block is kept, with its operations; every other index gets a
-  // new block, in ascending order of index, and its operations moved there.
+  // Maintains the current block under analysis: all the operations in block 0
+  // are maintained in the same location, while the others operations are
+  // inserted in the new blocks
   Block *currentBlock = &funcOp.getBlocks().front();
+
+  // Keep a mapping between each index and each block. Since the block 0 is kept
+  // as it is, it can be inserted already in the map.
   DenseMap<unsigned, Block *> indexToBlock;
   indexToBlock.insert({0, currentBlock});
-  for (unsigned blockIndex : blocksList) {
-    if (blockIndex != 0) {
-      currentBlock = funcOp.addBlock();
-      indexToBlock.insert({blockIndex, currentBlock});
+
+  // Temporary store all the operations in the original function
+  SmallVector<Operation *> originalOps;
+  for (auto &op : funcOp.getOps())
+    originalOps.push_back(&op);
+
+  for (auto blockIndex : blocksList) {
+
+    // For each operation
+    for (auto *op : originalOps) {
+
+      if (!cannotBelongToCFG(op) && !getLogicBB(op))
+        op->emitError() << "Operation should have basic block attribute.";
+
+      // Get block ID of the current operation. If it is not annotated (end
+      // operation/LSQ/memory operation) then use the block 0.
+      unsigned opBlock = getLogicBB(op).value_or(0);
+
+      // Move the current operation at the end of the block
+      if (opBlock == blockIndex)
+        op->moveBefore(currentBlock, currentBlock->end());
     }
-    for (Operation *op : opsByBlock[blockIndex])
-      op->moveBefore(currentBlock, currentBlock->end());
+
+    // Once all the operations have been covered for a given bb, we move to the
+    // following.
+    if (blockIndex != blocksList.back()) {
+      currentBlock = funcOp.addBlock();
+      indexToBlock.insert({blockIndex + 1, currentBlock});
+    }
   }
 
   // Once we are done creating the blocks, we need to insert the terminators
   // to obtain a proper block structure, using the edge information provided
   // as input
 
-  // For each block, by its index: the blocks are in index order, but the
-  // indices need not be contiguous.
-  for (unsigned blockID : blocksList) {
-    Block &bb = *indexToBlock[blockID];
+  // For each block
+  for (auto [blockID, bb] : llvm::enumerate(funcOp.getBlocks())) {
     rewriter.setInsertionPointToEnd(&bb);
-    // A block that held only its terminator has no operation to take a
-    // location from.
-    Location loc = bb.empty() ? funcOp.getLoc() : bb.back().getLoc();
 
     if (!edges.contains(blockID)) {
-      func::ReturnOp::create(rewriter, loc);
+      func::ReturnOp::create(rewriter, bb.back().getLoc());
       continue;
     }
 
@@ -365,12 +337,14 @@ dynamatic::experimental::cfg::restoreCfStructure(handshake::FuncOp &funcOp,
       Operation *condOp = getOpByName(edge.getCondition(), blockID);
       if (!condOp)
         return failure();
-      cf::CondBranchOp::create(rewriter, loc, condOp->getResult(0),
+      cf::CondBranchOp::create(rewriter, bb.back().getLoc(),
+                               condOp->getResult(0),
                                indexToBlock[edge.getTrueSuccessor()],
                                indexToBlock[edge.getFalseSuccessor()]);
     } else {
       unsigned successor = edge.getSuccessor();
-      cf::BranchOp::create(rewriter, loc, indexToBlock[successor]);
+      cf::BranchOp::create(rewriter, bb.back().getLoc(),
+                           indexToBlock[successor]);
     }
   }
 
@@ -408,14 +382,6 @@ dynamatic::experimental::cfg::flattenFunction(handshake::FuncOp &funcOp) {
   }
 
   assert(funcOp.getBlocks().size() == 1);
-
-  // The end is the function's terminator and goes last. Its block need not be
-  // the last of the restored CFG (a return block placed before others), in
-  // which case the blocks moved after it put operations behind it.
-  Block &entry = funcOp.front();
-  for (auto endOp :
-       llvm::make_early_inc_range(entry.getOps<handshake::EndOp>()))
-    endOp->moveBefore(&entry, entry.end());
 
   return success();
 }

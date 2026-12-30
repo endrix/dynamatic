@@ -23,9 +23,6 @@
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Transforms/DialectConversion.h"
-#include <functional>
-#include <optional>
-#include <tuple>
 
 using namespace mlir;
 using namespace dynamatic;
@@ -471,41 +468,18 @@ LogicalResult ftd::createPhiNetworkDeps(
 // Regeneration
 // ===--------------------------------------------------------------------=== //
 
-/// Returns true if `operand` is taken by the gate `consumerOp` once per entry
-/// of the loop whose header holds it, rather than once per iteration: the
-/// initial input of a MU, and any input of a gamma of the tree which builds a
-/// MU's initial input in the MU's own block (the tree of the phi of the inputs
-/// from outside the loop, placed in the header with the MU). A gamma in
-/// another block, a preheader or the exit of a previous loop, runs once per
-/// iteration of its own loop, even when its value is a MU's initial input.
-static bool isTakenOncePerLoopEntry(Operation *consumerOp, Value operand) {
-  auto isInitOfMu = [](Operation *user, Value v) -> bool {
-    return llvm::isa<handshake::MuxOp>(user) &&
-           user->hasAttr(FTD_EXPLICIT_MU) && user->getOperand(1) == v;
-  };
-  if (consumerOp->hasAttr(FTD_EXPLICIT_MU))
-    return isInitOfMu(consumerOp, operand);
-  if (!consumerOp->hasAttr(FTD_EXPLICIT_GAMMA))
-    return false;
-
-  // Follow the gamma tree to its root, and check what the root feeds
-  SmallVector<Operation *> worklist = {consumerOp};
-  DenseSet<Operation *> visited;
-  while (!worklist.empty()) {
-    Operation *gamma = worklist.pop_back_val();
-    if (!visited.insert(gamma).second)
-      continue;
-    for (Operation *user : gamma->getResult(0).getUsers()) {
-      if (isInitOfMu(user, gamma->getResult(0)) &&
-          user->getAttr("handshake.bb") == gamma->getAttr("handshake.bb"))
-        return true;
-      if (llvm::isa<handshake::MuxOp>(user) &&
-          user->hasAttr(FTD_EXPLICIT_GAMMA) &&
-          user->getAttr("handshake.bb") == gamma->getAttr("handshake.bb"))
-        worklist.push_back(user);
-    }
-  }
-  return false;
+/// Determines whether a GSA gate takes a value once per entry of the loop whose
+/// header it is in, and not once per iteration: as the initial input of a MU,
+/// or as an input of the tree of GAMMAs that makes it.
+static bool isInitialInput(Operation *gate, Value value) {
+  if (gate->hasAttr(FTD_EXPLICIT_MU))
+    return gate->getOperand(1) == value;
+  return gate->hasAttr(FTD_EXPLICIT_GAMMA) &&
+         llvm::any_of(gate->getResult(0).getUsers(), [&](Operation *user) {
+           return user->getAttr("handshake.bb") ==
+                      gate->getAttr("handshake.bb") &&
+                  isInitialInput(user, gate->getResult(0));
+         });
 }
 
 void ftd::addRegenOperandConsumer(mlir::OpBuilder &builder,
@@ -524,19 +498,6 @@ void ftd::addRegenOperandConsumer(mlir::OpBuilder &builder,
   if (consumerOp->hasAttr(FTD_REGEN) || consumerOp->hasAttr(FTD_INIT_MERGE) ||
       consumerOp->hasAttr(FTD_OP_TO_SKIP))
     return;
-
-  // The gates of the GSA analysis are consumers like the others: a gamma or a
-  // MU inside a loop takes a value produced outside the loop at each iteration
-  // which selects it, so the value is regenerated. The select of a MU is the
-  // init merge of its own loop, and is left alone. A value taken once per entry
-  // of a loop (the initial input of a MU, and the inputs of the gammas building
-  // it) is regenerated for the loops around that loop only, like the inputs of
-  // a loop merge.
-  if (consumerOp->hasAttr(FTD_EXPLICIT_MU) &&
-      consumerOp->getOperand(0) == operand)
-    return;
-  bool oncePerLoopEntry = consumerOp->hasAttr(NEW_PHI) ||
-                          isTakenOncePerLoopEntry(consumerOp, operand);
 
   // Skip if the consumer has to do with memory operations, cmerge networks or
   // if it is a conditional branch.
@@ -628,8 +589,9 @@ void ftd::addRegenOperandConsumer(mlir::OpBuilder &builder,
   for (unsigned i = 0; i < numberOfLoops; i++) {
 
     // If we are in the innermost loop (thus the iterator is at its end)
-    // and the consumer takes the value once per entry of that loop, stop
-    if (i == numberOfLoops - 1 && oncePerLoopEntry)
+    // and the consumer is a loop merge, stop
+    if (i == numberOfLoops - 1 &&
+        (consumerOp->hasAttr(NEW_PHI) || isInitialInput(consumerOp, operand)))
       break;
 
     auto muxOp = createRegenMux(loops[i]);
@@ -679,19 +641,12 @@ void ftd::addSuppOperandConsumer(mlir::OpBuilder &builder,
   // consumer being a multiplexer skip because no delivery is needed
   if (consumerBlock == producerBlock &&
       (!llvm::isa<handshake::MuxOp>(consumerOp) ||
-       (operand.getDefiningOp() &&
-        operand.getDefiningOp()->hasAttr(FTD_EXPLICIT_GAMMA)))) {
+       operand.getDefiningOp()->hasAttr(FTD_EXPLICIT_GAMMA))) {
     return;
   }
 
-  // A function argument has no producer operation: it is produced in the
-  // entry block, every time the function runs, and a consumer in a block the
-  // entry does not always reach needs the token suppressed like any other.
-  // (Before, everything below sat under `if (producerOp)`, and an argument
-  // read inside a conditional block waited for ever at a join with a value
-  // that was suppressed.)
-  Operation *producerOp = operand.getDefiningOp();
-  if (producerOp) {
+  if (Operation *producerOp = operand.getDefiningOp(); producerOp) {
+
     // A conditional branch already performs suppression on the value.
     // Do not insert another suppression unit after it.
     if (llvm::isa<handshake::ConditionalBranchOp>(producerOp))
@@ -703,35 +658,41 @@ void ftd::addSuppOperandConsumer(mlir::OpBuilder &builder,
         producerOp->hasAttr(FTD_INIT_MERGE))
       return;
 
-    if (llvm::isa<handshake::MemoryControllerOp, handshake::LSQOp,
-                  handshake::ControlMergeOp>(producerOp))
+    // Skip if either the producer or the consumer are
+    // related to memory operations, or if the consumer is a conditional
+    // branch
+    if (llvm::isa_and_nonnull<handshake::MemoryControllerOp>(consumerOp) ||
+        llvm::isa_and_nonnull<handshake::MemoryControllerOp>(producerOp) ||
+        llvm::isa_and_nonnull<handshake::LSQOp>(producerOp) ||
+        llvm::isa_and_nonnull<handshake::LSQOp>(consumerOp) ||
+        llvm::isa_and_nonnull<handshake::ControlMergeOp>(producerOp) ||
+        llvm::isa_and_nonnull<handshake::ControlMergeOp>(consumerOp) ||
+        llvm::isa_and_nonnull<handshake::ConditionalBranchOp>(consumerOp) ||
+        llvm::isa_and_nonnull<cf::BranchOp>(consumerOp) ||
+        (llvm::isa<memref::LoadOp>(consumerOp) &&
+         !llvm::isa<handshake::LoadOp>(consumerOp)) ||
+        (llvm::isa<memref::StoreOp>(consumerOp) &&
+         !llvm::isa<handshake::StoreOp>(consumerOp)) ||
+        llvm::isa<mlir::MemRefType>(operand.getType()))
       return;
+
+    // Skip cf::CondBranchOp consumers unless this operand is the condition
+    // input (operand 0) of the block's terminator.
+    if (llvm::isa_and_nonnull<cf::CondBranchOp>(consumerOp) &&
+        (consumerOp != consumerBlock->getTerminator() ||
+         operand != consumerOp->getOperand(0)))
+      return;
+
+    // Handle the suppression in all the other cases (including the operand
+    // being a function argument)
+    insertDirectSuppression(builder, funcOp, consumerOp, operand, shadow);
+  } else if (!llvm::isa<handshake::MemoryOpInterface, handshake::ControlMergeOp,
+                        handshake::ConditionalBranchOp>(consumerOp) &&
+             !llvm::isa<mlir::MemRefType>(operand.getType())) {
+    // A function argument is produced in the entry block, every time the
+    // function runs
+    insertDirectSuppression(builder, funcOp, consumerOp, operand, shadow);
   }
-
-  // Skip if the consumer is related to memory operations, is a conditional
-  // branch, or the value is a memory reference
-  if (llvm::isa_and_nonnull<handshake::MemoryControllerOp>(consumerOp) ||
-      llvm::isa_and_nonnull<handshake::LSQOp>(consumerOp) ||
-      llvm::isa_and_nonnull<handshake::ControlMergeOp>(consumerOp) ||
-      llvm::isa_and_nonnull<handshake::ConditionalBranchOp>(consumerOp) ||
-      llvm::isa_and_nonnull<cf::BranchOp>(consumerOp) ||
-      (llvm::isa<memref::LoadOp>(consumerOp) &&
-       !llvm::isa<handshake::LoadOp>(consumerOp)) ||
-      (llvm::isa<memref::StoreOp>(consumerOp) &&
-       !llvm::isa<handshake::StoreOp>(consumerOp)) ||
-      llvm::isa<mlir::MemRefType>(operand.getType()))
-    return;
-
-  // Skip cf::CondBranchOp consumers unless this operand is the condition
-  // input (operand 0) of the block's terminator.
-  if (llvm::isa_and_nonnull<cf::CondBranchOp>(consumerOp) &&
-      (consumerOp != consumerBlock->getTerminator() ||
-       operand != consumerOp->getOperand(0)))
-    return;
-
-  // Handle the suppression in all the other cases, the operand being a
-  // function argument included
-  insertDirectSuppression(builder, funcOp, consumerOp, operand, shadow);
 }
 
 void ftd::addSupp(handshake::FuncOp &funcOp, mlir::OpBuilder &builder,
@@ -767,203 +728,62 @@ void ftd::addRegen(handshake::FuncOp &funcOp, mlir::OpBuilder &builder,
 // GSA Gates
 // ===--------------------------------------------------------------------=== //
 
-void experimental::ftd::simplifyGsaMuxes(
-    SmallVector<Operation *> gateMuxes,
-    const DenseSet<Operation *> &deferredErasures,
-    function_ref<Value(Value)> getEffectiveValue,
-    function_ref<void(Operation *)> eraseMux) {
+/// Returns the multiplexer that makes a value if it is a GAMMA of `block`.
+static handshake::MuxOp getGamma(Value value, Block *block) {
+  auto mux = value.getDefiningOp<handshake::MuxOp>();
+  bool isGamma =
+      mux && mux->getBlock() == block && mux->hasAttr(FTD_EXPLICIT_GAMMA);
+  return isGamma ? mux : nullptr;
+}
 
-  // Helper functions evaluate the structural equivalence of two values.
-  // Equivalence is based on Value identity (SSA identity): two Values are
-  // equivalent iff they are the same SSA wire. Placeholders are resolved to
-  // the original CF values they stand for first.
-  auto areEquivalentValues = [&](Value a, Value b) {
-    if (a == b)
-      return true;
-    if (!a || !b)
-      return false;
+/// Determines whether two inputs of a gate of `block` are the same value, or
+/// trees of GAMMAs that choose alike between the same values.
+static bool areEquivalent(Value lhs, Value rhs, Block *block,
+                          function_ref<Value(Value)> getCfValue) {
+  if (getCfValue(lhs) == getCfValue(rhs))
+    return true;
+  handshake::MuxOp lhsMux = getGamma(lhs, block), rhsMux = getGamma(rhs, block);
+  return lhsMux && rhsMux &&
+         llvm::all_of(
+             llvm::zip_equal(lhsMux->getOperands(), rhsMux->getOperands()),
+             [&](auto pair) {
+               return areEquivalent(std::get<0>(pair), std::get<1>(pair), block,
+                                    getCfValue);
+             });
+}
 
-    Value effA = getEffectiveValue(a);
-    Value effB = getEffectiveValue(b);
-    return effA == effB;
+void ftd::simplifyGsaGates(SmallVector<Operation *> gates,
+                           function_ref<Value(Value)> getCfValue,
+                           function_ref<void(Operation *)> eraseGate) {
+  auto erase = [&](Operation *gate) {
+    *llvm::find(gates, gate) = nullptr;
+    eraseGate(gate);
   };
 
-  // Two identical gammas are merged only when they are consumed under the same
-  // conditions. The gammas of a tree are in one block and take no suppression
-  // from one another: the token of a gamma goes to every mux its result feeds,
-  // and each of them must take it on every execution which produces it. A
-  // gamma is consumed when the mux it feeds is and that mux's select takes the
-  // gamma's side; a root (a gamma feeding anything but a gate of its own block)
-  // and a MU are consumed on every execution of their block. Merging two gammas
-  // consumed under different conditions -- the sub-gamma of a block reached on
-  // two routes of the tree, below two parents, or the roots of two blocks --
-  // feeds a mux which, on some execution, takes nothing: a token is left, or
-  // the circuit deadlocks.
-  //
-  // A mux whose two inputs are the same tree is not counted: the reduction
-  // below bypasses it, and the two copies below it, merged, take its place. Two
-  // trees are the same when their selects and their inputs are, once these
-  // muxes are bypassed. The merges and the reductions below change neither the
-  // trees nor the conditions, which are therefore computed once, here.
-  DenseSet<Operation *> liveGates;
-  liveGates.insert(gateMuxes.begin(), gateMuxes.end());
-
-  // getTree gives two values the same number when they are the same value, or
-  // the same tree of gammas of `block`. Any other value, a MU among them, is a
-  // leaf. The first number stands for the selects of the MUs of a block: each
-  // MU has its own, but all of them take their initial input on the first
-  // iteration of an entry in the loop, and their loop input on the next ones.
-  unsigned numTrees = 0;
-  unsigned muSelect = numTrees++;
-  DenseMap<Value, unsigned> treePerLeaf;
-  DenseMap<std::tuple<unsigned, unsigned, unsigned>, unsigned> treePerShape;
-  DenseMap<Operation *, unsigned> treePerGamma;
-  std::function<unsigned(Value, Block *)> getTree = [&](Value v, Block *block) {
-    Operation *defOp = v.getDefiningOp();
-    if (defOp && defOp->getBlock() == block && liveGates.contains(defOp) &&
-        defOp->hasAttr(FTD_EXPLICIT_GAMMA)) {
-      if (auto it = treePerGamma.find(defOp); it != treePerGamma.end())
-        return it->second;
-      auto mux = cast<handshake::MuxOp>(defOp);
-      unsigned select = getTree(mux.getSelectOperand(), block);
-      unsigned in0 = getTree(mux.getDataOperands()[0], block);
-      unsigned in1 = getTree(mux.getDataOperands()[1], block);
-      unsigned tree = in0;
-      if (in0 != in1) {
-        auto [it, inserted] =
-            treePerShape.try_emplace({select, in0, in1}, numTrees);
-        if (inserted)
-          ++numTrees;
-        tree = it->second;
-      }
-      treePerGamma[defOp] = tree;
-      return tree;
-    }
-    auto [it, inserted] =
-        treePerLeaf.try_emplace(getEffectiveValue(v), numTrees);
-    if (inserted)
-      ++numTrees;
-    return it->second;
-  };
-
-  // getConsumption returns the conditions under which a gamma is consumed: its
-  // block, and the side taken at each select on the way from the root, as the
-  // tree of the select and the operand index of the side. It returns none when
-  // two muxes the gamma feeds would consume it under different conditions.
-  using Consumption =
-      std::pair<Block *, SmallVector<std::pair<unsigned, unsigned>>>;
-  DenseMap<Operation *, std::optional<Consumption>> consumptionPerGamma;
-  std::function<std::optional<Consumption>(Operation *)> getConsumption =
-      [&](Operation *gamma) -> std::optional<Consumption> {
-    if (auto it = consumptionPerGamma.find(gamma);
-        it != consumptionPerGamma.end())
-      return it->second;
-    // A gamma met again on the way to its root has no root, and stays unknown.
-    consumptionPerGamma[gamma] = std::nullopt;
-    Block *block = gamma->getBlock();
-    std::optional<Consumption> consumption;
-    for (OpOperand &use : gamma->getResult(0).getUses()) {
-      // A placeholder of a one-input gamma, erased above, keeps its operands
-      // while the conversion rewriter defers the erasure, so its uses are
-      // skipped.
-      if (deferredErasures.contains(use.getOwner()))
-        continue;
-      std::optional<Consumption> useConsumption = Consumption{block, {}};
-      auto parent = dyn_cast<handshake::MuxOp>(use.getOwner());
-      if (parent && parent->getBlock() == block && liveGates.contains(parent) &&
-          use.getOperandNumber() > 0) {
-        if (!parent->hasAttr(FTD_EXPLICIT_MU))
-          useConsumption = getConsumption(parent);
-        bool testsNothing = getTree(parent.getDataOperands()[0], block) ==
-                            getTree(parent.getDataOperands()[1], block);
-        if (useConsumption && !testsNothing) {
-          std::pair<unsigned, unsigned> side(
-              parent->hasAttr(FTD_EXPLICIT_MU)
-                  ? muSelect
-                  : getTree(parent.getSelectOperand(), block),
-              use.getOperandNumber());
-          auto &sides = useConsumption->second;
-          sides.insert(llvm::upper_bound(sides, side), side);
-        }
-      }
-      if (!useConsumption || (consumption && *consumption != *useConsumption))
-        return std::nullopt;
-      consumption = useConsumption;
-    }
-    if (!consumption)
-      consumption = Consumption{block, {}};
-    consumptionPerGamma[gamma] = consumption;
-    return consumption;
-  };
-
-  // The GSA analysis builds every gamma tree with a new gate per input, so each
-  // gamma feeds one parent and its consumption is known. If the consumption of
-  // one gamma cannot be read (two muxes would consume it under different
-  // conditions before anything is merged, or the gammas form a cycle), every
-  // merge in the function is refused, the safe ones included.
-  bool canMerge = true;
-  for (Operation *op : liveGates)
-    if (op->hasAttr(FTD_EXPLICIT_GAMMA) && !getConsumption(op))
-      canMerge = false;
-  auto areConsumedAlike = [&](Operation *a, Operation *b) {
-    if (!canMerge || !a->hasAttr(FTD_EXPLICIT_GAMMA) ||
-        !b->hasAttr(FTD_EXPLICIT_GAMMA))
-      return false;
-    return *consumptionPerGamma.lookup(a) == *consumptionPerGamma.lookup(b);
-  };
-
-  // Iterate through the generated operations until the tree structure fully
-  // converges. The first step performs common subexpression elimination by
-  // scanning horizontally across all generated multiplexers. Whenever two
-  // distinct multiplexers share identical selection conditions and data
-  // inputs and are consumed under the same conditions, they are merged into a
-  // single operation to eliminate structural duplication.
   bool changed = true;
   while (changed) {
     changed = false;
-
-    for (auto it1 = gateMuxes.begin(); it1 != gateMuxes.end(); ++it1) {
-      auto mux1 = dyn_cast_if_present<handshake::MuxOp>(*it1);
-      if (!mux1 || mux1.getNumOperands() != 3)
-        continue;
-
-      for (auto it2 = std::next(it1); it2 != gateMuxes.end(); ++it2) {
-        auto mux2 = dyn_cast_if_present<handshake::MuxOp>(*it2);
-        if (!mux2 || mux2.getNumOperands() != 3)
-          continue;
-
-        if (areEquivalentValues(mux1.getSelectOperand(),
-                                mux2.getSelectOperand()) &&
-            areEquivalentValues(mux1.getDataOperands()[0],
-                                mux2.getDataOperands()[0]) &&
-            areEquivalentValues(mux1.getDataOperands()[1],
-                                mux2.getDataOperands()[1]) &&
-            areConsumedAlike(mux1, mux2)) {
-
-          mux2.getResult().replaceAllUsesWith(mux1.getResult());
-          eraseMux(mux2);
-          *it2 = nullptr;
-          changed = true;
-        }
-      }
-    }
-
-    // The second step applies the reduction rule by scanning vertically
-    // through the tree. Any multiplexer whose true and false data inputs
-    // resolve to the same underlying value is fundamentally redundant and
-    // is bypassed entirely by routing its data input directly to its users.
-    for (Operation *&op : gateMuxes) {
+    for (Operation *op : gates) {
       auto mux = dyn_cast_if_present<handshake::MuxOp>(op);
       if (!mux || mux.getNumOperands() != 3)
         continue;
+      Value input = mux.getDataOperands()[0];
+      SmallVector<Value> duplicates = {mux.getDataOperands()[1]};
+      Block *block = mux->getBlock();
+      if (!areEquivalent(input, duplicates.front(), block, getCfValue))
+        continue;
 
-      if (areEquivalentValues(mux.getDataOperands()[0],
-                              mux.getDataOperands()[1])) {
-        mux.getResult().replaceAllUsesWith(mux.getDataOperands()[0]);
-        eraseMux(mux);
-        op = nullptr;
-        changed = true;
+      mux.getResult().replaceAllUsesWith(input);
+      erase(mux);
+      // Every GAMMA of a tree feeds only one other
+      while (!duplicates.empty()) {
+        if (handshake::MuxOp gamma =
+                getGamma(duplicates.pop_back_val(), block)) {
+          llvm::append_range(duplicates, gamma.getDataOperands());
+          erase(gamma);
+        }
       }
+      changed = true;
     }
   }
 }
@@ -1020,18 +840,6 @@ LogicalResult experimental::ftd::addGsaGates(
 
   if (region.getBlocks().size() == 1)
     return success();
-
-  // A phi with a single operand is its operand, and no gate stands for it: its
-  // uses take the value of the operand. This is done before any multiplexer is
-  // created, so that a use moved onto the value of another gate is rerouted to
-  // that gate's multiplexer together with the gate's own uses.
-  for (Gate *phi : gsa.getSingleOperandPhis()) {
-    GateInput *operand = phi->operands.front();
-    Value replacement = operand->isTypeGate() ? operand->getGate()->result
-                                              : operand->getValue();
-    for (OpOperand &use : llvm::make_early_inc_range(phi->result.getUses()))
-      rewriter.modifyOpInPlace(use.getOwner(), [&]() { use.set(replacement); });
-  }
 
   // List of missing GSA functions
   SmallVector<MissingGsa> missingGsaList;
@@ -1160,37 +968,8 @@ LogicalResult experimental::ftd::addGsaGates(
       if (nullOperand >= 0)
         oneInputGammaList.insert(mux);
 
-      if (gate->isRoot) {
-        // Reroute the uses IN PLACE, and do NOT ask the rewriter to replace
-        // the value.
-        //
-        // `gate->result` is a block argument, and THIS FUNCTION deletes it --
-        // every non-entry block's arguments are erased at the end, with the
-        // raw `Block::eraseArguments`. So its lifetime is ours, and the two
-        // things `replaceAllUsesWith` does are both wrong here:
-        //
-        //  - it does not rewrite the IR's uses. Under the reworked conversion
-        //    driver, in rollback mode (the default), it records the
-        //    replacement and leaves the operands alone; only the
-        //    `allowPatternRollback = false` path replaces eagerly, which is
-        //    what the old driver did for everyone and what this code was
-        //    written against. The argument therefore still had every use when
-        //    the erase came, and `eraseArguments` asserts on that.
-        //  - and the record outlives the value. The driver replays it in
-        //    `ReplaceValueRewrite::commit`, calling
-        //    `findOrBuildReplacementValue` on an argument that was destroyed
-        //    in between -- a null type, and a segfault.
-        //
-        // Rerouting through `modifyOpInPlace` tells the driver about the
-        // operand change without registering anything that has to survive the
-        // value. Same shape as `rerouteUsesIf` in
-        // `LowerFuncToHandshake::flattenAndTerminate`, and correct in either
-        // driver mode.
-        for (OpOperand &use :
-             llvm::make_early_inc_range(gate->result.getUses()))
-          rewriter.modifyOpInPlace(use.getOwner(),
-                                   [&]() { use.set(mux.getResult()); });
-      }
+      if (gate->isRoot)
+        gate->result.replaceAllUsesWith(mux.getResult());
 
       gsaList.insert({gate->index, mux});
 
@@ -1246,18 +1025,13 @@ LogicalResult experimental::ftd::addGsaGates(
     }
   }
 
-  SmallVector<Operation *> gateMuxes;
-  for (auto &[idx, op] : gsaList) {
-    if (op)
-      gateMuxes.push_back(op);
-  }
-  simplifyGsaMuxes(
-      std::move(gateMuxes), oneInputGammaList,
-      [&](Value v) {
-        auto it = backedgeToOriginal.find(v);
-        return it != backedgeToOriginal.end() ? it->second : v;
+  simplifyGsaGates(
+      llvm::to_vector(llvm::make_second_range(gsaList)),
+      [&](Value value) {
+        Value original = backedgeToOriginal.lookup(value);
+        return original ? original : value;
       },
-      [&](Operation *mux) { rewriter.eraseOp(mux); });
+      [&](Operation *gate) { rewriter.eraseOp(gate); });
 
   if (!removeTerminators)
     return success();
@@ -1296,8 +1070,6 @@ LogicalResult ftd::replaceMergeToGSA(handshake::FuncOp &funcOp,
     if (!merge->hasAttr(NEW_PHI))
       continue;
     gsa::GSAAnalysis gsa(merge, funcOp.getRegion());
-    if (gsa.hasFailed())
-      return failure();
     if (failed(ftd::addGsaGates(funcOp.getRegion(), rewriter, gsa, nullptr,
                                 false)))
       return failure();
@@ -1306,53 +1078,5 @@ LogicalResult ftd::replaceMergeToGSA(handshake::FuncOp &funcOp,
     merge.erase();
   }
 
-  return success();
-}
-
-LogicalResult ftd::branchExitMergeOperands(handshake::FuncOp funcOp,
-                                           mlir::OpBuilder &builder,
-                                           unsigned numResults,
-                                           ArrayRef<unsigned> returnBlocks) {
-  // The exit merges are the merges the lowering made for the function's
-  // results (mergeFuncResults): the end's leading operands, one per result of
-  // the original function. Nothing else identifies them: the end-control
-  // merge of the memory interfaces sits in the same block with the same
-  // operand count, and a match on block and shape would wrap it too, or miss
-  // a merge of another shape. The count is the original function's, not the
-  // lowered signature's, whose results are padded with the memory and start
-  // controls (and differently by another lowering built on the pattern).
-  auto endOps = funcOp.getOps<handshake::EndOp>();
-  if (endOps.empty())
-    return success();
-  handshake::EndOp endOp = *endOps.begin();
-  if (endOp.getNumOperands() < numResults)
-    return endOp.emitError() << "the end has " << endOp.getNumOperands()
-                             << " operands, fewer than the function's "
-                             << numResults << " results";
-  // A merge two results share is branched once; a second pass would chain
-  // another branch behind each of its operands.
-  llvm::SmallPtrSet<Operation *, 4> branched;
-  for (Value result : endOp.getOperands().take_front(numResults)) {
-    auto mergeOp = result.getDefiningOp<handshake::MergeOp>();
-    if (!mergeOp || mergeOp.getNumOperands() != returnBlocks.size()) {
-      Operation *producer = result.getDefiningOp();
-      InFlightDiagnostic diag =
-          producer ? producer->emitError() : endOp.emitError();
-      return diag << "a result of a function of " << returnBlocks.size()
-                  << " returns must be a merge of one operand per return, "
-                     "which the fast token delivery steers by return block; "
-                     "left as it is, every return's value would be delivered";
-    }
-    if (!branched.insert(mergeOp).second)
-      continue;
-    builder.setInsertionPoint(mergeOp);
-    for (auto [i, operand] : llvm::enumerate(mergeOp.getOperands())) {
-      auto passOp =
-          handshake::BranchOp::create(builder, mergeOp.getLoc(), operand);
-      passOp->setAttr("handshake.bb",
-                      builder.getUI32IntegerAttr(returnBlocks[i]));
-      mergeOp.setOperand(i, passOp.getResult());
-    }
-  }
   return success();
 }
