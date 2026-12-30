@@ -15,32 +15,32 @@
 
 // The units of one-input-units.mlir, exported: a merge, a mux, a
 // control merge, a blocker and a join of one input and a fork of one output,
-// with and without data, and a merge and a fork on speculative channels,
-// which are generated. Each is bound as an array of one, data, valid and
+// with and without data, and a merge and a fork on speculative channels.
+// Each is bound as an array of one, data, valid and
 // ready, and the design elaborates. It did not: the netlist bound a vector
 // to the array.
 
-// CHECK:      merge0 : entity work.handshake_merge(arch) generic map(1, 8, 1)
+// CHECK:      merge0 : entity work.handshake_merge_{{[0-9]+}}(arch)
 // CHECK:        ins(0) => a,
 // CHECK-NEXT:   ins_valid(0) => a_valid,
 // CHECK-NEXT:   ins_ready(0) => a_ready,
-// CHECK:      mux0 : entity work.handshake_mux(arch) generic map(1, 8, 1, 1)
+// CHECK:      mux0 : entity work.handshake_mux_{{[0-9]+}}(arch)
 // CHECK:        ins(0) => b,
 // CHECK-NEXT:   ins_valid(0) => b_valid,
 // CHECK-NEXT:   ins_ready(0) => b_ready,
-// CHECK:      cmerge0 : entity work.handshake_control_merge(arch) generic map(1, 8, 1)
+// CHECK:      cmerge0 : entity work.handshake_control_merge_{{[0-9]+}}(arch)
 // CHECK:        ins(0) => c,
 // CHECK-NEXT:   ins_valid(0) => c_valid,
 // CHECK-NEXT:   ins_ready(0) => c_ready,
-// CHECK:      blocker0 : entity work.handshake_blocker(arch) generic map(1, 8)
+// CHECK:      blocker0 : entity work.handshake_blocker_{{[0-9]+}}(arch)
 // CHECK:        ins(0) => d,
 // CHECK-NEXT:   ins_valid(0) => d_valid,
 // CHECK-NEXT:   ins_ready(0) => d_ready,
-// CHECK:      fork0 : entity work.handshake_fork(arch) generic map(1, 8, 1)
+// CHECK:      fork0 : entity work.handshake_fork_{{[0-9]+}}(arch)
 // CHECK:        outs(0) => fork0_outs_0,
 // CHECK-NEXT:   outs_valid(0) => fork0_outs_0_valid,
 // CHECK-NEXT:   outs_ready(0) => fork0_outs_0_ready
-// CHECK:      lfork0 : entity work.lazy_fork(arch) generic map(1, 8)
+// CHECK:      lfork0 : entity work.handshake_lazy_fork_{{[0-9]+}}(arch)
 // CHECK:        outs(0) => lfork0_outs_0,
 // CHECK-NEXT:   outs_valid(0) => lfork0_outs_0_valid,
 // CHECK-NEXT:   outs_ready(0) => lfork0_outs_0_ready
@@ -52,13 +52,13 @@
 // CHECK:        outs(0) => fork2_outs_0,
 // CHECK-NEXT:   outs_valid(0) => fork2_outs_0_valid,
 // CHECK-NEXT:   outs_ready(0) => fork2_outs_0_ready,
-// CHECK:      merge1 : entity work.handshake_merge_dataless(arch) generic map(1, 1)
+// CHECK:      merge1 : entity work.handshake_merge_{{[0-9]+}}(arch)
 // CHECK:        ins_valid(0) => x_valid,
 // CHECK-NEXT:   ins_ready(0) => x_ready,
-// CHECK:      join0 : entity work.handshake_join(arch) generic map(1)
+// CHECK:      join0 : entity work.handshake_join_{{[0-9]+}}(arch)
 // CHECK:        ins_valid(0) => y_valid,
 // CHECK-NEXT:   ins_ready(0) => y_ready,
-// CHECK:      fork1 : entity work.fork_dataless(arch) generic map(1, 1)
+// CHECK:      fork1 : entity work.handshake_fork_{{[0-9]+}}(arch)
 // CHECK:        outs_valid(0) => fork1_outs_0_valid,
 // CHECK-NEXT:   outs_ready(0) => fork1_outs_0_ready
 

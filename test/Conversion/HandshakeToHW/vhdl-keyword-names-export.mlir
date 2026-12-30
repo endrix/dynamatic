@@ -28,8 +28,8 @@
 // TOP-NEXT: \in\ => \In\,
 
 // INNER-LABEL: entity inner is
-// INNER: \begin\ : entity work.handshake_fork(arch) generic map(2, 8, 1)
-// INNER: \end\ : entity work.addi(arch) generic map(8)
+// INNER: \begin\ : entity work.handshake_fork_0(arch)
+// INNER: \end\ : entity work.handshake_addi_0(arch)
 // INNER: rhs => \out_\,
 
 module {

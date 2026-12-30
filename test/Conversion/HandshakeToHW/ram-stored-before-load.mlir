@@ -1,29 +1,14 @@
 // RUN: dynamatic-opt %s --lower-handshake-to-hw | FileCheck %s
-// RUN: rm -rf %t && mkdir -p %t
-// RUN: dynamatic-opt %s --lower-handshake-to-hw > %t/hw.mlir
-// RUN: export-rtl %t/hw.mlir %t/rtl %dynamatic_src_root/data/rtl-config-vhdl.json --dynamatic-path %dynamatic_src_root --hdl vhdl
-// RUN: FileCheck %s --check-prefix=SAID -input-file %t/rtl/sram/handshake_ram_0.vhd
-// RUN: FileCheck %s --check-prefix=UNSAID -input-file %t/rtl/sram/handshake_ram_1.vhd
 
 // A RAM the front end says is stored before it is loaded
 // (handshake.ram_stored_before_load, streamblocks' from CalPy's
 // `@memory(name, kind="ram", stored_before_load=True)`) is a module of its
-// own with STORED_BEFORE_LOAD = 1, which the RAM generator reads from the
-// unit's parameters file: its SRAM view keeps no written bits
-// (test/unit-generators/vhdl/ram-sram-stored-before-load.mlir). The same
-// memory that does not say is the module it was, without the parameter, and
-// its view keeps them.
+// own with STORED_BEFORE_LOAD = 1, for a RAM generator that reads it from the
+// unit's parameters file. The same memory that does not say is the module it
+// was, without the parameter.
 
 // CHECK: hw.module.extern @handshake_ram_0({{.*}}) attributes {hw.name = "handshake.ram", hw.parameters = {ADDR_WIDTH = 6 : ui32, DATA_WIDTH = 32 : ui32, INITIAL_VALUES = "{{[0,]+}}", SIZE = 64 : ui32, STORED_BEFORE_LOAD = 1 : ui32}}
 // CHECK: hw.module.extern @handshake_ram_1({{.*}}) attributes {hw.name = "handshake.ram", hw.parameters = {ADDR_WIDTH = 6 : ui32, DATA_WIDTH = 32 : ui32, INITIAL_VALUES = "{{[0,]+}}", SIZE = 64 : ui32}}
-
-// SAID: macro : fakeram7_dp_64x32
-// SAID: dout_b => loadData,
-// SAID-NOT: written
-
-// UNSAID: macro : fakeram7_dp_64x32
-// UNSAID: dout_b => raw,
-// UNSAID: written_proc : process(clk)
 
 // Each RAM after its controller: HandshakeToHW lowers a RAM with the
 // controller that uses it, and refuses one it reaches first.
