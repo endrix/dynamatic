@@ -383,54 +383,9 @@ def LatencyInterface : OpInterface<"LatencyInterface"> {
   Sets the operation latency.
     }], "void", "setLatency", (ins "int64_t":$latency), [{
       $_op->setAttr("latency", IntegerAttr::get(IntegerType::get($_op->getContext(), 64), latency));
-    }]>,
-
-  InterfaceMethod<[{
-    Gets the operation's initiation interval as an integer, the number of
-    cycles between two operand pairs the unit accepts. A pipelined unit
-    takes one every cycle and carries no interval; a unit that runs one
-    operation at a time over one register set (a sequential divider or
-    multiplier) carries the interval the same way it carries its latency.
-  }], "FailureOr<int64_t>", "getInitiationInterval", (ins), [{
-    Operation *op = $_op.getOperation();
-    auto attr = op->getAttrOfType<IntegerAttr>("initiation_interval");
-    if (!attr)
-      return failure();
-    return attr.getInt();
-  }]>,
-
-  InterfaceMethod<[{
-  Sets the operation's initiation interval.
-    }], "void", "setInitiationInterval", (ins "int64_t":$interval), [{
-      $_op->setAttr("initiation_interval", IntegerAttr::get(IntegerType::get($_op->getContext(), 64), interval));
     }]>
   ];
 }
-def TimedUnitInterface : OpInterface<"TimedUnitInterface"> {
-  let cppNamespace = "::dynamatic::handshake";
-  let description = [{
-    How a timing model describes the operation, for a unit of another dialect
-    on handshake channels: nothing in this repository knows its ports, so the
-    unit says itself which entry of a model is its own.
-  }];
-
-  let methods = [
-    InterfaceMethod<[{
-      The width its delays are looked up at.
-    }], "unsigned", "getTimingWidth">,
-    InterfaceMethod<[{
-      The size its delays grow with, which picks the entry `<key>.size.<N>`; 0
-      for a unit whose delays grow with none.
-    }], "unsigned", "getTimingSize", (ins), "", [{ return 0; }]>,
-    InterfaceMethod<[{
-      The name of its entry: the operation's, or another where its attributes
-      make it another circuit. A name no model has leaves the unit untimed.
-    }], "std::string", "getTimingKey", (ins), "", [{
-      return $_op->getName().getStringRef().str();
-    }]>
-  ];
-}
-
 def FPUImplInterface : OpInterface<"FPUImplInterface"> {
   let cppNamespace = "::dynamatic::handshake";
   let description = [{

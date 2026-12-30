@@ -14,7 +14,6 @@
 #include "dynamatic/Analysis/NameAnalysis.h"
 #include "dynamatic/Dialect/Handshake/HandshakeOps.h"
 #include "dynamatic/Support/Attribute.h"
-#include "dynamatic/Support/CFG.h"
 #include "mlir/IR/Attributes.h"
 #include "mlir/IR/Value.h"
 #include "mlir/Support/LogicalResult.h"
@@ -140,18 +139,8 @@ LogicalResult dynamatic::buffer::mapChannelsToProperties(
     return success();
   };
 
-  // A value with no users has nothing to build a Channel from: dereferencing
-  // `getUsers().begin()` on it is dereferencing the end iterator. Materialized
-  // IR normally has none, because `materializeValue` sinks every unused value
-  // -- but only those satisfying `eligibleForMaterialization`, i.e. ControlType
-  // and ChannelType. A raw signal produced by `handshake.unbundle` is neither,
-  // so it is never sunk (and `handshake.sink` would not accept it), and an
-  // unbundled extra signal that nothing reads reaches here with no users.
-
   // Add channels originating from function arguments to the channel map
   for (auto [idx, arg] : llvm::enumerate(funcOp.getArguments())) {
-    if (arg.use_empty())
-      continue;
     Channel channel(arg, funcOp, *arg.getUsers().begin());
     if (failed(deriveBufferingProperties(channel)))
       return failure();
@@ -160,8 +149,6 @@ LogicalResult dynamatic::buffer::mapChannelsToProperties(
   // Add channels originating from operations' results to the channel map
   for (Operation &op : funcOp.getOps()) {
     for (auto [idx, res] : llvm::enumerate(op.getResults())) {
-      if (res.use_empty())
-        continue;
       Channel channel(res, &op, *res.getUsers().begin());
       if (failed(deriveBufferingProperties(channel)))
         return failure();
@@ -169,64 +156,4 @@ LogicalResult dynamatic::buffer::mapChannelsToProperties(
   }
 
   return success();
-}
-
-//===----------------------------------------------------------------------===//
-// Transition frequencies carried by the IR
-//===----------------------------------------------------------------------===//
-
-bool dynamatic::buffer::hasFrequenciesAttr(handshake::FuncOp funcOp) {
-  return funcOp->hasAttr(FREQUENCIES_ATTR_NAME);
-}
-
-LogicalResult dynamatic::buffer::readFrequenciesAttr(
-    handshake::FuncOp funcOp, SmallVectorImpl<experimental::ArchBB> &archs) {
-  auto malformed = [&]() {
-    return funcOp->emitError()
-           << "'" << FREQUENCIES_ATTR_NAME
-           << "' must be an array of [srcBB, dstBB, numTransitions, "
-              "isBackedge] integer quadruplets";
-  };
-  auto list = funcOp->getAttrOfType<ArrayAttr>(FREQUENCIES_ATTR_NAME);
-  if (!list)
-    return malformed();
-  for (Attribute entry : list) {
-    auto quad = dyn_cast<ArrayAttr>(entry);
-    if (!quad || quad.size() != 4)
-      return malformed();
-    unsigned fields[4];
-    for (auto [i, field] : llvm::enumerate(quad)) {
-      auto integer = dyn_cast<IntegerAttr>(field);
-      if (!integer || integer.getValue().isNegative())
-        return malformed();
-      fields[i] = integer.getValue().getZExtValue();
-    }
-    archs.emplace_back(fields[0], fields[1], fields[2], fields[3] != 0);
-  }
-  return success();
-}
-
-void dynamatic::buffer::writeFrequenciesAttr(
-    handshake::FuncOp funcOp, ArrayRef<experimental::ArchBB> archs) {
-  MLIRContext *ctx = funcOp.getContext();
-  Builder builder(ctx);
-  SmallVector<Attribute> entries;
-  for (const experimental::ArchBB &arch : archs)
-    entries.push_back(builder.getI64ArrayAttr(
-        {arch.srcBB, arch.dstBB, arch.numTrans, arch.isBackEdge ? 1 : 0}));
-  funcOp->setAttr(FREQUENCIES_ATTR_NAME, builder.getArrayAttr(entries));
-}
-
-bool dynamatic::buffer::hasBasicBlocks(handshake::FuncOp funcOp) {
-  // The kinds the invariant check lets sit outside every block, and the
-  // memory ports, do not make a control-flow graph on their own: a load or
-  // a store carries the block of the access that issues it wherever it sits
-  // (an esa actor's round holds its controller's ports among hundreds of
-  // operations of no block).
-  return llvm::any_of(funcOp.getOps(), [](Operation &op) {
-    if (isa<handshake::SinkOp, handshake::MemoryOpInterface,
-            handshake::MemPortOpInterface, handshake::RAMOp>(&op))
-      return false;
-    return getLogicBB(&op).has_value();
-  });
 }

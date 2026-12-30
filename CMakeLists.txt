@@ -51,55 +51,18 @@ endif()
 # MLIR/LLVM configuration
 #-------------------------------------------------------------------------------
 
-# Polly is only needed by the LLVM-IR level memory analysis/array partitioning
-# pass plugins (lib/Transforms/LLVMIR). It is optional so that Dynamatic can be
-# built against an out-of-tree LLVM install that was configured without Polly.
-option(DYNAMATIC_ENABLE_POLLY "Build the Polly-based LLVM IR pass plugins" ON)
-
-# CIRCT is only needed by Banba's LSQ generator
-# (tools/backend/lsq-generator-banba). It is optional since no CIRCT release
-# has to exist for the LLVM that Dynamatic is built against.
-option(DYNAMATIC_ENABLE_CIRCT "Build Banba, the CIRCT-based LSQ generator" ON)
-
-# When building against an out-of-tree LLVM, the `llvm-project` submodule is
-# usually not checked out; fall back on the `llvm-lit` shipped with the LLVM
-# installation in that case.
-if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/llvm-project/llvm/utils/lit/lit.py")
-  set(LLVM_EXTERNAL_LIT "${CMAKE_CURRENT_SOURCE_DIR}/llvm-project/llvm/utils/lit/lit.py" CACHE STRING "" FORCE)
-endif()
+set(LLVM_EXTERNAL_LIT "${CMAKE_CURRENT_SOURCE_DIR}/llvm-project/llvm/utils/lit/lit.py" CACHE STRING "" FORCE)
 message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
 message(STATUS "Using MLIRConfig.cmake in: ${MLIR_DIR}")
 message(STATUS "Using ClangConfig.cmake in: ${CLANG_DIR}")
+message(STATUS "Using PollyConfig.cmake in: ${Polly_DIR}")
+message(STATUS "Using CIRCTConfig.cmake in: ${CIRCT_DIR}")
 set(Clang_DIR ${CLANG_DIR})
 find_package(Clang REQUIRED CONFIG)
+find_package(Polly REQUIRED CONFIG)
 find_package(MLIR REQUIRED CONFIG)
-if (DYNAMATIC_ENABLE_POLLY)
-  message(STATUS "Using PollyConfig.cmake in: ${Polly_DIR}")
-  find_package(Polly CONFIG)
-  if (NOT Polly_FOUND)
-    message(WARNING "Polly was not found in the LLVM installation. The \
-                     Polly-based LLVM IR pass plugins (MemDepAnalysis, \
-                     ArrayPartition) will not be built. Re-configure LLVM \
-                     with -DLLVM_ENABLE_PROJECTS=\"mlir;clang;polly\" and \
-                     point Polly_DIR at it to enable them.")
-    set(DYNAMATIC_ENABLE_POLLY OFF CACHE BOOL "" FORCE)
-  endif()
-endif()
-if (DYNAMATIC_ENABLE_CIRCT)
-  find_package(CIRCT QUIET CONFIG)
-  if (CIRCT_FOUND)
-    message(STATUS "Using CIRCTConfig.cmake in: ${CIRCT_DIR}")
-  else()
-    # A normal variable, not the cache entry: a CIRCT that is there at the next
-    # configuration is then picked up
-    set(DYNAMATIC_ENABLE_CIRCT OFF)
-  endif()
-endif()
-if (NOT DYNAMATIC_ENABLE_CIRCT)
-  message(STATUS "Building without CIRCT: the Banba LSQ generator \
-(lsq-generator-banba) and its tests are skipped. Point CIRCT_DIR at a CIRCT \
-built against the same LLVM to enable them.")
-endif()
+# Only Banba's LSQ generator needs CIRCT: without one, it is not built
+find_package(CIRCT CONFIG)
 
 set(LLVM_TABLEGEN_EXE "llvm-tblgen")
 set(LLVM_RUNTIME_OUTPUT_INTDIR ${CMAKE_BINARY_DIR}/bin)
@@ -226,15 +189,8 @@ endif()
 # CBC solver setup
 #-------------------------------------------------------------------------------
 
-# Dynamatic runs `cbc` as a subprocess found on PATH, so an installed one (brew
-# install cbc, apt install coinor-cbc) is all it needs. The prebuilt download is
-# an x86_64 Linux binary and is only fetched where it can run.
 if(DYNAMATIC_ENABLE_CBC)
-  find_program(DYNAMATIC_CBC_EXECUTABLE cbc)
-  if(DYNAMATIC_CBC_EXECUTABLE)
-    message(STATUS "Using the CBC solver at ${DYNAMATIC_CBC_EXECUTABLE}")
-    add_compile_definitions(DYNAMATIC_ENABLE_CBC)
-  elseif(UNIX AND NOT APPLE AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  if (UNIX)
     FetchContent_Declare(
       cbc
       DOWNLOAD_EXTRACT_TIMESTAMP TRUE
@@ -247,8 +203,7 @@ if(DYNAMATIC_ENABLE_CBC)
     FetchContent_MakeAvailable(cbc)
     add_compile_definitions(DYNAMATIC_ENABLE_CBC)
   else()
-    message(FATAL_ERROR "No cbc on PATH and no prebuilt CBC for this platform. "
-                        "Install one (brew install cbc, apt install coinor-cbc).")
+    message(FATAL_ERROR "Cbc integration is not tested on the OS you use!")
   endif()
 endif()
 

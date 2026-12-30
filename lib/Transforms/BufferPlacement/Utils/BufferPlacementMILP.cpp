@@ -632,35 +632,22 @@ void BufferPlacementMILP::addUnitTimingConstraints(Operation *unit,
     // The delay of the unit must be positive.
     delay = std::max(delay, 0.001);
 
+    if (delay > targetPeriod) {
+      std::string msg = llvm::formatv(
+          "Combinational delay of the {0} path of '{1}' ({2}) is {3:F3} ns, "
+          "which exceeds the target clock period of {4:F3} ns. Check the "
+          "unit's timing model or increase the target clock period.",
+          getSignalName(signalType), getUniqueName(unit), unit->getName(),
+          delay, targetPeriod);
+      llvm::report_fatal_error(llvm::Twine(msg), /*gen_crash_diag=*/false);
+    }
+
     // The unit is not pipelined, add a path constraint for each input/output
     // port pair in the unit
     forEachIOPair(unit, [&](Value in, Value out) {
       // The input/output channels must both be inside the CFDFC union
       if (!filter(in) || !filter(out))
         return;
-      // A value the model made no variables for (a signal the dialect's
-      // extensions carry beside the channels) has no timing to constrain;
-      // indexing the map would make empty variables and the expression
-      // built on them would dereference nothing.
-      if (!vars.channelVars.count(in) || !vars.channelVars.count(out)) {
-        unit->emitWarning() << "a port of this unit has no MILP variables; "
-                               "its path constraint is skipped";
-        return;
-      }
-
-      // Checked here and not before the loop: a unit that gets no path
-      // constraint cannot make the model infeasible. `handshake.end` has no
-      // result, and the models give it a 1.397 ns delay, which would refuse
-      // every function at a shorter period.
-      if (delay > targetPeriod) {
-        std::string msg = llvm::formatv(
-            "Combinational delay of the {0} path of '{1}' ({2}) is {3:F3} ns, "
-            "which exceeds the target clock period of {4:F3} ns. Check the "
-            "unit's timing model or increase the target clock period.",
-            getSignalName(signalType), getUniqueName(unit), unit->getName(),
-            delay, targetPeriod);
-        llvm::report_fatal_error(llvm::Twine(msg), /*gen_crash_diag=*/false);
-      }
 
       // Flip channels on ready path which goes upstream
       if (signalType == SignalType::READY)
@@ -979,25 +966,6 @@ void BufferPlacementMILP::addUnitThroughputConstraints(CFDFC &cfdfc) {
     // enforce that the variables have been initialized correctly
     // (debug mode only)
     unitVars.validate();
-
-    // The FPGA'20 formulation models every unit as pipelined: the unit
-    // retiming constraint below ("through_unitRetiming", the paper's
-    // throughput constraint on a unit, Theta * latency = retOut - retIn) is
-    // Little's law, and nothing bounds the tokens it puts inside the unit,
-    // so the MILP is free to believe a unit holds as many as it has cycles
-    // of latency. A unit that runs one operation at a time holds one, and
-    // takes a new set of operands every `interval` cycles; the CFDFC crosses
-    // it once an iteration, so its throughput cannot exceed one token every
-    // `interval` cycles.
-    double interval = timingDB.getInitiationInterval(unit);
-    if (interval > 1.0) {
-      unit->emitRemark() << "buffer placement: " << getUniqueName(unit)
-                         << " takes a token every "
-                         << static_cast<int64_t>(interval)
-                         << " cycles, not every cycle";
-      model->addConstr(cfVars.throughput * interval <= 1.0,
-                       "throughput_unitInterval");
-    }
 
     // For each retiming path through the unit
     for (RetPathVars &retPath : unitVars.retPathVarList) {
@@ -1418,10 +1386,8 @@ unsigned BufferPlacementMILP::getChannelNumExecs(Value channel) {
   // Iterate over all CFDFCs which contain the channel to determine its total
   // number of executions. Backedges are executed one less time than "forward
   // edges" since they are only taken between executions of the cycle the CFDFC
-  // represents. A raw signal read in more than one place (an unbundled data
-  // wire bundled again in two blocks) is no channel the placer can cut and has
-  // no single edge to be a backedge of: it counts as a forward edge.
-  unsigned numExec = channel.hasOneUse() && isBackedge(channel, ftd) ? 0 : 1;
+  // represents
+  unsigned numExec = isBackedge(channel, ftd) ? 0 : 1;
   for (auto &[cfdfc, _] : funcInfo.cfdfcs)
     if (cfdfc->contains(channel))
       numExec += cfdfc->numExecs;
@@ -2067,27 +2033,7 @@ void BufferPlacementMILP::addCycleTimeConstraints(
     double maxRequiredLatency =
         computeCycleForcedLatencyLowerBound(*maxCycleIt, cfdfcGraph);
 
-    // The cycles' latency is one lower bound on the CFDFC's II; a unit that
-    // runs one operation at a time is another, wherever it sits in the
-    // CFDFC. The iteration cannot come round faster than the unit takes a
-    // new set of operands, so the II is at least that interval (Paper:
-    // Section 5, Equation 8 reads the II back as the occupancy each channel
-    // needs). It also raises the bound that Equation 5 below puts on the
-    // latency of every cycle of the CFDFC.
-    double maxUnitInterval = 1.0;
-    for (Operation *unit : cfdfc->getUnits()) {
-      double interval = timingDB.getInitiationInterval(unit);
-      if (interval <= 1.0)
-        continue;
-      unit->emitRemark() << "buffer placement: " << getUniqueName(unit)
-                         << " takes a token every "
-                         << static_cast<int64_t>(interval)
-                         << " cycles, not every cycle";
-      maxUnitInterval = std::max(maxUnitInterval, interval);
-    }
-
-    double iiCFC =
-        std::max({1.0, std::ceil(maxRequiredLatency), maxUnitInterval});
+    double iiCFC = std::max(1.0, std::ceil(maxRequiredLatency));
     computedII = std::max(computedII, iiCFC);
     iiMap[cfdfc] = iiCFC;
 

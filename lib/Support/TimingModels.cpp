@@ -81,10 +81,6 @@ unsigned dynamatic::getOpDatawidth(Operation *op) {
             return std::max(ports.ctrlWidth,
                             std::max(ports.addrWidth, ports.ctrlWidth));
           })
-      .Case<handshake::TimedUnitInterface>(
-          [](handshake::TimedUnitInterface unit) {
-            return unit.getTimingWidth();
-          })
       .Default([&](auto) {
         op->emitError() << "Operation is unsupported in timing model";
         assert(false && "unsupported operation");
@@ -101,28 +97,6 @@ LogicalResult TimingModel::getTotalDataDelay(unsigned bitwidth,
   return success();
 }
 
-/// A handshake delay of a port model at `bitwidth` (PortModel::validDelayAt).
-static double delayAt(const BitwidthDepMetric<double> &delays, double atOne,
-                      unsigned bitwidth) {
-  if (auto delay = delays.select(bitwidth); succeeded(delay))
-    return delay->get();
-  if (auto widest = delays.widestBitwidth(); succeeded(widest))
-    return delays.data.at(*widest);
-  return atOne;
-}
-
-double TimingModel::PortModel::dataDelayAt(unsigned bitwidth) const {
-  return delayAt(dataDelay, 0.0, bitwidth);
-}
-
-double TimingModel::PortModel::validDelayAt(unsigned bitwidth) const {
-  return delayAt(validDelays, validDelay, bitwidth);
-}
-
-double TimingModel::PortModel::readyDelayAt(unsigned bitwidth) const {
-  return delayAt(readyDelays, readyDelay, bitwidth);
-}
-
 void TimingDatabase::insertTimingModel(StringRef timingModelKey,
                                        TimingModel &model) {
   models.try_emplace(timingModelKey, model);
@@ -135,92 +109,8 @@ const TimingModel *TimingDatabase::getModel(StringRef timingModelKey) const {
   return &it->second;
 }
 
-/// The number of channels a unit joins or splits, as its RTL's SIZE parameter
-/// counts them (HandshakeToHW sets it the same way), for the units whose
-/// handshake grows with it: a fork's ready is an AND over its outputs, a
-/// mux's data a select tree over its inputs. 0 for every other unit.
-static unsigned getUnitSize(Operation *op) {
-  return llvm::TypeSwitch<Operation *, unsigned>(op)
-      .Case<handshake::ForkOp, handshake::LazyForkOp>(
-          [](auto forkOp) { return forkOp->getNumResults(); })
-      .Case<handshake::MuxOp>(
-          [](handshake::MuxOp muxOp) { return muxOp.getDataOperands().size(); })
-      .Case<handshake::ControlMergeOp>([](handshake::ControlMergeOp cmergeOp) {
-        return cmergeOp.getDataOperands().size();
-      })
-      .Case<handshake::MergeOp, handshake::JoinOp, handshake::BlockerOp>(
-          [](auto joinOp) { return joinOp->getNumOperands(); })
-      .Default([](Operation *) { return 0u; });
-}
-
-const TimingModel *TimingDatabase::getSizedModel(StringRef baseName,
-                                                 unsigned size,
-                                                 Operation *op) const {
-  if (!size)
-    return nullptr;
-  std::string prefix = (baseName + ".size.").str();
-  std::optional<uint64_t> nearest, largest;
-  for (const auto &entry : models) {
-    StringRef key = entry.getKey();
-    if (!key.starts_with(prefix))
-      continue;
-    uint64_t candidate;
-    if (key.drop_front(prefix.size()).getAsInteger(10, candidate))
-      continue;
-    if (candidate >= size && (!nearest || candidate < *nearest))
-      nearest = candidate;
-    if (!largest || candidate > *largest)
-      largest = candidate;
-  }
-  if (nearest)
-    return getModel(StringRef(prefix + std::to_string(*nearest)));
-  if (largest) {
-    std::string wanted = prefix + std::to_string(size);
-    std::string largestKey = prefix + std::to_string(*largest);
-    if (reportedMissingImpls.insert(wanted).second)
-      op->emitRemark() << "TimingDatabase::getModel: no timing model for \""
-                       << wanted << "\"; the entry for \"" << largestKey
-                       << "\", the largest size characterised, is used "
-                          "instead";
-    return getModel(StringRef(largestKey));
-  }
-  return nullptr;
-}
-
 const TimingModel *TimingDatabase::getModel(Operation *op) const {
-  // A unit of another dialect names its entry itself.
-  if (auto unit = dyn_cast<handshake::TimedUnitInterface>(op)) {
-    std::string key = unit.getTimingKey();
-    if (const TimingModel *model = getSizedModel(key, unit.getTimingSize(), op))
-      return model;
-    return getModel(StringRef(key));
-  }
-
   StringRef baseName = op->getName().getStringRef();
-
-  // A buffer's six types are one unit, with an entry each beside the base
-  // entry, which reduces over them: `handshake.buffer.ONE_SLOT_BREAK_R`. The
-  // types share no path -- an opaque slot registers its data and valid, a
-  // transparent one passes them through a multiplexer its register selects.
-  // A model with no entry for the type times the buffer by the base entry.
-  if (auto bufferOp = dyn_cast<handshake::BufferOp>(op)) {
-    std::string typeKey =
-        (baseName + "." + handshake::stringifyEnum(bufferOp.getBufferType()))
-            .str();
-    if (const TimingModel *model = getModel(StringRef(typeKey)))
-      return model;
-  }
-
-  // A unit whose delays grow with its size is characterised at several sizes,
-  // each an entry `<name>.size.<N>` beside the base entry, for the same reason
-  // a multiplier's step is in its key: an entry nests by retiming path,
-  // bitwidth and clock period, and a size is none of those. The op is timed
-  // by the smallest size at or above its own, a bound from above, as a width
-  // is; past the largest, by the largest, with a remark. A model with no
-  // sized entries for the unit times it by its base entry.
-  if (const TimingModel *model = getSizedModel(baseName, getUnitSize(op), op))
-    return model;
-
   // if the operation is a floating point operation with multiple
   // possible implementations
   if (auto fpuImplInterface =
@@ -229,69 +119,6 @@ const TimingModel *TimingDatabase::getModel(Operation *op) const {
     std::string timingModelKey =
         (baseName + "." + stringifyEnum(fpuImplInterface.getFPUImpl())).str();
     return getModel(timingModelKey);
-  }
-
-  // An implementation chosen before placement is named in the op's
-  // hw.parameters, and the model keys it the way it keys the floating-point
-  // units: the sequential divider is `handshake.divui.sequential` and the
-  // sequential multiplier `handshake.muli.sequential.<STEP>`, since STEP
-  // multiplier bits a cycle are STEP rows of adders and a delay of their own.
-  // The step is in the key rather than in the entry because the entry's
-  // nesting is by retiming path, bitwidth and clock period, and an
-  // implementation is not one of those.
-  if (auto params = op->getAttrOfType<DictionaryAttr>("hw.parameters")) {
-    auto impl = dyn_cast_or_null<StringAttr>(params.get("IMPL"));
-    // The base entry is the pipelined implementation, the one Dynamatic
-    // ships; an op that names it is timed by it with nothing to say.
-    if (impl && impl.getValue() != "pipelined") {
-      std::string implKey = (baseName + "." + impl.getValue()).str();
-      std::string variantKey = implKey;
-      std::optional<uint64_t> step;
-      if (auto stepAttr = dyn_cast_or_null<IntegerAttr>(params.get("STEP"))) {
-        step = stepAttr.getValue().getZExtValue();
-        variantKey += "." + std::to_string(*step);
-      }
-      if (const TimingModel *model = getModel(StringRef(variantKey)))
-        return model;
-      // A step the model does not hold: the nearest larger one it holds. A
-      // multiplier's step is clamped to its width, so a narrow op under a
-      // wide step asks for its own width as the step, and the wider step's
-      // unit at that width is the same unit; a step chosen smaller than any
-      // characterised one is timed by the next one up, a bound from above.
-      if (step) {
-        std::string prefix = implKey + ".";
-        std::optional<uint64_t> nearest;
-        for (const auto &entry : models) {
-          StringRef key = entry.getKey();
-          if (!key.starts_with(prefix))
-            continue;
-          uint64_t candidate;
-          if (key.drop_front(prefix.size()).getAsInteger(10, candidate))
-            continue;
-          if (candidate >= *step && (!nearest || candidate < *nearest))
-            nearest = candidate;
-        }
-        if (nearest) {
-          std::string nearestKey = prefix + std::to_string(*nearest);
-          if (reportedMissingImpls.insert(variantKey).second)
-            op->emitRemark()
-                << "TimingDatabase::getModel: no timing model for \""
-                << variantKey << "\"; the entry for \"" << nearestKey
-                << "\", the nearest larger step, is used instead";
-          return getModel(StringRef(nearestKey));
-        }
-      }
-      if (const TimingModel *model = getModel(StringRef(implKey)))
-        return model;
-      // The model does not describe the implementation this operation will be
-      // built as, and the base entry is some other implementation's: say so,
-      // once per key, since a model is asked for an operation once per signal
-      // and once per constraint.
-      if (reportedMissingImpls.insert(variantKey).second)
-        op->emitRemark() << "TimingDatabase::getModel: no timing model for \""
-                         << variantKey << "\"; the entry for \"" << baseName
-                         << "\" is used instead";
-    }
   }
 
   return getModel(baseName);
@@ -305,21 +132,6 @@ FailureOr<double> TimingDatabase::getLatency(Operation *op,
   // ready signals; assume it is 0.
   if (signalType != SignalType::DATA)
     return 0.0;
-
-  // A latency the operation carries is its latency when its implementation
-  // was chosen before placement: a sequential divider or multiplier
-  // (hw.parameters IMPL = "sequential", BITWIDTH cycles a result where the
-  // model's pipelined unit takes a fixed few) says so on the op, and the
-  // model's entry is for the other implementation. So does the product of
-  // no latency (IMPL = "comb", latency 0: the multiplier is the operands'
-  // wires, which the model's pipelined entry is not). Any other op's latency
-  // is the model's, whatever it carries: set-unit-impl-attr may run again
-  // with another model or period and must not read its own earlier write.
-  if (auto attr = op->getAttrOfType<IntegerAttr>("latency"))
-    if (auto params = op->getAttrOfType<DictionaryAttr>("hw.parameters"))
-      if (auto impl = dyn_cast_or_null<StringAttr>(params.get("IMPL")))
-        if (impl.getValue() == "sequential" || impl.getValue() == "comb")
-          return static_cast<double>(attr.getInt());
 
   const TimingModel *model = getModel(op);
   if (!model) {
@@ -339,24 +151,10 @@ FailureOr<double> TimingDatabase::getLatency(Operation *op,
   }
   auto latAndMaxFreqByClockPeriod = latAndMaxFreqByBitwidth->get().select(op);
   if (failed(latAndMaxFreqByClockPeriod)) {
-    // The operation is wider than the widest characterised bitwidth. Its
-    // latency is still known: a unit's latency is its stage count, a
-    // generator parameter that does not change with the width (the same
-    // number is handed to the generator as LATENCY), so the widest entry
-    // holds for any wider operation. Only the delay is unknown, and the
-    // delay lookups keep failing for such a width.
-    auto widest = latAndMaxFreqByBitwidth->get().widestBitwidth();
-    if (failed(widest)) {
-      op->emitWarning()
-          << "TimingDatabase::getLatency: bitwidth not characterised in the "
-             "timing model";
-      return failure();
-    }
-    op->emitRemark() << "TimingDatabase::getLatency: bitwidth "
-                     << getOpDatawidth(op)
-                     << " is above the widest characterised (" << *widest
-                     << "); the latency is the widest entry's";
-    latAndMaxFreqByClockPeriod = latAndMaxFreqByBitwidth->get().select(*widest);
+    op->emitWarning()
+        << "TimingDatabase::getLatency: bitwidth not characterised in the "
+           "timing model";
+    return failure();
   }
   auto latencyOrFail =
       latAndMaxFreqByClockPeriod->get().selectLatency(targetPeriod);
@@ -379,19 +177,6 @@ FailureOr<double> TimingDatabase::getLatency(Operation *op,
       latency += 2;
   }
   return latency;
-}
-
-double TimingDatabase::getInitiationInterval(Operation *op) const {
-  // The interval is read the same way the latency above is: only from an
-  // operation whose implementation was chosen before placement and runs one
-  // operation at a time. The model's units are pipelined, so a unit that
-  // does not say otherwise accepts an operand set every cycle.
-  if (auto attr = op->getAttrOfType<IntegerAttr>("initiation_interval"))
-    if (auto params = op->getAttrOfType<DictionaryAttr>("hw.parameters"))
-      if (auto impl = dyn_cast_or_null<StringAttr>(params.get("IMPL")))
-        if (impl.getValue() == "sequential" && attr.getInt() >= 1)
-          return static_cast<double>(attr.getInt());
-  return 1.0;
 }
 
 LogicalResult TimingDatabase::getInternalCombinationalDelay(
@@ -455,16 +240,19 @@ LogicalResult TimingDatabase::getPortDelay(Operation *op, SignalType signalType,
   const TimingModel::PortModel &portModel =
       portType == PortType::IN ? model->inputModel : model->outputModel;
 
-  unsigned bitwidth = getOpDatawidth(op);
   switch (signalType) {
-  case SignalType::DATA:
-    delay = portModel.dataDelayAt(bitwidth);
+  case SignalType::DATA: {
+    auto delayOrFail = portModel.dataDelay.select(op);
+    if (failed(delayOrFail))
+      return failure();
+    delay = delayOrFail->get();
     return success();
+  }
   case SignalType::VALID:
-    delay = portModel.validDelayAt(bitwidth);
+    delay = portModel.validDelay;
     return success();
   case SignalType::READY:
-    delay = portModel.readyDelayAt(bitwidth);
+    delay = portModel.readyDelay;
     return success();
   }
 }
@@ -1025,8 +813,6 @@ static const std::string LATENCY[] = {"latency"};
 static const std::string DELAY[] = {"delay", "data"};
 static const std::string DELAY_VALID[] = {"delay", "valid", "1"};
 static const std::string DELAY_READY[] = {"delay", "ready", "1"};
-static const std::string DELAY_VALID_WIDTHS[] = {"delay", "valid"};
-static const std::string DELAY_READY_WIDTHS[] = {"delay", "ready"};
 static const std::string DELAY_VR[] = {"delay", "VR"};
 static const std::string DELAY_CV[] = {"delay", "CV"};
 static const std::string DELAY_CR[] = {"delay", "CR"};
@@ -1046,11 +832,6 @@ bool dynamatic::fromJSON(const ljson::Value &value,
   // Deserialize the valid/ready delays
   FW_FALSE(deserializeNested(DELAY_VALID, object, model.validDelay, path));
   FW_FALSE(deserializeNested(DELAY_READY, object, model.readyDelay, path));
-  // and the same at every width the model has them at, "1" among them
-  FW_FALSE(
-      deserializeNested(DELAY_VALID_WIDTHS, object, model.validDelays, path));
-  FW_FALSE(
-      deserializeNested(DELAY_READY_WIDTHS, object, model.readyDelays, path));
   return true;
 }
 
