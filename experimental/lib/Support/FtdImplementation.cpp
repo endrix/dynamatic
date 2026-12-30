@@ -1012,6 +1012,10 @@ LogicalResult experimental::ftd::addGsaGates(
         auto mux2 = dyn_cast<handshake::MuxOp>(it2->second);
         if (!mux2 || mux2.getNumOperands() != 3)
           continue;
+        // Every user takes the merged token: it must be one, that takes both
+        if (!mux1->hasOneUse() || !mux2->hasOneUse() ||
+            *mux1->user_begin() != *mux2->user_begin())
+          continue;
 
         if (areEquivalentValues(mux1.getSelectOperand(),
                                 mux2.getSelectOperand()) &&
