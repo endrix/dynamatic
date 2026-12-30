@@ -53,7 +53,7 @@ llvm_config.with_environment(
 
 tool_dirs = [config.dynamatic_tools_dir,
              config.mlir_tools_dir, config.llvm_tools_dir]
-tools = ["dynamatic-opt", "hls-fuzzer", "hls-fuzzer-check-bitwidth",
+tools = ["dynamatic-opt", "export-rtl", "hls-fuzzer", "hls-fuzzer-check-bitwidth",
          ToolSubst("%source-rewriter",
                    command=f"cp %s %t.c && {config.dynamatic_tools_dir}/source-rewriter %t.c --"),
          ToolSubst("%export-vhdl",
