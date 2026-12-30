@@ -109,6 +109,7 @@ private:
   void translateCastInst(llvm::CastInst *inst);
   void translateICmpInst(llvm::ICmpInst *inst);
   void translateFCmpInst(llvm::FCmpInst *inst);
+  void translateUncondBranchInst(llvm::BranchInst *inst);
   void translateBranchInst(llvm::BranchInst *inst);
   void translateGEPInst(llvm::GetElementPtrInst *gepInst);
   void translateLoadInst(llvm::LoadInst *loadInst);
