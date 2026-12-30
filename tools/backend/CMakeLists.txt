@@ -1,6 +1,4 @@
-# Banba is built on top of CIRCT. Its config dialect (lsq-generator-banba/config)
-# is not, and is always built: the Handshake dialect depends on it.
-if (DYNAMATIC_ENABLE_CIRCT)
+if (CIRCT_FOUND)
   add_subdirectory(lsq-generator-banba)
 endif()
 add_subdirectory(rtl-cmpf-generator)
