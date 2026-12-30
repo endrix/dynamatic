@@ -711,7 +711,7 @@ static bool containsInvalid(StringRef filePath) {
 void CbcSolver::optimize() {
 
   // To make sure that parallel running MILP instances will generate different
-  // files, we append the name with the ID of the current process and thread.
+  // files, we append the name with the IDs of the current process and thread.
   std::stringstream ss;
   ss << llvm::sys::Process::getProcessId() << "_" << std::this_thread::get_id();
   std::string id = ss.str();
