@@ -150,19 +150,14 @@
     "name": "handshake.ram",
     "parameters": [
       { "name": "SIZE", "type": "unsigned" },
+      {
+        "name": "PORTS",
+        "type": "unsigned"
+      },
       { "name": "INITIAL_VALUES", "type": "string" }
     ],
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t ram -p data_width=$DATA_WIDTH addr_width=$ADDR_WIDTH size=$SIZE values_json=\"'$OUTPUT_DIR/$MODULE_NAME.json'\" sram_threshold=64 sram_name=\"'${SRAM_NAME:-}'\" sram_interface=\"'${SRAM_INTERFACE:-fakeram}'\" sram_ports=$PORTS sram_macros=\"${SRAM_MACROS:-[]}\" reset_content=${RAM_RESET_CONTENT:-0}",
     "use-json-config": "$OUTPUT_DIR/$MODULE_NAME.json"
-  },
-  {
-    "name": "handshake.cmpi",
-    "parameters": [
-      { "name": "PREDICATE", "type": "string" },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_cmpi.vhd",
-    "dependencies": ["join"]
   },
   {
     "name": "handshake.cmpi",
@@ -839,15 +834,6 @@
   {
     "name": "handshake.constant",
     "parameters": [
-      { "name": "VALUE", "type": "string" },
-      { "name": "DATA_WIDTH", "type": "unsigned" }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_constant.vhd",
-    "no-extra-signals": true
-  },
-  {
-    "name": "handshake.constant",
-    "parameters": [
       {
         "name": "VALUE",
         "type": "string"
@@ -1025,24 +1011,10 @@
   {
     "name": "handshake.init",
     "parameters": [
-      { "name": "INITIAL_VALUE", "type": "string", "generic": false },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_init_dataless.vhd"
-  },
-  {
-    "name": "handshake.init",
-    "parameters": [
-      { "name": "INITIAL_VALUE", "type": "string" },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_init.vhd",
-    "dependencies": ["handshake_init_dataless"]
-  },
-  {
-    "name": "handshake.init",
-    "parameters": [
-      { "name": "INITIAL_VALUE", "type": "string" }
+      {
+        "name": "INITIAL_VALUE",
+        "type": "unsigned"
+      }
     ],
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t init -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS initial_value=$INITIAL_VALUE"
   },
@@ -1208,28 +1180,6 @@
     ],
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t ii_monitor -p loop_depth=$LOOP_DEPTH loop_max_depth=$LOOP_MAX_DEPTH init_selects='$INIT_SELECTS' sel_bitwidths=$SEL_BITWIDTHS sel_extra_signals=$SEL_EXTRA_SIGNALS",
     "hdl": "vhdl"
-  },
-  {
-    "name": "handshake.queue",
-    "parameters": [
-      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 1, "generic": false },
-      { "name": "DATA_WIDTH", "type": "unsigned" },
-      { "name": "SIZE_WIDTH", "type": "unsigned", "lb": 1 },
-      { "name": "SPACE_WIDTH", "type": "unsigned", "lb": 1 },
-      { "name": "INITIAL_TOKENS", "type": "string" }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_queue.vhd"
-  },
-  {
-    "name": "handshake.queue",
-    "parameters": [
-      { "name": "NUM_SLOTS", "type": "unsigned" },
-      { "name": "SIZE_WIDTH", "type": "unsigned" },
-      { "name": "SPACE_WIDTH", "type": "unsigned" },
-      { "name": "INITIAL_TOKENS", "type": "string" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t queue -p num_slots=$NUM_SLOTS bitwidth=$BITWIDTH size_width=$SIZE_WIDTH space_width=$SPACE_WIDTH initial_tokens=\"'$INITIAL_TOKENS'\""
   },
   {
     "generic": "$DYNAMATIC/data/vhdl/support/join.vhd",

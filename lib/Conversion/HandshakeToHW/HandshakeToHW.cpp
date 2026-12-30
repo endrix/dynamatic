@@ -27,7 +27,6 @@
 #include "dynamatic/Support/RTL/RTL.h"
 #include "dynamatic/Support/Utils/Utils.h"
 #include "dynamatic/Transforms/HandshakeMaterialize.h"
-#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/IR/Attributes.h"
 #include "mlir/IR/Builders.h"
@@ -43,10 +42,8 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <algorithm>
@@ -249,27 +246,6 @@ struct InternalMemLoweringState {
         ports(getMemoryPorts(memInterface)) {};
 };
 
-/// A memory that an instance in the module serves through the module's own
-/// IO: the memref operand of a `handshake.instance` whose callee holds the
-/// memory interface. The callee's memory ports are brought up one level, so
-/// that a module which only hands a memory down still exposes it.
-struct InstanceMemState {
-  /// The instance operand that is the memref.
-  unsigned operandIdx = 0;
-  /// Index of the module input port that carries the memory's load data.
-  size_t inputIdx = 0;
-  /// Index of the first module output port that belongs to this memory, and
-  /// how many there are: loadEn, loadAddr, storeEn, storeAddr and storeData,
-  /// in that order.
-  size_t outputIdx = 0;
-  size_t numOutputs = 0;
-  /// For each of those, the index of the callee's output it is driven by.
-  SmallVector<unsigned> calleeOutputs;
-  /// Backedges to the containing module's `hw::OutputOp`, resolved when the
-  /// instance is converted.
-  SmallVector<Backedge> backedges;
-};
-
 /// Summarizes information to convert a Handshake function into a
 /// `hw::HWModuleOp`.
 struct ModuleLoweringState {
@@ -278,10 +254,6 @@ struct ModuleLoweringState {
   llvm::MapVector<handshake::MemoryOpInterface, MemLoweringState> memInterfaces;
   /// Number of distinct memories in the function's arguments.
   unsigned numMemories = 0;
-
-  /// Memories served by instances, keyed by the `handshake.instance` that
-  /// serves them, in the order their ports were added to the module.
-  llvm::MapVector<Operation *, SmallVector<InstanceMemState>> instanceMemories;
 
   /// Memory interfaces connected to the internal BRAMs (represented using an
   /// ramOp).
@@ -491,18 +463,11 @@ public:
     if (extModOp != externalModules.end())
       return (*extModOp).getName().str();
 
-    // Generate a unique name. The names taken are gathered in one walk of the
-    // extern modules, rather than looking each candidate up in the module
-    // (a linear walk a candidate: quadratic in a kind's extern modules, times
-    // the module's size). The same name results: the first index free.
+    // Generate a unique name
     std::string name = getOpName() + "_";
-    llvm::StringSet<> taken;
-    for (hw::HWModuleExternOp ext : externalModules)
-      if (ext.getName().starts_with(name))
-        taken.insert(ext.getName());
     for (size_t i = 0;; ++i) {
       std::string candidateName = name + std::to_string(i);
-      if (!taken.contains(candidateName))
+      if (!modOp.lookupSymbol<hw::HWModuleExternOp>(candidateName))
         return candidateName;
     }
     llvm_unreachable("cannot generate unique name");
@@ -596,47 +561,12 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         // Number of output channels and bitwidth
         addUnsigned("SIZE", op->getNumResults());
         addType("DATA_TYPE", op->getOperand(0));
-        // An eager fork's form (`PHASE_FORM`, 1 unless the op's
-        // hw.parameters say 0): from three outputs on the fork keeps its
-        // state against a phase, so that a token's completion drives one
-        // flip-flop; with 0 it keeps one register an output at every size
-        // (data/vhdl/handshake/dataless/fork.vhd). The two are one unit at
-        // their ports. The lazy fork has no state.
-        if (!isa<handshake::ForkOp>(op))
-          return;
-        // `init` copied the op's own hw.parameters already; the value is
-        // re-added in the unsigned encoding the RTL config verifies.
-        unsigned phaseForm = 1;
-        if (auto paramsAttr = op->getAttrOfType<mlir::DictionaryAttr>(
-                RTL_PARAMETERS_ATTR_NAME))
-          if (auto v = dyn_cast_or_null<mlir::IntegerAttr>(
-                  paramsAttr.get("PHASE_FORM")))
-            phaseForm = v.getValue().getZExtValue();
-        llvm::erase_if(parameters, [](NamedAttribute a) {
-          return a.getName() == "PHASE_FORM";
-        });
-        addUnsigned("PHASE_FORM", phaseForm);
       })
       .Case<handshake::MuxOp>([&](handshake::MuxOp muxOp) {
-        // Number of input data channels, data bitwidth, and select bitwidth;
-        // and whether the unit keeps the slot behind its select (`TEHB`, 1
-        // unless the op's hw.parameters say 0: a consumer that cuts ready
-        // itself, such as the queue an actor's output port pushes into,
-        // needs no second slot).
+        // Number of input data channels, data bitwidth, and select bitwidth
         addUnsigned("SIZE", muxOp.getDataOperands().size());
         addType("DATA_TYPE", muxOp.getResult());
         addType("SELECT_TYPE", muxOp.getSelectOperand());
-        // `init` copied the op's own hw.parameters already; the value is
-        // re-added in the unsigned encoding the RTL config verifies.
-        unsigned tehb = 1;
-        if (auto paramsAttr = muxOp->getAttrOfType<mlir::DictionaryAttr>(
-                RTL_PARAMETERS_ATTR_NAME))
-          if (auto v =
-                  dyn_cast_or_null<mlir::IntegerAttr>(paramsAttr.get("TEHB")))
-            tehb = v.getValue().getZExtValue();
-        llvm::erase_if(parameters,
-                       [](NamedAttribute a) { return a.getName() == "TEHB"; });
-        addUnsigned("TEHB", tehb);
       })
       .Case<handshake::ControlMergeOp>([&](handshake::ControlMergeOp cmergeOp) {
         // Number of input data channels, data bitwidth, and index
@@ -645,33 +575,14 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         addType("DATA_TYPE", cmergeOp.getResult());
         addType("INDEX_TYPE", cmergeOp.getIndex());
       })
-      .Case<handshake::MergeOp>([&](handshake::MergeOp mergeOp) {
-        // Number of input channels and bitwidth; and whether the unit keeps
-        // the slot behind its arbiter (`TEHB`, 1 unless the op's
-        // hw.parameters say 0: a consumer that cuts ready itself, such as an
-        // actor's state ring, needs no second slot).
-        addUnsigned("SIZE", mergeOp.getNumOperands());
-        addType("DATA_TYPE", mergeOp.getResult());
-        // `init` copied the op's own hw.parameters already; the value is
-        // re-added in the unsigned encoding the RTL config verifies.
-        unsigned tehb = 1;
-        if (auto paramsAttr = mergeOp->getAttrOfType<mlir::DictionaryAttr>(
-                RTL_PARAMETERS_ATTR_NAME))
-          if (auto v =
-                  dyn_cast_or_null<mlir::IntegerAttr>(paramsAttr.get("TEHB")))
-            tehb = v.getValue().getZExtValue();
-        llvm::erase_if(parameters,
-                       [](NamedAttribute a) { return a.getName() == "TEHB"; });
-        addUnsigned("TEHB", tehb);
-      })
-      .Case<handshake::JoinOp>([&](auto) {
-        // Number of input channels
-        addUnsigned("SIZE", op->getNumOperands());
-      })
-      .Case<handshake::BlockerOp>([&](auto) {
-        // Number of input channels and bitwidth
+      .Case<handshake::MergeOp>([&](auto) {
+        // Number of input data channels and data bitwidth
         addUnsigned("SIZE", op->getNumOperands());
         addType("DATA_TYPE", op->getResult(0));
+      })
+      .Case<handshake::JoinOp, handshake::BlockerOp>([&](auto) {
+        // Number of input channels
+        addUnsigned("SIZE", op->getNumOperands());
       })
       .Case<handshake::BranchOp, handshake::SinkOp, handshake::NDWireOp>(
           [&](auto) {
@@ -740,17 +651,10 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         // and convert it to a binary string value
         TypedAttr valueAttr = cstOp.getValueAttr();
         std::string bitValue;
-        if (auto intType = dyn_cast<IntegerType>(cstType.getDataType())) {
-          // The VHDL literal this becomes is a bit string of the channel's
-          // width, whatever that width is; there is no 64-bit anything on
-          // its way there. A 65-bit constant is what the frontend's i64 * i64
-          // -> i65 arithmetic produces once canonicalization folds the
-          // extension of a constant into the constant itself.
+        if (isa<IntegerType>(cstType.getDataType())) {
           APInt value = cast<mlir::IntegerAttr>(valueAttr).getValue();
-          value = intType.isUnsignedInteger() ? value.zextOrTrunc(bitwidth)
-                                              : value.sextOrTrunc(bitwidth);
-          bitValue = llvm::toString(value, /*Radix=*/2, /*Signed=*/false);
-          bitValue.insert(0, bitwidth - bitValue.size(), '0');
+          for (unsigned i = bitwidth; i-- > 0;)
+            bitValue += value[i] ? '1' : '0';
         } else if (isa<FloatType>(cstType.getDataType())) {
           mlir::FloatAttr attr = cast<mlir::FloatAttr>(valueAttr);
           APInt floatInt = attr.getValue().bitcastToAPInt();
@@ -776,53 +680,20 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         addString("VALUE", bitValue);
         addUnsigned("DATA_WIDTH", bitwidth);
       })
-      .Case<handshake::MulIOp>([&](handshake::MulIOp mulOp) {
-        // Bitwidth, and which multiplier (`IMPL`): the one-cycle product
-        // behind delay registers unless the op's hw.parameters name the
-        // sequential one, `STEP` multiplier bits a cycle on one register
-        // set (1 unless they say otherwise).
-        addType("DATA_TYPE", op->getOperand(0));
-        std::string impl = "pipelined";
-        unsigned step = 1;
-        if (auto paramsAttr = mulOp->getAttrOfType<mlir::DictionaryAttr>(
-                RTL_PARAMETERS_ATTR_NAME)) {
-          if (auto v = dyn_cast_or_null<mlir::StringAttr>(paramsAttr.get("IMPL")))
-            impl = v.getValue().str();
-          if (auto v = dyn_cast_or_null<mlir::IntegerAttr>(paramsAttr.get("STEP")))
-            step = v.getValue().getZExtValue();
-        }
-        llvm::erase_if(parameters, [](NamedAttribute a) {
-          return a.getName() == "IMPL" || a.getName() == "STEP";
-        });
-        addString("IMPL", impl);
-        addUnsigned("STEP", step);
-      })
-      .Case<handshake::DivUIOp, handshake::DivSIOp, handshake::RemUIOp,
-            handshake::RemSIOp>([&](auto divOp) {
-        // Bitwidth, and which unit (`IMPL`): the pipelined Vitis IP unless
-        // the op's hw.parameters name the sequential one, one division at a
-        // time on one register set. The four integer division units are the
-        // same iteration and take the same parameter.
-        addType("DATA_TYPE", op->getOperand(0));
-        std::string impl = "pipelined";
-        if (auto paramsAttr =
-                divOp->template getAttrOfType<mlir::DictionaryAttr>(
-                    RTL_PARAMETERS_ATTR_NAME))
-          if (auto v = dyn_cast_or_null<mlir::StringAttr>(paramsAttr.get("IMPL")))
-            impl = v.getValue().str();
-        llvm::erase_if(parameters,
-                       [](NamedAttribute a) { return a.getName() == "IMPL"; });
-        addString("IMPL", impl);
-      })
       .Case<
           // clang-format off
           handshake::AddFOp,
           handshake::AddIOp,
           handshake::AndIOp,
           handshake::DivFOp,
+          handshake::RemSIOp,
+          handshake::RemUIOp,
+          handshake::DivSIOp,
+          handshake::DivUIOp,
           handshake::MaximumFOp,
           handshake::MinimumFOp,
           handshake::MulFOp,
+          handshake::MulIOp,
           handshake::NegFOp,
           handshake::NotIOp,
           handshake::OrIOp,
@@ -889,90 +760,18 @@ ModuleDiscriminator::ModuleDiscriminator(Operation *op) {
         addUnsigned("DATA_WIDTH", resType.getElementTypeBitWidth());
         addUnsigned("SIZE", resType.getNumElements());
       })
-      .Case<handshake::QueueOp>([&](handshake::QueueOp queueOp) {
-        addUnsigned("NUM_SLOTS", queueOp.getNumSlots());
-        addType("DATA_TYPE", queueOp.getIns());
-        // The data width on its own, for the generic entity: the type above
-        // serializes with the extra signals the channel carries.
-        addUnsigned("DATA_WIDTH", handshake::getHandshakeTypeBitWidth(
-                                      queueOp.getIns().getType()));
-        // Occupancy is optional -- a queue nobody queries is a FIFO -- so the
-        // generator is told which signals to publish rather than assuming
-        // both. Zero means absent; the two share a width because they count
-        // over the same span.
-        unsigned width = queueOp.getOccupancyWidth();
-        addUnsigned("SIZE_WIDTH", queueOp.getSizeSignal() ? width : 0);
-        addUnsigned("SPACE_WIDTH", queueOp.getSpaceSignal() ? width : 0);
-        // The tokens the queue holds at reset, first out first, each as its
-        // bits at the channel's data width (a float's IEEE bits), joined by
-        // commas; "none" for a queue that starts empty (the RTL matcher
-        // refuses an empty parameter). The verifier has made each one an
-        // attribute of the data type exactly.
-        std::string tokens;
-        if (ArrayAttr initial = queueOp.getInitialTokensAttr()) {
-          for (auto [idx, token] : llvm::enumerate(initial)) {
-            APInt bits;
-            if (auto intAttr = dyn_cast<IntegerAttr>(token))
-              bits = intAttr.getValue();
-            else
-              bits = cast<FloatAttr>(token).getValue().bitcastToAPInt();
-            std::string bitString =
-                llvm::toString(bits, /*Radix=*/2, /*Signed=*/false);
-            bitString.insert(0, bits.getBitWidth() - bitString.size(), '0');
-            if (idx)
-              tokens += ",";
-            tokens += bitString;
-          }
-        }
-        addString("INITIAL_TOKENS", tokens.empty() ? "none" : tokens);
-      })
       .Case<handshake::InitOp>([&](handshake::InitOp initOp) {
-        // The token the unit holds at reset: `INIT_VALUE`, an integer, when
-        // the op says one (an actor's state variable starting at 4); else
-        // the boolean `INIT_TOKEN`, 0 or 1, as before. The generator is given
-        // the value's bits at the channel's width as a decimal string, a
-        // negative value in two's complement: as for a constant's VALUE, no
-        // 64-bit anything on the way, so a channel of any width starts at
-        // any value it can hold. A value it cannot hold is refused, and so is
-        // a value on a dataless init, which has nothing to hold it in.
+        addType("DATA_TYPE", initOp->getOperand(0));
         auto paramsAttr =
             initOp->getAttrOfType<mlir::DictionaryAttr>("hw.parameters");
-        std::string initialValue = "0";
         if (paramsAttr) {
-          if (auto valueAttr = dyn_cast_or_null<mlir::IntegerAttr>(
-                  paramsAttr.get("INIT_VALUE"))) {
-            auto channelType =
-                dyn_cast<handshake::ChannelType>(initOp.getType());
-            if (!channelType) {
-              initOp.emitError() << "INIT_VALUE on a dataless init";
-              unsupported = true;
-              return;
-            }
-            unsigned width = channelType.getDataBitWidth();
-            APInt value = valueAttr.getValue();
-            if (value.getBitWidth() < width)
-              value = valueAttr.getType().isUnsignedInteger()
-                          ? value.zext(width)
-                          : value.sext(width);
-            if (!value.isIntN(width) && !value.isSignedIntN(width)) {
-              initOp.emitError()
-                  << "INIT_VALUE "
-                  << llvm::toString(valueAttr.getValue(), 10,
-                                    !valueAttr.getType().isUnsignedInteger())
-                  << " does not fit the channel's " << width << " bits";
-              unsupported = true;
-              return;
-            }
-            initialValue = llvm::toString(value.trunc(width), /*Radix=*/10,
-                                          /*Signed=*/false);
-          } else if (auto initTokenAttr = dyn_cast_or_null<mlir::BoolAttr>(
-                         paramsAttr.get("INIT_TOKEN")))
-            initialValue = initTokenAttr.getValue() ? "1" : "0";
-        }
-        addString("INITIAL_VALUE", initialValue);
-        // The channel's type, by which a generic implementation tells an
-        // init with data from one without, and one with extra signals.
-        addType("DATA_TYPE", initOp.getType());
+          auto initTokenAttr =
+              dyn_cast_or_null<mlir::BoolAttr>(paramsAttr.get("INIT_TOKEN"));
+          int initialValue =
+              (initTokenAttr && initTokenAttr.getValue()) ? 1 : 0;
+          addUnsigned("INITIAL_VALUE", initialValue);
+        } else
+          addUnsigned("INITIAL_VALUE", 0);
       })
       .Default([&](auto) {
         op->emitError() << "This operation cannot be lowered to RTL "
@@ -1197,22 +996,6 @@ ModuleDiscriminator::ModuleDiscriminator(handshake::RAMOp *op,
   addUnsigned("DATA_WIDTH", ports.dataWidth);
   addUnsigned("ADDR_WIDTH", ports.addrWidth);
   addUnsigned("SIZE", resType.getNumElements());
-  // How many ports an SRAM macro behind the memory needs, when the front
-  // end knows (streamblocks' esa-annotate-ram-ports): 1 where a load and a
-  // store never reach it in one cycle, 2 otherwise. Absent, the generator
-  // takes 2, which is always safe.
-  if (auto ramPorts = (*op)->getAttrOfType<IntegerAttr>("handshake.ram_ports"))
-    addUnsigned("PORTS", ramPorts.getValue().getZExtValue());
-  // Whether no bit of a word of the memory not stored since reset reaches
-  // what the program does (streamblocks' handshake.ram_stored_before_load,
-  // from CalPy's `@memory(name, kind="ram", stored_before_load=True)`; such a
-  // word may be loaded and its bits shifted or masked away): the declared
-  // content is never used, so the generator's SRAM view keeps no bit a word
-  // telling a word stored since reset from one that was not (ram.py,
-  // _with_written_bits). Only when said: a memory that does not say is the
-  // module it was, its parameters file included.
-  if ((*op)->hasAttrOfType<UnitAttr>("handshake.ram_stored_before_load"))
-    addUnsigned("STORED_BEFORE_LOAD", 1);
 
   if (auto initialValueAttr =
           dyn_cast<DenseElementsAttr>(op->getInitialValueAttr())) {
@@ -1230,13 +1013,7 @@ ModuleDiscriminator::ModuleDiscriminator(handshake::RAMOp *op,
     } else {
       assert(false && "Unsupported constant type!");
     }
-    // A TRAILING comma, because the RAM generator wraps this in parentheses
-    // (it reads it from the parameters file export-rtl writes, values_json)
-    // and reads the result with `ast.literal_eval`. `(0)` is an int
-    // in Python, not a one-element tuple, so a single-element memory fails
-    // with "TypeError: 'int' object is not iterable" from inside the
-    // generator -- a long way from here, and only ever for size 1.
-    addString("INITIAL_VALUES", llvm::join(strValues, ",") + ",");
+    addString("INITIAL_VALUES", llvm::join(strValues, ","));
   }
 }
 
@@ -1338,13 +1115,6 @@ protected:
                                       ConversionPatternRewriter &rewriter) {
     ModuleDiscriminator discriminator(op);
     StringRef name = getUniqueName(op);
-    // A guard that should never fire: the pass names every operation before
-    // converting. An instance with no name would export as signals named after its
-    // ports alone (`_outs`), which no HDL accepts; stop here, by name, instead.
-    if (name.empty()) {
-      op->emitError() << "operation has no name to give its hardware instance";
-      return nullptr;
-    }
     Location loc = op->getLoc();
     return createInstance(discriminator, name, loc, rewriter);
   }
@@ -1477,73 +1247,13 @@ hw::ModulePortInfo ModuleBuilder::getPortInfo() {
   return hw::ModulePortInfo(inputPorts, outputPorts);
 }
 
-static FailureOr<hw::ModulePortInfo> getFuncPortInfo(handshake::FuncOp funcOp,
-                                                     ModuleLoweringState &state);
-
-namespace {
-/// The ports of the module a `handshake.instance` references, by name and
-/// type, inputs and outputs apart.
-struct CalleePorts {
-  SmallVector<std::pair<StringAttr, Type>> inputs, outputs;
-};
-} // namespace
-
-/// Reads the ports of the module an instance references: off the module when
-/// it exists (an external module, or a generated one that has already been
-/// converted), off the Handshake function otherwise. Patterns run in no
-/// particular order, so an instance is as likely to be reached before its
-/// callee as after, and waiting is not an option a pattern has. The two agree
-/// by construction: getFuncPortInfo builds the module's ports from the same
-/// names and the same lowerType, in the same order, and appends clk and rst
-/// last.
-static FailureOr<CalleePorts> getCalleePorts(handshake::InstanceOp instOp) {
-  auto topLevelModOp = instOp->getParentOfType<mlir::ModuleOp>();
-  CalleePorts ports;
-  hw::HWModuleLike modOp = findExternMod(topLevelModOp, instOp.getModule());
-  if (!modOp)
-    modOp = topLevelModOp.lookupSymbol<hw::HWModuleOp>(instOp.getModule());
-  if (modOp) {
-    for (const hw::ModulePort &port : modOp.getHWModuleType().getPorts()) {
-      auto &side =
-          port.dir == hw::ModulePort::Output ? ports.outputs : ports.inputs;
-      side.push_back({port.name, port.type});
-    }
-    return ports;
-  }
-  auto calleeOp =
-      topLevelModOp.lookupSymbol<handshake::FuncOp>(instOp.getModule());
-  if (!calleeOp)
-    return instOp.emitOpError()
-           << "references '" << instOp.getModule()
-           << "', which is neither an external module nor a Handshake "
-              "function in this module";
-  ModuleLoweringState scratch(calleeOp);
-  FailureOr<hw::ModulePortInfo> info = getFuncPortInfo(calleeOp, scratch);
-  if (failed(info))
-    return failure();
-  for (const hw::PortInfo &port : info->getInputs())
-    ports.inputs.push_back({port.name, port.type});
-  for (const hw::PortInfo &port : info->getOutputs())
-    ports.outputs.push_back({port.name, port.type});
-  return ports;
-}
-
 /// Adds IO to the module builder for the provided memref, using the provided
 /// name to unique IO port names. All Handshake memory interfaces referencing
 /// the memref inside the function are added to the module lowering state
-/// memory interface map, along with helper lowering state. A memref that no
-/// interface in the function touches may still reach one through a
-/// `handshake.instance`: the callee holds the interface, and the module's IO
-/// for the memory is the callee's, brought up one level; the instance is
-/// recorded in the lowering state so that its conversion can drive that IO.
-/// Fails, with the error emitted, on an instance whose callee's ports cannot
-/// be read or do not describe a memory at that operand, and on a memory with
-/// more than one user, since a memory has one master.
-static LogicalResult addMemIO(ModuleBuilder &modBuilder,
-                              handshake::FuncOp funcOp,
-                              TypedValue<MemRefType> memref, StringRef memName,
-                              ModuleLoweringState &state) {
-  bool served = false;
+/// memory interface map, along with helper lowering state.
+static void addMemIO(ModuleBuilder &modBuilder, handshake::FuncOp funcOp,
+                     TypedValue<MemRefType> memref, StringRef memName,
+                     ModuleLoweringState &state) {
   for (auto memOp : funcOp.getOps<handshake::MemoryOpInterface>()) {
     // The interface must reference this memory region
     if (memOp.getMemRef() != memref)
@@ -1553,66 +1263,15 @@ static LogicalResult addMemIO(ModuleBuilder &modBuilder,
     if (memOp.isMasterInterface())
       info.connectWithCircuit(modBuilder);
     state.memInterfaces.insert({memOp, info});
-    served = true;
   }
-
-  for (OpOperand &use : memref.getUses()) {
-    auto instOp = dyn_cast<handshake::InstanceOp>(use.getOwner());
-    if (!instOp)
-      continue;
-    if (served)
-      return instOp.emitOpError()
-             << "shares memory '" << memName
-             << "' with another user of it; a memory has one master";
-    FailureOr<CalleePorts> ports = getCalleePorts(instOp);
-    if (failed(ports))
-      return failure();
-    unsigned operandIdx = use.getOperandNumber();
-    if (operandIdx >= ports->inputs.size())
-      return instOp.emitOpError()
-             << "has more operands than '" << instOp.getModule()
-             << "' has inputs";
-    // A memref expands into exactly one input, the load data, at the memref's
-    // own position; the callee's other ports for the memory are outputs
-    // named after the same argument.
-    StringRef calleeName = ports->inputs[operandIdx].first.getValue();
-    if (!calleeName.consume_back("_loadData"))
-      return instOp.emitOpError()
-             << "passes memory '" << memName << "' to input '"
-             << ports->inputs[operandIdx].first.getValue() << "' of '"
-             << instOp.getModule() << "', which is not a memory";
-    InstanceMemState info;
-    info.operandIdx = operandIdx;
-    info.inputIdx = modBuilder.getNumInputs();
-    modBuilder.addInput(memName + "_loadData", ports->inputs[operandIdx].second);
-    info.outputIdx = modBuilder.getNumOutputs();
-    for (StringRef suffix :
-         {"_loadEn", "_loadAddr", "_storeEn", "_storeAddr", "_storeData"}) {
-      std::string portName = (calleeName + suffix).str();
-      auto *it = llvm::find_if(ports->outputs, [&](auto &port) {
-        return port.first.getValue() == portName;
-      });
-      if (it == ports->outputs.end())
-        return instOp.emitOpError()
-               << "'" << instOp.getModule() << "' has no output '" << portName
-               << "' for memory '" << memName << "'";
-      info.calleeOutputs.push_back(std::distance(ports->outputs.begin(), it));
-      modBuilder.addOutput(memName + suffix, it->second);
-    }
-    info.numOutputs = modBuilder.getNumOutputs() - info.outputIdx;
-    state.instanceMemories[instOp.getOperation()].push_back(std::move(info));
-    served = true;
-  }
-  return success();
 }
 
 /// Produces the port information for the HW module that will replace the
 /// Handshake function. Fills in the lowering state object with information
 /// that will allow the conversion pass to connect memory interface to their
-/// top-level IO later on. Fails, with the error emitted, when a memory
-/// argument's IO cannot be derived (see addMemIO).
-static FailureOr<hw::ModulePortInfo> getFuncPortInfo(handshake::FuncOp funcOp,
-                                                     ModuleLoweringState &state) {
+/// top-level IO later on.
+static hw::ModulePortInfo getFuncPortInfo(handshake::FuncOp funcOp,
+                                          ModuleLoweringState &state) {
   ModuleBuilder modBuilder(funcOp.getContext());
 
   // Add all function outputs to the module
@@ -1624,12 +1283,10 @@ static FailureOr<hw::ModulePortInfo> getFuncPortInfo(handshake::FuncOp funcOp,
   for (auto [idx, arg] : llvm::enumerate(funcOp.getArguments())) {
     StringAttr argName = funcOp.getArgName(idx);
     Type type = arg.getType();
-    if (TypedValue<MemRefType> memref = dyn_cast<TypedValue<MemRefType>>(arg)) {
-      if (failed(addMemIO(modBuilder, funcOp, memref, argName, state)))
-        return failure();
-    } else {
+    if (TypedValue<MemRefType> memref = dyn_cast<TypedValue<MemRefType>>(arg))
+      addMemIO(modBuilder, funcOp, memref, argName, state);
+    else
       modBuilder.addInput(argName.getValue(), lowerType(type));
-    }
   }
 
   modBuilder.addClkAndRst();
@@ -1653,22 +1310,19 @@ public:
       return lowerType(type);
     });
 
-    // Materialization callbacks return a plain `Value` (a null value signals
-    // "no materialization") since the 1:N conversion rework in LLVM 20. A unit
-    // of another dialect keeps its own types, so a float channel it reads or
-    // makes needs a cast, which the unit's own lowering removes.
-    auto materialize = [](OpBuilder &builder, Type resultType,
-                          ValueRange inputs, Location loc) -> Value {
+    addTargetMaterialization([&](OpBuilder &builder, Type resultType,
+                                 ValueRange inputs, Location loc) -> Value {
       if (inputs.size() != 1)
         return nullptr;
-      if (inputs[0].getType() == resultType)
-        return inputs[0];
-      return UnrealizedConversionCastOp::create(builder, loc, resultType,
-                                                inputs)
-          .getResult(0);
-    };
-    addTargetMaterialization(materialize);
-    addSourceMaterialization(materialize);
+      return inputs[0];
+    });
+
+    addSourceMaterialization([&](OpBuilder &builder, Type resultType,
+                                 ValueRange inputs, Location loc) -> Value {
+      if (inputs.size() != 1)
+        return nullptr;
+      return inputs[0];
+    });
   }
 };
 
@@ -1712,9 +1366,7 @@ ConvertFunc::matchAndRewrite(handshake::FuncOp funcOp, OpAdaptor adaptor,
 
   StringAttr name = rewriter.getStringAttr(funcOp.getName());
   ModuleLoweringState state(funcOp);
-  FailureOr<hw::ModulePortInfo> modInfo = getFuncPortInfo(funcOp, state);
-  if (failed(modInfo))
-    return failure();
+  hw::ModulePortInfo modInfo = getFuncPortInfo(funcOp, state);
 
   // Register all the memory interfaces that are connect to an ramOp
   for (auto ramOp : funcOp.getOps<handshake::RAMOp>()) {
@@ -1737,8 +1389,7 @@ ConvertFunc::matchAndRewrite(handshake::FuncOp funcOp, OpAdaptor adaptor,
 
   // Create non-external HW module to replace the function with
   rewriter.setInsertionPoint(funcOp);
-  auto modOp =
-      hw::HWModuleOp::create(rewriter, funcOp.getLoc(), name, *modInfo);
+  auto modOp = hw::HWModuleOp::create(rewriter, funcOp.getLoc(), name, modInfo);
 
   // Move the block from the Handshake function to the new HW module, after
   // which the Handshake function becomes empty and can be deleted
@@ -1760,35 +1411,19 @@ ConvertFunc::matchAndRewrite(handshake::FuncOp funcOp, OpAdaptor adaptor,
   }
 
   // Remaining output operands will eventually come from master memory
-  // interfaces' outputs, and from the instances that serve a memory through
-  // this module's IO; create backedges and resolve them during memory or
-  // instance lowering. Each memory knows where its ports are, so the operands
-  // are placed by index rather than in sequence: an instance's memory may sit
-  // between two interfaces' in the argument order.
-  SmallVector<hw::PortInfo> outputPorts(modInfo->getOutputs().begin(),
-                                        modInfo->getOutputs().end());
-  assert(outOperands.size() <= outputPorts.size() &&
-         "more end operands than module outputs");
-  outOperands.resize(outputPorts.size());
-  auto placeBackedges = [&](size_t outputIdx, size_t numOutputs,
-                            SmallVector<Backedge> &backedges) {
-    for (size_t i = 0; i < numOutputs; ++i) {
-      assert(outputIdx + i < outOperands.size() && !outOperands[outputIdx + i] &&
-             "memory output placed twice");
-      Backedge backedge =
-          lowerState.edgeBuilder.get(outputPorts[outputIdx + i].type);
-      outOperands[outputIdx + i] = backedge;
-      backedges.push_back(backedge);
+  // interfaces' outputs; create backedges and resolve them during memory
+  // lowering
+  auto moduleOutputs = modInfo.getOutputs().begin();
+  for (size_t i = 0, e = endOp->getNumOperands(); i < e; ++i, ++moduleOutputs)
+    ;
+  for (auto &[_, memState] : state.memInterfaces) {
+    for (size_t i = 0; i < memState.numOutputs; ++i) {
+      const hw::PortInfo &port = *(moduleOutputs++);
+      Backedge backedge = lowerState.edgeBuilder.get(port.type);
+      outOperands.push_back(backedge);
+      memState.backedges.push_back(backedge);
     }
-  };
-  for (auto &[_, memState] : state.memInterfaces)
-    placeBackedges(memState.outputIdx, memState.numOutputs,
-                   memState.backedges);
-  for (auto &[_, mems] : state.instanceMemories)
-    for (InstanceMemState &mem : mems)
-      placeBackedges(mem.outputIdx, mem.numOutputs, mem.backedges);
-  assert(llvm::all_of(outOperands, [](Value val) { return val; }) &&
-         "a module output nothing drives");
+  }
 
   // Replace the default terminator with one with our operands, and delete the
   // Handshake function's terminator
@@ -2091,8 +1726,7 @@ LogicalResult ConvertToHWInstance<T>::matchAndRewrite(
   auto namedIOInterface = cast<handshake::NamedIOInterface>(op.getOperation());
   for (auto [idx, oprd] : llvm::enumerate(adaptor.getOperands()))
     converter.addInput(namedIOInterface.getOperandName(idx), oprd);
-  auto parentModOp = ((Operation *)op)->getParentOfType<hw::HWModuleOp>();
-  converter.addClkAndRst(parentModOp);
+  converter.addClkAndRst(((Operation *)op)->getParentOfType<hw::HWModuleOp>());
 
   // Add all operation results to the outputs
   for (auto [idx, type] : llvm::enumerate(op->getResultTypes()))
@@ -2102,20 +1736,13 @@ LogicalResult ConvertToHWInstance<T>::matchAndRewrite(
 }
 
 namespace {
+
 /// Converts a Handshake-level instance operation to an equivalent HW-level one.
-/// The module the instance references may already exist (an external module,
-/// or a generated one converted before this instance was reached) or still be
-/// a Handshake function; either way its ports are read off it. A memref
-/// operand is the module's own memory IO handed down: the instance receives
-/// the load data at the memref's position and its memory outputs drive the
-/// module's, through the backedges the function's conversion left for them.
+/// The pattern assumes that the module the Handshake instance references has
+/// already been converted to a `hw::HWExternModuleOp`.
 class ConvertInstance : public OpConversionPattern<handshake::InstanceOp> {
 public:
-  ConvertInstance(ChannelTypeConverter &typeConverter, MLIRContext *ctx,
-                  LoweringState &lowerState)
-      : OpConversionPattern<handshake::InstanceOp>(typeConverter, ctx),
-        lowerState(lowerState) {}
-
+  using OpConversionPattern<handshake::InstanceOp>::OpConversionPattern;
   using OpAdaptor = typename handshake::InstanceOp::Adaptor;
 
   /// Always succeeds in replacing the matched operation with an equivalent
@@ -2123,10 +1750,6 @@ public:
   LogicalResult
   matchAndRewrite(handshake::InstanceOp instOp, OpAdaptor adaptor,
                   ConversionPatternRewriter &rewriter) const override;
-
-private:
-  /// Shared lowering state.
-  LoweringState &lowerState;
 };
 } // namespace
 
@@ -2134,66 +1757,17 @@ LogicalResult
 ConvertInstance::matchAndRewrite(handshake::InstanceOp instOp,
                                  OpAdaptor adaptor,
                                  ConversionPatternRewriter &rewriter) const {
-  // A memref expands into one input, the load data, at the memref's own
-  // position, so the operands line up with the callee's inputs as they are:
-  // clk and rst last, the way getFuncPortInfo appends them. The value at a
-  // memref's position is the module's load data input itself, taken from the
-  // module's block: the memref argument was replaced by that input when the
-  // function's block was moved in, and what the adaptor offers there is a
-  // cast back to the memref type that nothing could resolve.
   SmallVector<Value> instOperands(adaptor.getOperands());
-  hw::HWModuleOp parentModOp = instOp->getParentOfType<hw::HWModuleOp>();
-  ModuleLoweringState &modState = lowerState.modState[parentModOp];
-  auto memories = modState.instanceMemories.find(instOp.getOperation());
-  if (memories != modState.instanceMemories.end())
-    for (InstanceMemState &mem : memories->second)
-      instOperands[mem.operandIdx] =
-          parentModOp.getBodyBlock()->getArgument(mem.inputIdx);
-  auto [clk, rst] = getClkAndRst(parentModOp);
+  auto [clk, rst] = getClkAndRst(instOp->getParentOfType<hw::HWModuleOp>());
   instOperands.push_back(clk);
   instOperands.push_back(rst);
 
+  auto topLevelModOp = instOp->getParentOfType<mlir::ModuleOp>();
+  hw::HWModuleLike modOp = findExternMod(topLevelModOp, instOp.getModule());
+  assert(modOp && "failed to find referenced external module");
   StringAttr instNameAttr = rewriter.getStringAttr(getUniqueName(instOp));
-  FailureOr<CalleePorts> ports = getCalleePorts(instOp);
-  if (failed(ports))
-    return failure();
-  if (instOperands.size() != ports->inputs.size())
-    return instOp.emitOpError()
-           << "has " << instOperands.size() - 2 << " operands but '"
-           << instOp.getModule() << "' takes " << ports->inputs.size() - 2
-           << " inputs";
-
-  SmallVector<Type> resultTypes;
-  SmallVector<Attribute> resultNames, argNames;
-  for (auto &[name, type] : ports->outputs) {
-    resultTypes.push_back(type);
-    resultNames.push_back(name);
-  }
-  for (auto &[name, type] : ports->inputs)
-    argNames.push_back(name);
-
-  auto hwInstOp = hw::InstanceOp::create(
-      rewriter, instOp.getLoc(), resultTypes, instNameAttr,
-      FlatSymbolRefAttr::get(rewriter.getContext(), instOp.getModule()),
-      instOperands, rewriter.getArrayAttr(argNames),
-      rewriter.getArrayAttr(resultNames), rewriter.getArrayAttr({}),
-      hw::InnerSymAttr{});
-
-  // The callee's outputs past the function's own are its memory ports; the
-  // ones for a memory this module hands down drive the module's outputs for
-  // it.
-  if (memories != modState.instanceMemories.end())
-    for (InstanceMemState &mem : memories->second)
-      for (auto [backedge, outIdx] :
-           llvm::zip_equal(mem.backedges, mem.calleeOutputs))
-        backedge.setValue(hwInstOp.getResult(outIdx));
-
-  unsigned numResults = instOp.getNumResults();
-  if (numResults > hwInstOp.getNumResults())
-    return instOp.emitOpError()
-           << "has " << numResults << " results but '" << instOp.getModule()
-           << "' has " << hwInstOp.getNumResults() << " outputs";
-  rewriter.replaceOp(instOp, hwInstOp.getResults().take_front(numResults));
+  rewriter.replaceOpWithNewOp<hw::InstanceOp>(instOp, modOp, instNameAttr,
+                                              instOperands);
   return success();
 }
 
@@ -2828,11 +2402,11 @@ static void insertIIMonitors(hw::HWModuleOp hwModOp,
 
 namespace {
 
-/// Conversion pass driver. Every non-external handshake function
-/// (handshake::FuncOp) of the module and all the operations it contains are
-/// converted to operations from the HW dialect; a module may hold several,
-/// instantiating each other, or none. Dataflow semantics are made explicit
-/// with Handshake channels.
+/// Conversion pass driver. The conversion only works on modules containing
+/// a single handshake function (handshake::FuncOp) at the moment. The
+/// function and all the operations it contains are converted to operations
+/// from the HW dialect. Dataflow semantics are made explicit with Handshake
+/// channels.
 class HandshakeToHWPass
     : public dynamatic::impl::HandshakeToHWBase<HandshakeToHWPass> {
 public:
@@ -2848,26 +2422,23 @@ public:
     mlir::ModuleOp modOp = getOperation();
     MLIRContext *ctx = &getContext();
 
-    // Several non-external functions are allowed, so that a design can be a
-    // hierarchy of generated modules rather than one flat one: each becomes a
-    // `hw::HWModuleOp` and a `handshake::InstanceOp` between them becomes an
-    // `hw::InstanceOp`. Nothing here was ever specific to a single function --
-    // ConvertFunc is a pattern and LoweringState already keys its per-module
-    // state on the created module -- so this is a restriction being lifted
-    // rather than a mechanism being added.
-    SmallVector<handshake::FuncOp> funcOps;
-    for (auto op : modOp.getOps<handshake::FuncOp>())
-      if (!op.isExternal())
-        funcOps.push_back(op);
+    // We only support one function per module
+    handshake::FuncOp funcOp = nullptr;
+    for (auto op : modOp.getOps<handshake::FuncOp>()) {
+      if (op.isExternal())
+        continue;
+      if (funcOp) {
+        modOp->emitOpError() << "we currently only support one non-external "
+                                "handshake function per module";
+        return signalPassFailure();
+      }
+      funcOp = op;
+    }
 
-    // Kept for the parts below that are genuinely about one function: the II
-    // monitors instrument a single control network.
-    handshake::FuncOp funcOp = funcOps.empty() ? nullptr : funcOps.front();
-
-    for (handshake::FuncOp f : funcOps) {
+    if (funcOp) {
       // Check that some preconditions are met before doing anything
-      if (failed(verifyIRMaterialized(f))) {
-        f.emitError() << ERR_NON_MATERIALIZED_FUNC;
+      if (failed(verifyIRMaterialized(funcOp))) {
+        funcOp.emitError() << ERR_NON_MATERIALIZED_FUNC;
         return signalPassFailure();
       }
     }
@@ -2893,10 +2464,11 @@ public:
     // Create pattern set
     RewritePatternSet patterns(ctx);
     patterns.insert<ConvertFunc, ConvertMemInterface,
-                    ConvertMemInterfaceForInternalArray, ConvertInstance>(
-        typeConverter, ctx, lowerState);
+                    ConvertMemInterfaceForInternalArray>(typeConverter, ctx,
+                                                         lowerState);
     patterns.insert<
         // clang-format off
+        ConvertInstance,
         ConvertToHWInstance<handshake::BufferOp>,
         ConvertToHWInstance<handshake::NDWireOp>,
         ConvertToHWInstance<handshake::ConditionalBranchOp>,
@@ -2906,7 +2478,6 @@ public:
         ConvertToHWInstance<handshake::MuxOp>,
         ConvertToHWInstance<handshake::JoinOp>,
         ConvertToHWInstance<handshake::BlockerOp>,
-        ConvertToHWInstance<handshake::QueueOp>,
         ConvertToHWInstance<handshake::InitOp>,
         ConvertToHWInstance<handshake::SourceOp>,
         ConvertToHWInstance<handshake::ConstantOp>,
@@ -2967,15 +2538,14 @@ public:
         ConvertToHWInstance<handshake::SpeculatingBranchOp>,
         ConvertToHWInstance<handshake::NonSpecOp>
         // clang-format on
-        >(typeConverter, ctx);
+        >(typeConverter, funcOp->getContext());
+
     // Everything must be converted to operations in the hw dialect
     ConversionTarget target(*ctx);
     target.addLegalOp<hw::HWModuleOp, hw::HWModuleExternOp, hw::InstanceOp,
                       hw::OutputOp>();
-    // arith is illegal too: an operation on raw wires has no unit, and stops
-    // the lowering here, by name, rather than reaching the exporter.
-    target.addIllegalDialect<handshake::HandshakeDialect, memref::MemRefDialect,
-                             arith::ArithDialect>();
+    target.addIllegalDialect<handshake::HandshakeDialect,
+                             memref::MemRefDialect>();
 
     if (failed(applyPartialConversion(modOp, target, std::move(patterns))))
       return signalPassFailure();
@@ -2986,26 +2556,8 @@ public:
       for (auto &[circuitOp, _] : lowerState.modState)
         insertIIMonitors(circuitOp, iiMonitorSpecs, builder);
 
-    // Create memory wrappers around the hardware modules that no other
-    // module instantiates. A wrapper gives a module standard memory
-    // interfaces for whoever uses it from outside the design; a module
-    // instantiated by another one is used from inside, unwrapped, so its
-    // wrapper would be a module that nothing instantiates, and one file more
-    // in the exported design for every module of a hierarchy.
-    // The wrappers are created in the order of their modules, not in the
-    // lowering state's, which is keyed by pointer and changes between runs.
-    llvm::StringSet<> instantiated;
-    for (hw::HWModuleOp hwModOp : modOp.getOps<hw::HWModuleOp>())
-      hwModOp.walk([&](hw::InstanceOp instOp) {
-        if (instOp.getModuleName() != hwModOp.getSymName())
-          instantiated.insert(instOp.getModuleName());
-      });
-    SmallVector<hw::HWModuleOp> toWrap;
-    for (hw::HWModuleOp hwModOp : modOp.getOps<hw::HWModuleOp>())
-      if (lowerState.modState.contains(hwModOp) &&
-          !instantiated.contains(hwModOp.getSymName()))
-        toWrap.push_back(hwModOp);
-    for (hw::HWModuleOp circuitOp : toWrap)
+    // Create memory wrappers around all hardware modules
+    for (auto &[circuitOp, _] : lowerState.modState)
       createWrapper(circuitOp, lowerState, builder);
 
     // At this level, operations do not need to follow our naming scheme, so

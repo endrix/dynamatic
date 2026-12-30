@@ -48,8 +48,7 @@ static constexpr StringLiteral KEY_PARAMETERS("parameters"),
     KEY_PARAMETER("parameter"), KEY_DEPENDENCIES("dependencies"),
     KEY_MODULE_NAME("module-name"), KEY_ARCH_NAME("arch-name"), KEY_HDL("hdl"),
     KEY_USE_JSON_CONFIG("use-json-config"), KEY_IO_KIND("io-kind"),
-    KEY_IO_MAP("io-map"), KEY_IO_SIGNALS("io-signals"),
-    KEY_NO_EXTRA_SIGNALS("no-extra-signals");
+    KEY_IO_MAP("io-map"), KEY_IO_SIGNALS("io-signals");
 
 /// JSON path errors.
 static constexpr StringLiteral
@@ -92,10 +91,8 @@ std::string dynamatic::replaceRegexes(
 std::string dynamatic::substituteParams(StringRef input,
                                         const ParameterMappings &parameters) {
   std::map<std::string, std::string> replacements;
-  // `$NAME`, or `${NAME}` where what follows the name could be read as part
-  // of it (`${FPU_IMPL}_ip_cores`).
   for (auto &[name, value] : parameters)
-    replacements["\\$\\{?" + name.str() + "\\}?"] = value;
+    replacements["\\$" + name.str()] = value;
   return replaceRegexes(input, replacements);
 }
 
@@ -191,27 +188,6 @@ RTLRequestFromHWModule::tryToMatch(const RTLComponent &component) const {
   if (failed(areParametersCompatible(component, mappings)))
     return nullptr;
 
-  // A component written for plain channels does not take a module one of
-  // whose ports carries an extra signal, whatever its parameters say: some
-  // units (a source, a constant) have no parameter that shows one.
-  if (component.refusesExtraSignals()) {
-    auto hasExtraSignals = [](Type type) {
-      if (auto channelType = dyn_cast<handshake::ChannelType>(type))
-        return channelType.getNumExtraSignals() != 0;
-      if (auto controlType = dyn_cast<handshake::ControlType>(type))
-        return controlType.getNumExtraSignals() != 0;
-      return false;
-    };
-    hw::ModuleType modType = cast<hw::HWModuleExternOp>(op).getModuleType();
-    for (const hw::ModulePort &port : modType.getPorts()) {
-      if (hasExtraSignals(port.type)) {
-        LLVM_DEBUG(llvm::dbgs() << "\t-> Port \"" << port.name.getValue()
-                                << "\" carries an extra signal\n");
-        return nullptr;
-      }
-    }
-  }
-
   mappings[RTLParameter::MODULE_NAME] =
       component.isGeneric()
           ? substituteParams(component.getModuleName(), mappings)
@@ -258,13 +234,6 @@ RTLMatch::RTLMatch(const RTLComponent &component,
       moduleName(substituteParams(component.moduleName, serializedParams)),
       archName(substituteParams(component.archName, serializedParams)),
       serializedParams(serializedParams) {}
-
-std::vector<std::string> RTLMatch::getDependencies() const {
-  std::vector<std::string> deps;
-  for (StringRef dep : component->getDependencies())
-    deps.push_back(substituteParams(dep, serializedParams));
-  return deps;
-}
 
 MapVector<StringRef, StringRef> RTLMatch::getGenericParameterValues() const {
   MapVector<StringRef, StringRef> values;
@@ -317,6 +286,10 @@ LogicalResult RTLMatch::registerParameters(hw::HWModuleExternOp &modOp) {
       modOp->template getAttrOfType<StringAttr>(RTL_NAME_ATTR_NAME).getValue();
   auto modType = modOp.getModuleType();
 
+  // A unit of another dialect says its widths in parameters of its own
+  if (handshakeOp.contains('.') && !handshakeOp.starts_with("handshake."))
+    return success();
+
   LogicalResult gotBitwidth =
       registerBitwidthParameter(modOp, handshakeOp, modType);
   LogicalResult gotExtraSignals =
@@ -325,26 +298,15 @@ LogicalResult RTLMatch::registerParameters(hw::HWModuleExternOp &modOp) {
   return success(gotBitwidth.succeeded() && gotExtraSignals.succeeded());
 }
 
-/// Whether the unit is of a dialect other than Handshake (`<dialect>.<unit>`).
-/// A name with no dialect is a unit the lowering builds itself.
-static bool isForeignUnit(StringRef unit) {
-  return unit.contains('.') && !unit.starts_with("handshake.");
-}
-
 LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
                                                   llvm::StringRef handshakeOp,
                                                   hw::ModuleType &modType) {
-  // A unit of another dialect carries its widths as parameters of its own,
-  // which its lowering set: nothing is derived from its ports.
-  if (isForeignUnit(handshakeOp))
-    return success();
   if (
       // clang-format off
       // default (All(Data)TypesMatch)
       handshakeOp == "handshake.addi" ||
       handshakeOp == "handshake.andi" ||
       handshakeOp == "handshake.buffer" ||
-      handshakeOp == "handshake.queue" ||
       handshakeOp == "handshake.cmpi" ||
       handshakeOp == "handshake.fork" ||
       handshakeOp == "handshake.lazy_fork" ||
@@ -473,14 +435,6 @@ LogicalResult RTLMatch::registerBitwidthParameter(hw::HWModuleExternOp &modOp,
     // Output 0: loadData
     serializedParams["ADDR_WIDTH"] = getBitwidthString(modType.getInputType(1));
     serializedParams["DATA_WIDTH"] = getBitwidthString(modType.getInputType(4));
-    // The ports an SRAM macro behind it needs (HandshakeToHW's PORTS, from
-    // the front end's handshake.ram_ports); 2, always safe, when not said.
-    serializedParams["PORTS"] = "2";
-    if (auto params =
-            modOp->getAttrOfType<DictionaryAttr>(RTL_PARAMETERS_ATTR_NAME))
-      if (auto ports = params.getAs<IntegerAttr>("PORTS"))
-        serializedParams["PORTS"] =
-            std::to_string(ports.getValue().getZExtValue());
   } else {
     modOp->emitError("Failed to get bitwidth of operation");
     return failure();
@@ -492,9 +446,6 @@ LogicalResult
 RTLMatch::registerExtraSignalParameters(hw::HWModuleExternOp &modOp,
                                         llvm::StringRef handshakeOp,
                                         hw::ModuleType &modType) {
-  // A unit of another dialect whose channels carry extra signals describes them in parameters of its own.
-  if (isForeignUnit(handshakeOp))
-    return success();
 
   if (
       // clang-format off
@@ -611,10 +562,7 @@ RTLMatch::registerExtraSignalParameters(hw::HWModuleExternOp &modOp,
       handshakeOp == "mem_to_bram" ||
       handshakeOp == "handshake.lsq" ||
       handshakeOp == "handshake.sharing_wrapper" ||
-      handshakeOp == "handshake.ram" ||
-      // A queue's extra signals are its own occupancy, described by
-      // SIZE_WIDTH/SPACE_WIDTH rather than tunneled through.
-      handshakeOp == "handshake.queue"
+      handshakeOp == "handshake.ram"
       // clang-format on
   ) {
     // Skip
@@ -705,8 +653,7 @@ bool RTLComponent::fromJSON(const ljson::Value &value, ljson::Path path) {
       !mapper.mapOptional(KEY_USE_JSON_CONFIG, jsonConfig) ||
       !mapper.mapOptional(KEY_IO_KIND, ioKind) ||
       !mapper.mapOptional(KEY_IO_MAP, ioMap) ||
-      !mapper.mapOptional(KEY_IO_SIGNALS, ioSignals) ||
-      !mapper.mapOptional(KEY_NO_EXTRA_SIGNALS, noExtraSignals)) {
+      !mapper.mapOptional(KEY_IO_SIGNALS, ioSignals)) {
     return false;
   }
 

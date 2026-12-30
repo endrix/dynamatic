@@ -37,8 +37,9 @@ class HWModuleOpBase<string mnemonic, list<Trait> traits = []> :
       DeclareOpInterfaceMethods<PortList>,
       DeclareOpInterfaceMethods<HWModuleLike>,
       DeclareOpInterfaceMethods<HWMutableModuleLike>,
-      // Newer LLVMs also need the traits SymbolName and SymbolVisibility here
-      Symbol, InnerSymbolTable,
+      // The symbol interface requires the name and visibility accessors, which
+      // these traits implement from the sym_name and sym_visibility attributes
+      /*SymbolName, SymbolVisibility,*/ Symbol, InnerSymbolTable,
       OpAsmOpInterface, HasParent<"mlir::ModuleOp">]> {
   /// Additional class declarations inside the module op.
   code extraModuleClassDeclaration = ?;
@@ -256,8 +257,9 @@ def HWModuleExternOp : HWModuleOpBase<"module.extern"> {
 }
 
 def HWGeneratorSchemaOp : HWOp<"generator.schema", [
-    // Newer LLVMs also need the traits SymbolName and SymbolVisibility here
-    Symbol, HasParent<"mlir::ModuleOp">]> {
+    // The symbol interface requires the name and visibility accessors, which
+    // these traits implement from the sym_name and sym_visibility attributes
+    /*SymbolName, SymbolVisibility,*/ Symbol, HasParent<"mlir::ModuleOp">]> {
   let summary = "HW Generator Schema declaration";
   let description = [{
     The "hw.generator.schema" operation declares a kind of generated module by

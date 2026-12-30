@@ -164,13 +164,6 @@ struct EagerForkSentNamer : InternalStateNamer {
 
   std::string opName;
   std::string channelName;
-  // uint64_t rather than size_t, and deliberately: these members are read
-  // straight out of JSON by llvm::json::ObjectMapper, which has overloads for
-  // `unsigned` and for `uint64_t` but none for size_t as such. On LP64 Linux
-  // uint64_t IS `unsigned long`, so a size_t member binds to that overload and
-  // compiles; on 64-bit macOS uint64_t is `unsigned long long` and a size_t
-  // member matches neither, so the mapper fails to instantiate. Same width on
-  // both, so nothing else changes.
   uint64_t channelSize;
 
   ConstrainedEagerForkSentNamer constrain(int32_t value) const;
@@ -250,13 +243,6 @@ struct BufferSlotFullNamer : InternalStateNamer {
   std::string opName;
   std::string slotName;
   std::string dataName;
-  // uint64_t rather than size_t, and deliberately: these members are read
-  // straight out of JSON by llvm::json::ObjectMapper, which has overloads for
-  // `unsigned` and for `uint64_t` but none for size_t as such. On LP64 Linux
-  // uint64_t IS `unsigned long`, so a size_t member binds to that overload and
-  // compiles; on 64-bit macOS uint64_t is `unsigned long long` and a size_t
-  // member matches neither, so the mapper fails to instantiate. Same width on
-  // both, so nothing else changes.
   uint64_t slotSize;
   static constexpr llvm::StringLiteral OPERATION_LIT = "operation";
   static constexpr llvm::StringLiteral SLOT_NAME_LIT = "slot_name";
@@ -390,13 +376,6 @@ struct MemoryControllerSlotNamer : InternalStateNamer {
                        MemoryControllerSlotNamer &namer, llvm::json::Path path);
 
   std::string opName;
-  // uint64_t rather than size_t, and deliberately: these members are read
-  // straight out of JSON by llvm::json::ObjectMapper, which has overloads for
-  // `unsigned` and for `uint64_t` but none for size_t as such. On LP64 Linux
-  // uint64_t IS `unsigned long`, so a size_t member binds to that overload and
-  // compiles; on 64-bit macOS uint64_t is `unsigned long long` and a size_t
-  // member matches neither, so the mapper fails to instantiate. Same width on
-  // both, so nothing else changes.
   uint64_t slotIndex;
   PortType portType;
   bool loadless;

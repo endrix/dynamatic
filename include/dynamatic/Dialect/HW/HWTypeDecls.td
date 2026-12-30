@@ -26,8 +26,9 @@ include "mlir/IR/SymbolInterfaces.td"
 //===----------------------------------------------------------------------===//
 
 def TypeScopeOp : HWOp<"type_scope", [
-    // Newer LLVMs also need the traits SymbolName and SymbolVisibility here
-    Symbol, SymbolTable, SingleBlock,
+    // The symbol interface requires the name and visibility accessors, which
+    // these traits implement from the sym_name and sym_visibility attributes
+    /*SymbolName, SymbolVisibility,*/ Symbol, SymbolTable, SingleBlock,
     NoTerminator, NoRegionArguments]> {
   let summary = "Type declaration wrapper.";
   let description = [{
@@ -50,8 +51,9 @@ def TypeScopeOp : HWOp<"type_scope", [
 }
 
 def TypedeclOp : HWOp<"typedecl", [
-    // Newer LLVMs also need the traits SymbolName and SymbolVisibility here
-    Symbol, HasParent<"TypeScopeOp">]> {
+    // The symbol interface requires the name and visibility accessors, which
+    // these traits implement from the sym_name and sym_visibility attributes
+    /*SymbolName, SymbolVisibility,*/ Symbol, HasParent<"TypeScopeOp">]> {
   let summary = "Type declaration.";
   let description = "Associate a symbolic name with a type.";
 

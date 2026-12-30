@@ -44,7 +44,10 @@ class Handshake_Op<string mnemonic, list<Trait> traits = []>
 def FuncOp : Op<Handshake_Dialect, "func", [
    IsolatedFromAbove,
    FunctionOpInterface,
-   // Newer LLVMs also need the traits SymbolName and SymbolVisibility here
+   // The symbol interface requires the name and visibility accessors, which
+   // these traits implement from the sym_name and sym_visibility attributes
+   /*SymbolName,
+   SymbolVisibility,*/
    Symbol,
    RegionKindInterface,
    DeclareOpInterfaceMethods<OpAsmOpInterface, ["getAsmBlockArgumentNames"]>,
@@ -166,8 +169,7 @@ def FuncOp : Op<Handshake_Dialect, "func", [
 def InstanceOp : Handshake_Op<"instance", [
     CallOpInterface,
     HasClock,
-    DeclareOpInterfaceMethods<SymbolUserOpInterface>,
-    DeclareOpInterfaceMethods<NamedIOInterface>
+    DeclareOpInterfaceMethods<SymbolUserOpInterface>
 ]> {
   let summary = "module instantiate operation";
   let description = [{
@@ -249,110 +251,6 @@ def InstanceOp : Handshake_Op<"instance", [
     ::mlir::FailureOr<::llvm::SmallVector<::mlir::NamedAttribute>>
     InstanceOp::getRTLParameters() {
       return ::llvm::SmallVector<::mlir::NamedAttribute>{
-      };
-    }
-  }];
-}
-
-def QueueOp : Handshake_Op<"queue", [
-  HasClock,
-  SimpleNamedIO
-]> {
-  let summary = "elastic FIFO whose occupancy is observable";
-  let description = [{
-    A FIFO of declared depth that publishes how full it is: `size` on its
-    output channel says how many tokens are queued, `space` on its input
-    channel how many more it can take. Both are extra signals, so a consumer
-    reads one with `handshake.unbundle` like any other.
-
-    **Distinct from `handshake.buffer`, deliberately.** A buffer's slot count
-    is an optimization: buffer placement inserts and resizes buffers to hit a
-    throughput target, and is free to change it. A queue's depth is part of
-    what the program means -- it is the channel between two dataflow actors,
-    and a rate of `k` tokens per firing is only satisfiable if the channel can
-    hold `k`. Expressing both with one op would let a throughput pass silently
-    alter a semantic quantity.
-
-    **Why occupancy has to be published at all.** Every channel operation
-    consumes its data operands, so the bare protocol can answer "is there a
-    token?" and nothing more -- a `valid` is one bit. Asking whether `k` are
-    available, without consuming any, is not expressible over data/valid/ready.
-    That is not a gap in the dialect so much as Kahn determinism showing
-    through: a network that cannot test for presence is determinate, and
-    testing for presence is exactly what an actor's firing rule needs. Reading
-    a count published by the FIFO is how that question gets an answer.
-
-    Both signals come off a **register** that counts up on a write and down on
-    a read, rather than being derived combinationally from the head and tail
-    pointers -- which are in any case ambiguous between empty and full at equal
-    values. That registration matters beyond tidiness: a consumer that steers
-    on `space` would otherwise close a combinational loop, its decision driving
-    the `valid` that the `ready` behind `space` is answering.
-
-    The signals are optional. A queue nobody queries is a FIFO, and carries no
-    occupancy wires.
-
-    **A queue may hold tokens at reset** (`initialTokens`): a channel of a
-    dataflow network that starts with tokens on it, an SDF delay, which is
-    what lets a feedback loop fire at all. The first element is the first
-    token out. They are the queue's own contents, counted like any other:
-    `size` is their number and `space` the slots left from reset, and there
-    may be at most `numSlots` of them. Each is an integer or float attribute
-    of the channel's data type exactly; the RTL resets the FIFO's memory to
-    them.
-
-    ```mlir
-    %out = handshake.queue %in {numSlots = 4 : i64}
-      : <i32, [space: i3 (U)]> to <i32, [size: i3]>
-    %fb = handshake.queue %nx {numSlots = 2 : i64,
-                               initialTokens = [-3 : i16, 7 : i16]}
-      : <i16> to <i16, [size: i2]>
-    ```
-  }];
-
-  let arguments = (ins ChannelType:$ins,
-                       ConfinedAttr<I64Attr, [IntMinValue<1>]>:$numSlots,
-                       OptionalAttr<ArrayAttr>:$initialTokens);
-  let results = (outs ChannelType:$outs);
-
-  // A queue that starts empty, as before `initialTokens` existed.
-  let builders = [
-    OpBuilder<(ins "::mlir::Type":$outs, "::mlir::Value":$ins,
-                   "uint64_t":$numSlots), [{
-      build($_builder, $_state, outs, ins, numSlots, ::mlir::ArrayAttr());
-    }]>
-  ];
-
-  let assemblyFormat = [{
-    $ins attr-dict `:` qualified(type($ins)) `to` qualified(type($outs))
-  }];
-  let hasVerifier = 1;
-
-  let extraClassDeclaration = [{
-    /// Bits needed to count 0..numSlots inclusive; both occupancy signals are
-    /// this wide because both range over the same span.
-    unsigned getOccupancyWidth() {
-      return ::llvm::Log2_64_Ceil((uint64_t)getNumSlots() + 1);
-    }
-
-    /// The `size` extra signal on the output channel, or nullopt.
-    ::std::optional<::dynamatic::handshake::ExtraSignal> getSizeSignal();
-    /// The `space` extra signal on the input channel, or nullopt.
-    ::std::optional<::dynamatic::handshake::ExtraSignal> getSpaceSignal();
-
-    /// The names this op reserves on its channels.
-    static constexpr ::llvm::StringLiteral kSizeName = "size";
-    static constexpr ::llvm::StringLiteral kSpaceName = "space";
-  }];
-
-  let extraClassDefinition = [{
-    ::mlir::FailureOr<::llvm::SmallVector<::mlir::NamedAttribute>>
-    QueueOp::getRTLParameters() {
-      ::mlir::MLIRContext *ctx = (*this)->getContext();
-      ::mlir::Type ui32 = ::mlir::IntegerType::get(ctx, 32, ::mlir::IntegerType::Unsigned);
-      return ::llvm::SmallVector<::mlir::NamedAttribute>{
-        {::mlir::StringAttr::get(ctx, "NUM_SLOTS"),
-         ::mlir::IntegerAttr::get(ui32, (unsigned)getNumSlots())}
       };
     }
   }];
@@ -526,7 +424,7 @@ class Handshake_ForkOp<string mnemonic, list<Trait> traits = []> :
     Pure,
     HasClock,
     SameOperandsAndResultType,
-    ArrayOutputsNamedIO
+    SimpleNamedIO
 ]> {
   let arguments = (ins HandshakeType:$operand);
   let results = (outs Variadic<HandshakeType>:$result);
@@ -599,7 +497,7 @@ def MergeOp : Handshake_Op<"merge", [
   SameOperandsAndResultType,
   VariadicHasElement<"dataOperands">,
   DeclareOpInterfaceMethods<MergeLikeOpInterface, ["getDataResult"]>,
-  ArrayInputsNamedIO
+  SimpleNamedIO
 ]> {
   let summary = "merge operation";
   let description = [{
@@ -679,11 +577,11 @@ def MuxOp : Handshake_Op<"mux", [
     //===------------------------------------------------------------------===//
 
     /// Operand 0 is named "index"
-    /// Operands 1 to N are named "ins_0" to "ins_<N-1>", indexed even when
-    /// there is one: the data inputs are an array in the unit's RTL
+    /// Operands 1 to N are named "ins_0" to "ins_<N-1>"
+    /// simpleOperandName handles validation
     std::string getOperandName(unsigned idx) {
-      validateOperandIdx(idx);
-      return idx == 0 ? "index" : "ins_" + std::to_string(idx - 1);
+      return idx == 0 ? "index"
+                      : simpleOperandName(idx - 1, getNumOperands() - 1);
     }
 
     /// Result 0 is named "outs"
@@ -764,11 +662,10 @@ def ControlMergeOp : Handshake_Op<"control_merge", [
     // NamedIOInterface Methods
     //===------------------------------------------------------------------===//
 
-    /// Operands 0 to N are named "ins_0" to "ins_<N>", indexed even when
-    /// there is one: the inputs are an array in the unit's RTL
+    /// Operands 0 to N are named "ins_0" to "ins_<N>"
+    /// simpleOperandName handles validation
     std::string getOperandName(unsigned idx) {
-      validateOperandIdx(idx);
-      return "ins_" + std::to_string(idx);
+      return simpleOperandName(idx);
     }
 
     /// Result 0 is named outs
@@ -1013,7 +910,7 @@ def SourceOp : Handshake_Op<"source", [
 def JoinOp : Handshake_Op<"join", [
   SameOperandsAndResultType,
   DeclareOpInterfaceMethods<ControlInterface, ["isControl"]>,
-  ArrayInputsNamedIO
+  SimpleNamedIO
 ]> {
   let summary = "join operation";
   let description = [{
@@ -1048,7 +945,7 @@ def JoinOp : Handshake_Op<"join", [
 // once the backend supports variadic channels with zero or one item correctly.
 def BlockerOp : Handshake_Op<"blocker", [
   SameOperandsAndResultType,
-  ArrayInputsNamedIO
+  SimpleNamedIO
 ]> {
   let summary = "blocker operation";
   let description = [{
@@ -2297,7 +2194,7 @@ def SharingWrapperOp : Handshake_Op<"sharing_wrapper", [
 // Type manipulation
 //===----------------------------------------------------------------------===//
 
-def BundleOp : Handshake_Op<"bundle", [Pure, NamedIOInterface]> {
+def BundleOp : Handshake_Op<"bundle", [Pure]> {
   let summary = [{
     Bundles individual signals into a `handshake::ChannelType` or
     `handshake::ControlType`.
@@ -2364,70 +2261,10 @@ def BundleOp : Handshake_Op<"bundle", [Pure, NamedIOInterface]> {
       };
     }
   }];
-
-  let extraClassDeclaration = [{
-    //===------------------------------------------------------------------===//
-    // NamedIOInterface Methods
-    //===------------------------------------------------------------------===//
-
-    /// Ports are named individually rather than through SimpleNamedIO. That
-    /// trait numbers them `ins_0`, `ins_1`, ... and the netlist printer reads
-    /// the suffix as 2D vector packing, which only makes sense when every port
-    /// has the same type. These deliberately do not -- a control sits next to a
-    /// bare data signal -- so they take names the printer leaves alone.
-    ///
-    /// The form is decided by the first result: a channel means signals are
-    /// being joined into one; a control means a valid is being turned into a
-    /// control plus the ready that comes back.
-    bool bundlesChannel() {
-      return ::mlir::isa<ChannelType>(getResult(0).getType());
-    }
-
-    /// The mirror of UnbundleOp: downstream extras are consumed as operands,
-    /// upstream ones handed back as results.
-    ::llvm::SmallVector<::dynamatic::handshake::ExtraSignal>
-    extraSignalsByDirection(bool downstream) {
-      ::llvm::SmallVector<::dynamatic::handshake::ExtraSignal> picked;
-      auto iface = ::mlir::cast<ExtraSignalsTypeInterface>(
-          getChannelLike().getType());
-      for (const auto &extra : iface.getExtraSignals())
-        if (extra.downstream == downstream)
-          picked.push_back(extra);
-      return picked;
-    }
-
-    std::string getOperandName(unsigned idx) {
-      assert(idx < getNumOperands() && "index too high");
-      if (!bundlesChannel())
-        return "valid";
-      if (idx == 0)
-        return "ctrl";
-      if (idx == 1)
-        return "data";
-      auto downs = extraSignalsByDirection(/*downstream=*/true);
-      unsigned pos = idx - 2;
-      return pos < downs.size() ? downs[pos].name.str()
-                                : ("ins_" + std::to_string(idx));
-    }
-
-    std::string getResultName(unsigned idx) {
-      assert(idx < getNumResults() && "index too high");
-      if (idx == 0)
-        return bundlesChannel() ? "outs" : "ctrl";
-      unsigned firstExtra = bundlesChannel() ? 1 : 2;
-      if (!bundlesChannel() && idx == 1)
-        return "ready";
-      auto ups = extraSignalsByDirection(/*downstream=*/false);
-      unsigned pos = idx - firstExtra;
-      return pos < ups.size() ? ups[pos].name.str()
-                              : ("outs_" + std::to_string(idx));
-    }
-  }];
 }
 
 def UnbundleOp : Handshake_Op<"unbundle", [
-  Pure, NamedIOInterface,
-  DeclareOpInterfaceMethods<InferTypeOpInterface, ["inferReturnTypes"]>
+  Pure, DeclareOpInterfaceMethods<InferTypeOpInterface, ["inferReturnTypes"]>
 ]> {
   let summary = [{
     Unbundles a `handshake::ChannelType` or `handshake::ControlType` into
@@ -2491,61 +2328,6 @@ def UnbundleOp : Handshake_Op<"unbundle", [
     UnbundleOp::getRTLParameters() {
       return ::llvm::SmallVector<::mlir::NamedAttribute>{
       };
-    }
-  }];
-
-  let extraClassDeclaration = [{
-    //===------------------------------------------------------------------===//
-    // NamedIOInterface Methods
-    //===------------------------------------------------------------------===//
-
-    /// See BundleOp for why these are named by hand. The form is decided by the
-    /// operand: a channel is being split into a control and its data; a control
-    /// is being split into the valid it carries, given the ready to drive back.
-    bool unbundlesChannel() {
-      return ::mlir::isa<ChannelType>(getChannelLike().getType());
-    }
-
-    /// Extra signals split out individually, each keeping its own name, so a
-    /// circuit can read one by name rather than unpacking a concatenation.
-    /// Upstream extras are driven INTO the unbundle (they travel against the
-    /// data), so they are operands; downstream ones come out as results.
-    ::llvm::SmallVector<::dynamatic::handshake::ExtraSignal>
-    extraSignalsByDirection(bool downstream) {
-      ::llvm::SmallVector<::dynamatic::handshake::ExtraSignal> picked;
-      auto iface = ::mlir::cast<ExtraSignalsTypeInterface>(
-          getChannelLike().getType());
-      for (const auto &extra : iface.getExtraSignals())
-        if (extra.downstream == downstream)
-          picked.push_back(extra);
-      return picked;
-    }
-
-    std::string getOperandName(unsigned idx) {
-      assert(idx < getNumOperands() && "index too high");
-      if (idx == 0)
-        return "ins";
-      // A control being split takes the ready to drive back as operand 1.
-      unsigned firstExtra = unbundlesChannel() ? 1 : 2;
-      if (idx < firstExtra)
-        return "ready";
-      auto ups = extraSignalsByDirection(/*downstream=*/false);
-      unsigned pos = idx - firstExtra;
-      return pos < ups.size() ? ups[pos].name.str()
-                              : ("ins_" + std::to_string(idx));
-    }
-
-    std::string getResultName(unsigned idx) {
-      assert(idx < getNumResults() && "index too high");
-      unsigned firstExtra = unbundlesChannel() ? 2 : 1;
-      if (idx == 0)
-        return unbundlesChannel() ? "ctrl" : "valid";
-      if (idx == 1 && unbundlesChannel())
-        return "data";
-      auto downs = extraSignalsByDirection(/*downstream=*/true);
-      unsigned pos = idx - firstExtra;
-      return pos < downs.size() ? downs[pos].name.str()
-                                : ("outs_" + std::to_string(idx));
     }
   }];
 }
