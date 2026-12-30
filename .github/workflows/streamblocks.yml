@@ -1,0 +1,79 @@
+# The tests of the branch `streamblocks`. EPFL's workflows run on `main` only,
+# and `build.sh` brings the LLVM of EPFL's submodule; this branch is built, as
+# StreamBlocks' install_dynamatic.sh builds it, against the release 22.1.7. Its
+# archive is an asset of this fork's release `prebuilt-llvm-22.1.7`.
+name: streamblocks
+
+on:
+  push:
+    branches: ["streamblocks"]
+    paths-ignore: ["docs/**"]
+  pull_request:
+    branches: ["streamblocks"]
+    paths-ignore: ["docs/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  LLVM_URL: https://github.com/endrix/dynamatic/releases/download/prebuilt-llvm-22.1.7/llvm-22.1.7-x86_64-linux-Release.tar.gz
+  LLVM_SHA256: d0e4e096d58cf763a7f6de5ac50dd0effd1ecc64bfa16ef022464ae91a3ee9ca
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        build-type: [Release, Debug]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          # The index of the image's Chrome source has failed its hash check
+          # more than once, and nothing here installs from it.
+          sudo rm -f /etc/apt/sources.list.d/google-chrome*
+          sudo apt-get -y update
+          sudo apt-get -y install clang lld cmake ninja-build python3 python3-venv \
+            graphviz pkg-config libreadline-dev libboost-all-dev ghdl verilator
+
+      - name: Get LLVM 22.1.7
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/llvm.tar.gz" "$LLVM_URL"
+          echo "$LLVM_SHA256  $RUNNER_TEMP/llvm.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/llvm"
+          tar -xzf "$RUNNER_TEMP/llvm.tar.gz" -C "$RUNNER_TEMP/llvm"
+          rm "$RUNNER_TEMP/llvm.tar.gz"
+
+      # Dynamatic's CMake takes lit from the submodule, which the archive does
+      # not hold and nothing else here needs.
+      - name: Get lit
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse --branch llvmorg-22.1.7 \
+            https://github.com/llvm/llvm-project.git llvm-project
+          git -C llvm-project sparse-checkout set llvm/utils/lit
+
+      - name: Configure
+        run: |
+          cmake -G Ninja -S . -B build \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build-type }} \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DLLVM_USE_LINKER=lld -DLLVM_TARGETS_TO_BUILD=host \
+            -DMLIR_DIR="$RUNNER_TEMP/llvm/lib/cmake/mlir" \
+            -DLLVM_DIR="$RUNNER_TEMP/llvm/lib/cmake/llvm" \
+            -DCLANG_DIR="$RUNNER_TEMP/llvm/lib/cmake/clang" \
+            -DPolly_DIR="$RUNNER_TEMP/llvm/lib/cmake/polly" \
+            -DDYNAMATIC_ENABLE_CBC=ON -DDYNAMATIC_ENABLE_ABC=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: cmake --build build --target check-dynamatic
