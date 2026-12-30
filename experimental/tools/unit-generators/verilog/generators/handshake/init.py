@@ -1,99 +1,94 @@
-from generators.support.signal_manager import (
-    generate_concat_signal_manager, get_concat_extra_signals_bitwidth)
-
-
 def generate_init(name, params):
-    """handshake.init: a one-slot buffer that holds a token at reset, whose
-    value is initial_value (a decimal string, the value's bits read as an
-    unsigned number of `bitwidth` bits; a control when bitwidth is 0). The
-    VHDL generic entities' logic (data/vhdl/handshake/generic/
-    handshake_init.vhd and handshake_init_dataless.vhd) for a channel with
-    no extra signals."""
-    bitwidth = params.get("bitwidth", 0)
-    extra_signals = params.get("extra_signals", None)
-    if extra_signals:
-        return _generate_init_signal_manager(name, params, extra_signals)
-    text = str(params.get("initial_value", "0")).strip()
-    if not text.isdigit():
-        raise ValueError(f"init {name}: initial value '{text}' is not an "
-                         "unsigned decimal number")
-    value = int(text)
-    if bitwidth and value >= (1 << bitwidth):
-        raise ValueError(f"init {name}: initial value {value} does not fit "
-                         f"{bitwidth} bits")
+    bitwidth = params["bitwidth"]
+    # the value the output holds before the first input arrives
+    initial_value = params.get("initial_value", 0)
 
-    control = f"""
-  reg fullReg;
-  wire outputValid;
-  assign outputValid = ins_valid | fullReg;
-  always @(posedge clk) begin
-    if (rst) fullReg <= 1'b1;
-    else     fullReg <= outputValid & ~outs_ready;
-  end
-  assign ins_ready = ~fullReg;
-  assign outs_valid = outputValid;
-"""
-    if not bitwidth:
-        return f"""
-// Module of init (dataless)
-module {name}(
-  input  clk,
-  input  rst,
-  input  ins_valid,
-  output ins_ready,
-  output outs_valid,
-  input  outs_ready
-);{control}endmodule
-"""
-    return f"""
+    if bitwidth == 0:
+        return _generate_init_dataless(name)
+    else:
+        return _generate_init(name, bitwidth, initial_value)
+
+
+def _generate_init(name, bitwidth, initial_value):
+
+    init_dataless_name = name + "_init_dataless"
+    init_dataless = _generate_init_dataless(init_dataless_name)
+
+    init_body = f"""
 // Module of init
 module {name}(
   input  clk,
   input  rst,
-  input  [{bitwidth - 1}:0] ins,
+  // Input Channel
+  input  [{bitwidth} - 1 : 0] ins,
   input  ins_valid,
   output ins_ready,
-  output [{bitwidth - 1}:0] outs,
+  // Output Channel
+  output [{bitwidth} - 1 : 0] outs,
   output outs_valid,
   input  outs_ready
-);{control}
-  // the data register: the reset value, then the input while the slot is
-  // empty, not taken, and a token arrives
-  reg [{bitwidth - 1}:0] dataReg;
-  wire regEnable;
-  assign regEnable = ~fullReg & ins_valid & ~outs_ready;
+);
+  // Signal Definition
+  wire regEnable, regNotFull;
+  reg [{bitwidth} - 1 : 0] dataReg = {initial_value};
+
+  // Instantiate control logic part
+  {init_dataless_name} control (
+    .clk        (clk       ),
+    .rst        (rst       ),
+    .ins_valid  (ins_valid ),
+    .ins_ready  (regNotFull),
+    .outs_valid (outs_valid),
+    .outs_ready (outs_ready)
+  );
+
+  assign regEnable = regNotFull & ins_valid & ~outs_ready;
+
   always @(posedge clk) begin
-    if (rst)
-      dataReg <= {bitwidth}'d{value};
-    else if (regEnable)
+    if (rst) begin
+      dataReg <= {initial_value};
+    end else if (regEnable) begin
       dataReg <= ins;
+    end
   end
-  assign outs = fullReg ? dataReg : ins;
+
+  // Output Assignment
+  assign outs = regNotFull ? ins : dataReg;
+
+  assign ins_ready = regNotFull;
+
+endmodule
+
+"""
+    return init_dataless + init_body
+
+
+def _generate_init_dataless(name):
+    return f"""
+// Module of init_dataless
+module {name} (
+  input  clk,
+  input  rst,
+  // Input Channel
+  input  ins_valid,
+  output ins_ready,
+  // Output Channel
+  output outs_valid,
+  input  outs_ready
+);
+  // the register starts full, so one token comes out before any input
+  reg fullReg = 1;
+
+  always @(posedge clk) begin
+    if (rst) begin
+      fullReg <= 1;
+    end else begin
+      fullReg <= (ins_valid | fullReg) & ~outs_ready;
+    end
+  end
+
+  assign ins_ready = ~fullReg;
+  assign outs_valid = ins_valid | fullReg;
+
 endmodule
 """
-
-
-def _generate_init_signal_manager(name, params, extra_signals):
-    """With extra signals (the VHDL generator's _generate_init_signal_manager):
-    the data and the extra signals concatenated through an init of their
-    width, its reset value the initial value at the data's width (a negative
-    one in two's complement) and zeros above it, in the extra signals' bits;
-    a dataless channel's register holds its extra signals alone, reset to
-    zero."""
-    bitwidth = params.get("bitwidth", 0)
-    width = bitwidth + get_concat_extra_signals_bitwidth(extra_signals)
-    value = int(str(params.get("initial_value", "0")).strip())
-    if bitwidth == 0:
-        bits = 0
-    else:
-        if not -(1 << (bitwidth - 1)) <= value < (1 << bitwidth):
-            raise ValueError(
-                f"init {name}: initial value {value} does not fit {bitwidth} bits")
-        bits = value & ((1 << bitwidth) - 1)
-    return generate_concat_signal_manager(
-        name,
-        [{"name": "ins", "bitwidth": bitwidth, "extra_signals": extra_signals}],
-        [{"name": "outs", "bitwidth": bitwidth, "extra_signals": extra_signals}],
-        extra_signals,
-        lambda inner_name: generate_init(
-            inner_name, {"bitwidth": width, "initial_value": str(bits)}))

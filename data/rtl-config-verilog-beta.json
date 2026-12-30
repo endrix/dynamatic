@@ -31,14 +31,6 @@
     "hdl": "verilog"
   },
   {
-    "name": "handshake.remui",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t remui -p bitwidth=$BITWIDTH  latency=$LATENCY extra_signals=$EXTRA_SIGNALS",
-    "hdl": "verilog"
-  },
-  {
     "name": "handshake.divsi",
     "parameters": [
       {"name": "LATENCY","type": "unsigned"}
@@ -75,12 +67,7 @@
   },
   {
     "name": "handshake.select",
-    "parameters": [
-      { "name": "ANTITOKEN_DEPTH", "type": "unsigned" }
-    ],
-    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t select -p bitwidth=$BITWIDTH antitoken_depth=$ANTITOKEN_DEPTH extra_signals=$EXTRA_SIGNALS",
-    "dependencies": ["selector"],
-    "hdl": "verilog"
+    "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t select -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS"
   },
   {
     "name": "handshake.shli",
@@ -174,7 +161,7 @@
   {
     "name": "handshake.init",
     "parameters": [
-      { "name": "INITIAL_VALUE", "type": "string" }
+      { "name": "INITIAL_VALUE", "type": "unsigned" }
     ],
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t init -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS initial_value=$INITIAL_VALUE"
   },
@@ -285,11 +272,6 @@
   {
     "name": "handshake.noti",
     "generator": "python $DYNAMATIC/experimental/tools/unit-generators/verilog/verilog-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.v -t noti -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS"
-  },
-  {
-    "generic": "$DYNAMATIC/data/verilog/arith/select.v",
-    "module-name": "selector",
-    "hdl": "verilog"
   },
   {
     "generic": "$DYNAMATIC/data/verilog/support/logic.v",
