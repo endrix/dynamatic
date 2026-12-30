@@ -98,7 +98,6 @@
   - [Floating Point Units](DeveloperGuide/Specs/FloatingPointUnits.md)
   - [HW Flattening Pass](DeveloperGuide/Specs/HWFlattening.md)
   - [Timing Characterization](DeveloperGuide/Specs/TimingCharacterization.md)
-  - [Characterizing the Units on a Cell Library](DeveloperGuide/Specs/CellLibraryCharacterization.md)
 
 - [XLS](DeveloperGuide/Xls/XlsIntegration.md)
   - [Lower Handshake To XLS Pass](DeveloperGuide/Xls/LowerHandshakeToXlsPass.md)
