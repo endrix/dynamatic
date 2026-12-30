@@ -2020,10 +2020,11 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
 
   // Account for the condition of a Mux only if it corresponds to a GAMMA GSA
   // gate
-  bool deliverToGamma = llvm::isa<handshake::MuxOp>(consumer) &&
-                        consumer->hasAttr(FTD_EXPLICIT_GAMMA) &&
-                        (producerBlock != consumerBlock ||
-                         connection.getDefiningOp()->hasAttr(FTD_EXPLICIT_MU));
+  bool deliverToGamma =
+      llvm::isa<handshake::MuxOp>(consumer) &&
+      consumer->hasAttr(FTD_EXPLICIT_GAMMA) &&
+      (producerBlock != consumerBlock ||
+       !connection.getDefiningOp()->hasAttr(FTD_EXPLICIT_GAMMA));
 
   // If producer is unreachable, the suppression is not needed.
   if (!isReachable(entryBlock, producerBlock)) {
@@ -2235,7 +2236,7 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
           // so path enumeration observes it.
           locConsControlDepsFull.insert(condBlockLocal);
           for (Block *dep :
-               locCDA.getAllBlockDeps()[condBlockLocal].allControlDeps) {
+               locCDA.getAllBlockDeps().lookup(condBlockLocal).allControlDeps) {
             locConsControlDepsFull.insert(dep);
           }
 
@@ -2329,7 +2330,8 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
             continue;
           muxConditionSet.insert(muxConditionBlock);
           locConsControlDepsFull.insert(it.first);
-          for (Block *dep : locCDA.getAllBlockDeps()[it.first].allControlDeps)
+          for (Block *dep :
+               locCDA.getAllBlockDeps().lookup(it.first).allControlDeps)
             locConsControlDepsFull.insert(dep);
           break;
         }
@@ -2432,7 +2434,8 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
     for (auto &[l0Block, l0Orig] : level0CFG->origMap) {
       if (l0Orig == muxCondOrigIR) {
         level0Deps.insert(l0Block);
-        for (Block *dep : level0CDA.getAllBlockDeps()[l0Block].allControlDeps)
+        for (Block *dep :
+             level0CDA.getAllBlockDeps().lookup(l0Block).allControlDeps)
           level0Deps.insert(dep);
         break;
       }

@@ -278,6 +278,8 @@ void experimental::gsa::GSAAnalysis::convertSSAToGSA(Region &region) {
   // Vector to store all the missing phi
   SmallVector<MissingPhi> phisToConnect;
 
+  mlir::DominanceInfo domInfo;
+
   // For each block in the function
   for (Block &block : region.getBlocks()) {
 
@@ -301,6 +303,13 @@ void experimental::gsa::GSAAnalysis::convertSSAToGSA(Region &region) {
           continue;
         coveredPredecessors.insert(pred);
 
+        // In a loop header, a value sent from both outside and inside of the
+        // loop is two operands: the MU has one for each side
+        auto isSentFromSameSide = [&](GateInput *in) -> bool {
+          return domInfo.dominates(&block, *in->senders.begin()) ==
+                 domInfo.dominates(&block, pred);
+        };
+
         // Get the branch terminator
         auto branchOp = dyn_cast<BranchOpInterface>(pred->getTerminator());
         assert(branchOp && "Expected terminator operation in a predecessor "
@@ -313,7 +322,8 @@ void experimental::gsa::GSAAnalysis::convertSSAToGSA(Region &region) {
         auto isBlockArgAlreadyPresent = [&](BlockArgument blockArg) -> bool {
           for (MissingPhi &mPhi : operandsMissPhi) {
             if (mPhi.blockArg.getParentBlock() == blockArg.getParentBlock() &&
-                mPhi.blockArg.getArgNumber() == blockArg.getArgNumber()) {
+                mPhi.blockArg.getArgNumber() == blockArg.getArgNumber() &&
+                isSentFromSameSide(mPhi.pi)) {
               mPhi.pi->senders.insert(pred);
               return true;
             }
@@ -325,7 +335,8 @@ void experimental::gsa::GSAAnalysis::convertSSAToGSA(Region &region) {
         // If found, record preds as a sender of that operand.
         auto isValueAlreadyPresent = [&](Value v) -> bool {
           for (GateInput *in : operands) {
-            if (in->isTypeValue() && in->getValue() == v) {
+            if (in->isTypeValue() && in->getValue() == v &&
+                isSentFromSameSide(in)) {
               in->senders.insert(pred);
               return true;
             }
@@ -438,14 +449,21 @@ void experimental::gsa::GSAAnalysis::convertPhiToGamma(
 
       // Find the nearest common dominator among all the blocks involved
       // in the phi inputs. Also add all the blocks to the list of 'blocks to
-      // avoid'
-      std::vector<Block *> blocksToAvoid = {phiOperands[0]->getBlock()};
-      Block *commonDominator = phiOperands[0]->getBlock();
-      for (GateInput *operand : llvm::drop_begin(phiOperands)) {
-        Block *bb = operand->getBlock();
-        commonDominator =
-            domInfo.findNearestCommonDominator(bb, commonDominator);
-        blocksToAvoid.push_back(bb);
+      // avoid'. The blocks of an input are its senders, if they are recorded:
+      // the phi takes the input exactly when it is reached from one of them,
+      // wherever the input is produced
+      std::vector<Block *> blocksToAvoid;
+      Block *commonDominator = nullptr;
+      for (GateInput *operand : phiOperands) {
+        blocksToAvoid.push_back(operand->getBlock());
+        SmallVector<Block *> blocks = llvm::to_vector(operand->senders);
+        if (blocks.empty())
+          blocks.push_back(operand->getBlock());
+        for (Block *bb : blocks)
+          commonDominator =
+              commonDominator
+                  ? domInfo.findNearestCommonDominator(bb, commonDominator)
+                  : bb;
       }
 
       // When traversing a path, some blocks have a condition which steers the
@@ -464,9 +482,12 @@ void experimental::gsa::GSAAnalysis::convertPhiToGamma(
         blocksToAvoid.erase(blocksToAvoid.begin());
 
         // Find all the paths from "commonDominator" to "phiBlock" which pass
-        // through operand's block but not through any of the "blocksToAvoid"
-        auto allPaths = findAllPaths(commonDominator, phiBlock, bi,
-                                     operand->getBlock(), blocksToAvoid);
+        // through operand's block but not through any of the "blocksToAvoid",
+        // or all the paths if they are told apart by their senders below
+        auto allPaths = operand->senders.empty()
+                            ? findAllPaths(commonDominator, phiBlock, bi,
+                                           operand->getBlock(), blocksToAvoid)
+                            : findAllPaths(commonDominator, phiBlock, bi);
 
         // Keep paths where the block before the phi matches a sender or no
         // senders are recorded.
@@ -506,7 +527,10 @@ void experimental::gsa::GSAAnalysis::convertPhiToGamma(
       // Expand the expressions to get the tree of gammas
       Gate *gammaRoot =
           expandGammaTree(expressionsList, conditionsOrdered, phi, bi);
-      gammaRoot->isRoot = true;
+      // The gammas of a loop header may only make an input of its MU
+      gammaRoot->isRoot = llvm::none_of(gatesPerBlock[phiBlock], [&](Gate *g) {
+        return g->gsaGateFunction == MuGate && g->result == phi->result;
+      });
 
       // Once that a phi has been converted into a tree of gammas, all the
       // gates which used the original phi as input must be connected to the
@@ -601,9 +625,10 @@ void experimental::gsa::GSAAnalysis::convertPhiToMu(Region &region,
       SmallVector<GateInput *> initialInputs, loopInputs;
 
       // Separate inputs from outside the loop (initialInputs) and inside the
-      // loop (loopInputs)
+      // loop (loopInputs). A latch may send a value produced before the loop
       for (GateInput *input : phi->operands) {
-        Block *inputBlock = input->getBlock();
+        Block *inputBlock = input->senders.empty() ? input->getBlock()
+                                                   : *input->senders.begin();
         if (IsBlockInLoop(inputBlock, loopInfo.getLoopFor(phiBlock), loopInfo))
           loopInputs.push_back(input);
         else

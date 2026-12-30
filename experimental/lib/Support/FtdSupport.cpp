@@ -37,16 +37,20 @@ ftd::BlockIndexing::BlockIndexing(Region &region) {
   for (Block &bb : region.getBlocks())
     allBlocks.push_back(&bb);
 
-  // Sort the vector according to the dominance information, so that each
-  // block comes after its dominators.
-  llvm::sort(allBlocks.begin(), allBlocks.end(),
-             [&](Block *a, Block *b) { return domInfo.dominates(a, b); });
-
-  // Associate a smaller index in the map to the blocks at higher levels of the
-  // dominance tree
-  for (auto [blockID, bb] : llvm::enumerate(allBlocks)) {
-    indexToBlock.insert({blockID, bb});
-    blockToIndex.insert({bb, blockID});
+  // Number the first block whose predecessors all are, back edges aside: each
+  // block comes after its dominators, and only back edges go to a lower index.
+  // (`dominates` is a partial order, which blocks cannot be sorted with.)
+  while (!allBlocks.empty()) {
+    auto *next = llvm::find_if(allBlocks, [&](Block *bb) {
+      return llvm::all_of(bb->getPredecessors(), [&](Block *pred) {
+        return blockToIndex.contains(pred) || domInfo.dominates(bb, pred);
+      });
+    });
+    assert(next != allBlocks.end() && "irreducible control flow");
+    unsigned blockID = blockToIndex.size();
+    indexToBlock.insert({blockID, *next});
+    blockToIndex.insert({*next, blockID});
+    allBlocks.erase(next);
   }
 }
 

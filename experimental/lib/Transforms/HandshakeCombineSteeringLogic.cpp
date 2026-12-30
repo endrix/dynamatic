@@ -235,7 +235,9 @@ bool isSelfRegenerateMux(handshake::MuxOp muxOp, int &muxCycleInputIdx) {
   for (auto *muxUser : muxOp.getResult().getUsers()) {
     if (isa_and_nonnull<handshake::ConditionalBranchOp>(muxUser)) {
       auto br = cast<handshake::ConditionalBranchOp>(muxUser);
-      branches.insert(br);
+      // A branch the mux only steers sends back another value
+      if (br.getDataOperand() == muxOp.getResult())
+        branches.insert(br);
     }
   }
 
@@ -340,7 +342,10 @@ struct CombineMuxes : public OpRewritePattern<handshake::MuxOp> {
         auto muxUser = cast<handshake::MuxOp>(selUser);
         int tempValue;
         if (isSelfRegenerateMux(muxUser, tempValue) &&
-            dataMuxUsers.contains(muxUser)) {
+            dataMuxUsers.contains(muxUser) &&
+            // The traversals above also cross muxes that choose between values
+            muxUser.getDataOperands()[muxOutIdx] ==
+                muxOp.getDataOperands()[muxOutIdx]) {
           redundantMuxes.insert(muxUser);
         }
       }
@@ -603,9 +608,11 @@ struct SimplifyKnownConditionBranch
 
       // Collect downstream branches using branchOutput as condition
       SmallVector<handshake::ConditionalBranchOp> toSimplify;
-      for (auto *user : branchOutput.getUsers()) {
-        if (auto br = dyn_cast<handshake::ConditionalBranchOp>(user)) {
-          if (br.getConditionOperand() == branchOutput)
+      // (once, even if they use it as data as well)
+      for (OpOperand &use : branchOutput.getUses()) {
+        if (auto br =
+                dyn_cast<handshake::ConditionalBranchOp>(use.getOwner())) {
+          if (&use == &br.getConditionOperandMutable())
             toSimplify.push_back(br);
         }
       }

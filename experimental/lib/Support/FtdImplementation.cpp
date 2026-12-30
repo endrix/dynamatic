@@ -468,6 +468,20 @@ LogicalResult ftd::createPhiNetworkDeps(
 // Regeneration
 // ===--------------------------------------------------------------------=== //
 
+/// Determines whether a GSA gate takes a value once per entry of the loop whose
+/// header it is in, and not once per iteration: as the initial input of a MU,
+/// or as an input of the tree of GAMMAs that makes it.
+static bool isInitialInput(Operation *gate, Value value) {
+  if (gate->hasAttr(FTD_EXPLICIT_MU))
+    return gate->getOperand(1) == value;
+  return gate->hasAttr(FTD_EXPLICIT_GAMMA) &&
+         llvm::any_of(gate->getResult(0).getUsers(), [&](Operation *user) {
+           return user->getAttr("handshake.bb") ==
+                      gate->getAttr("handshake.bb") &&
+                  isInitialInput(user, gate->getResult(0));
+         });
+}
+
 void ftd::addRegenOperandConsumer(mlir::OpBuilder &builder,
                                   handshake::FuncOp &funcOp,
                                   Operation *consumerOp, Value operand,
@@ -479,13 +493,9 @@ void ftd::addRegenOperandConsumer(mlir::OpBuilder &builder,
   DominanceInfo domInfo(shadow.shadowFunc);
   CFGLoopInfo loopInfo(domInfo.getDomTree(&shadowRegion));
 
-  // Skip if the consumer was added by this function, if it is an init merge, if
-  // it comes from the explicit gsa gate insertion process or if it is a generic
-  // operation to skip
-  if (consumerOp->hasAttr(FTD_REGEN) ||
-      consumerOp->hasAttr(FTD_EXPLICIT_GAMMA) ||
-      consumerOp->hasAttr(FTD_EXPLICIT_MU) ||
-      consumerOp->hasAttr(FTD_INIT_MERGE) ||
+  // Skip if the consumer was added by this function, if it is an init merge or
+  // if it is a generic operation to skip
+  if (consumerOp->hasAttr(FTD_REGEN) || consumerOp->hasAttr(FTD_INIT_MERGE) ||
       consumerOp->hasAttr(FTD_OP_TO_SKIP))
     return;
 
@@ -580,7 +590,8 @@ void ftd::addRegenOperandConsumer(mlir::OpBuilder &builder,
 
     // If we are in the innermost loop (thus the iterator is at its end)
     // and the consumer is a loop merge, stop
-    if (i == numberOfLoops - 1 && consumerOp->hasAttr(NEW_PHI))
+    if (i == numberOfLoops - 1 &&
+        (consumerOp->hasAttr(NEW_PHI) || isInitialInput(consumerOp, operand)))
       break;
 
     auto muxOp = createRegenMux(loops[i]);
@@ -674,6 +685,12 @@ void ftd::addSuppOperandConsumer(mlir::OpBuilder &builder,
 
     // Handle the suppression in all the other cases (including the operand
     // being a function argument)
+    insertDirectSuppression(builder, funcOp, consumerOp, operand, shadow);
+  } else if (!llvm::isa<handshake::MemoryOpInterface, handshake::ControlMergeOp,
+                        handshake::ConditionalBranchOp>(consumerOp) &&
+             !llvm::isa<mlir::MemRefType>(operand.getType())) {
+    // A function argument is produced in the entry block, every time the
+    // function runs
     insertDirectSuppression(builder, funcOp, consumerOp, operand, shadow);
   }
 }
