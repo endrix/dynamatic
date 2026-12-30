@@ -92,6 +92,19 @@ def FuncMaximizeSSA : Pass<"func-maximize-ssa", "::mlir::func::FuncOp"> {
   }];
 }
 
+def FuncSetArgNames : Pass<"func-set-arg-names", "mlir::ModuleOp"> {
+  let summary = "Replace function argument names with original ones from C";
+  let description = [{
+    The pass uses clang's C API to parse the original source code and replaces
+    the default argument names given by Polygeist to all function arguments with
+    the actual ones used in the source code.
+  }];
+  let options =
+    [Option<"source", "source", "std::string", "",
+            "Path to source C file from which the IR was generated.">];
+  let dependentDialects = ["dynamatic::handshake::HandshakeDialect"];
+}
+
 def FuncMergeReturns : Pass<"func-merge-returns", "mlir::ModuleOp"> {
   let summary = "Gives every function a single return";
   let description = [{
@@ -204,78 +217,6 @@ def HandshakeMaterialize : Pass<"handshake-materialize", "mlir::ModuleOp"> {
   }];
   let options = [Option<"replicateConstants", "replicate-constant", "bool", "false",
             "If true, replicate all the source->constant per each use.">];
-  let dependentDialects = ["dynamatic::handshake::HandshakeDialect"];
-}
-
-def CfDetectParallelRegions : Pass<"cf-detect-parallel-regions", "mlir::ModuleOp"> {
-  let summary = "Find runs of loop nests that could run concurrently";
-  let description = [{
-    At the cf level the natural regions of a function are its top-level loop
-    nests. Two consecutive nests are independent when the second uses no
-    value the first computes (a constant, or a value the first merely
-    carries around unchanged, does not count), no recorded memory
-    dependence orders their accesses, they touch no common memory except
-    memory both only read or memory whose every access goes to a memory
-    controller, and neither holds an operation with other memory behaviour.
-    The pass records each maximal run of consecutive independent nests, with
-    the block that enters the first and the block the last leaves to, in the
-    function's `handshake.parallel_regions` attribute using the block ids the
-    lowering will assign (position in the function), and says so in a
-    remark. `--handshake-parallelize-regions` consumes the attribute after
-    `lower-cf-to-handshake`. Run this after `mark-memory-interfaces`, whose
-    interface decisions it reads; the memory rule trusts the dependence
-    analysis exactly as that pass does.
-  }];
-  let dependentDialects = ["dynamatic::handshake::HandshakeDialect"];
-}
-
-def HandshakeParallelizeRegions
-    : Pass<"handshake-parallelize-regions", "mlir::ModuleOp"> {
-  let summary = "Run independent regions of a function concurrently";
-  let description = [{
-    Dynamatic lowers a sequence of sibling loop nests to a chain: the first
-    nest's exit branch hands the control token to the second nest's entry
-    merge, so the second cannot start before the first has drained, however
-    independent the two are. This pass reads the function's
-    `handshake.parallel_regions` attribute, an array of
-    `{entry, regions, successor}` dictionaries (block ids; `regions` is an
-    array of block-id arrays, in the order the sequential lowering ran them),
-    and for each entry forks the entry block's control into every region at
-    once and joins the regions' exit tokens in the successor block. A value a
-    later region received through an earlier region's exit branch is taken
-    from the entry block instead; a constant the lowering materialized for it
-    inside the earlier region is re-made in the entry block, firing on the
-    entry's control into the first region, once per firing of the group.
-    Memory interfaces, `end` and block ids are untouched.
-
-    The pass declines a group when a memory dependence crosses two of its
-    regions, when two regions share an LSQ, when a region computes a value
-    another region uses (a loop-carried value its loop updates among them),
-    when a value would be taken past a branch, blocker or lazy fork that
-    chose or held its tokens (in a function fast token delivery lowered,
-    which carries `cfg.edges`, any branch but the exit of the mux the value
-    leaves), or when the circuit does not have the
-    sequential shape it rewires (a region with more than one exit, say, or a
-    block an earlier group's rewiring emptied): a warning names the reason,
-    the group's regions run one after the other as the lowering built them,
-    and the group leaves the attribute. An attribute that does not fit the
-    function (one it cannot read, a group that names a block twice or a
-    block with no operation, a memory dependence that names an unknown
-    access) is an error, found for all of the function's groups before any
-    is rewired. It does not check that the regions are independent beyond
-    that, which is the job of the analysis that writes the attribute. The
-    result is not materialized: run `handshake-materialize` afterwards. Run
-    it after `handshake-deactivate-mem-dependencies`, which reasons over the
-    sequential CFG. If the function carries a `handshake.frequencies`
-    attribute, or the `frequencies` option names a profiler CSV, the archs
-    are rewritten to the new shape (the fork and join edges added, the serial
-    edges dropped) and stored in the attribute for buffer placement.
-  }];
-  let options = [
-    Option<"frequencies", "frequencies", "std::string", "",
-    "Path to the profiler's CSV of transition frequencies for the sequential "
-    "CFG; rewritten to the parallel shape and stored on the function as its "
-    "'handshake.frequencies' attribute.">];
   let dependentDialects = ["dynamatic::handshake::HandshakeDialect"];
 }
 
@@ -434,15 +375,7 @@ def HandshakeSetUnitImplAttributes : Pass<
     - the latencies of the pipeline units.
   }];
   let options = [
-    // The enum's string forms are lowercase and the lookup is
-    // case-sensitive. The default is the portable FloPoCo cores: the
-    // interface's own fallback, the frontend's argument, and the only
-    // implementation that builds without vendor IP (on a cell library as
-    // well as an FPGA). This pass does not know the target; a caller that
-    // wants the Vivado IP asks for impl=vivado.
-    Option<"impl", "impl", "::std::string", "\"flopoco\"",
-    "Which FPU impl to use: flopoco (default, portable) or vivado (Xilinx "
-    "IP, FPGA only).">,
+    Option<"impl", "impl", "::std::string", "\"VIVADO\"", "Which FPU impl to use.">,
     Option<"timingModels", "timing-models", "std::string", "",
     "Path to JSON-formatted file containing timing models for dataflow "
     "components.">,
@@ -606,24 +539,7 @@ def PushConstants : Pass<"push-constants", "mlir::ModuleOp"> {
     operations and their user(s) within each function. This pass will duplicate
     constant definitions if they have users in multiple blocks. It will also
     delete the original operation if it is not used within its defining block.
-    Every func::FuncOp in the module is processed, including functions nested
-    in other operations' regions.
-
-    With `through-branches`, a constant a block hands to one successor of a
-    branch with several (a `cf.cond_br` or `cf.switch` operand bound to the
-    successor's block argument) gets an edge block of its own, which defines
-    the constant and branches to the successor. The value then no longer
-    rides the branch: after the lowering to handshake it would be a data
-    `cond_br` on the constant, while the edge block's control token is the
-    control `cond_br` the branch has anyway. The edge block is placed right
-    after the branch's block, so an edge that was a back edge (to a lower
-    block) still is one. An edge whose terminator produces some of the
-    successor's operands is left alone.
   }];
-  let options =
-    [Option<"throughBranches", "through-branches", "bool", "false",
-            "Give a constant forwarded along one edge of a multi-successor "
-            "branch its own edge block, so the branch does not steer it.">];
   let dependentDialects = ["dynamatic::handshake::HandshakeDialect"];
 }
 

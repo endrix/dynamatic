@@ -18,10 +18,10 @@
 #include "clang-c/Index.h"
 
 // [START Boilerplate code for the MLIR pass]
-#include "dynamatic/Frontend/Passes.h" // IWYU pragma: keep
+#include "dynamatic/Transforms/Passes.h" // IWYU pragma: keep
 namespace dynamatic {
 #define GEN_PASS_DEF_FUNCSETARGNAMES
-#include "dynamatic/Frontend/Passes.h.inc"
+#include "dynamatic/Transforms/Passes.h.inc"
 } // namespace dynamatic
 // [END Boilerplate code for the MLIR pass]
 

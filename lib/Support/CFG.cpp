@@ -11,9 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "dynamatic/Support/CFG.h"
-#include "dynamatic/Dialect/Handshake/HandshakeDialect.h"
 #include "dynamatic/Dialect/Handshake/HandshakeOps.h"
-#include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "mlir/Support/LogicalResult.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/TypeSwitch.h"
@@ -59,21 +57,6 @@ std::optional<unsigned> dynamatic::getLogicBB(Operation *op) {
   if (auto bb = op->getAttrOfType<mlir::IntegerAttr>(BB_ATTR_NAME))
     return bb.getUInt();
   return {};
-}
-
-dynamatic::ReturnBlocks dynamatic::getReturnBlocks(Region &region) {
-  ReturnBlocks returns;
-  for (auto [idx, block] : llvm::enumerate(region)) {
-    if (block.empty())
-      continue;
-    if (block.back().hasTrait<OpTrait::ReturnLike>())
-      returns.blocks.push_back(idx);
-  }
-  if (returns.blocks.size() == 1)
-    returns.exitBlockID = returns.blocks.front();
-  else
-    returns.exitBlockID = region.getBlocks().size();
-  return returns;
 }
 
 /// Determines whether all operations are in the same basic block. If any
@@ -740,17 +723,7 @@ static GIIDStatus isGIIDRec(
                 // predecessor.
                 return GIIDStatus::FAIL_ON_PATH;
               })
-          .Case<handshake::BundleOp, handshake::UnbundleOp,
-                handshake::InstanceOp>([&](auto) {
-            // Units a kernel never has but an actor network does. Which input
-            // a result comes from is not known here, so the dependence stays.
-            return GIIDStatus::FAIL_ON_PATH;
-          })
           .Default([&](auto) -> GIIDStatus {
-            // An operation of another dialect is not known here either.
-            if (!isa_and_nonnull<handshake::HandshakeDialect>(
-                    defOp->getDialect()))
-              return GIIDStatus::FAIL_ON_PATH;
             // Treating an unsupported operation as a failure would keep the
             // memory dependence and silently add an LSQ.
             defOp->emitError() << "operation not supported by the GIID check";

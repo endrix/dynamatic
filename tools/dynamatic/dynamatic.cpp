@@ -311,7 +311,6 @@ public:
       "calculate-path-delays";
   static constexpr llvm::StringLiteral INSTRUMENT_II = "instrument-ii";
   static constexpr llvm::StringLiteral LSQ_SIZING = "lsq-sizing";
-  static constexpr llvm::StringLiteral PARALLEL_REGIONS = "parallel-regions";
 
   Compile(FrontendState &state)
       : Command("compile",
@@ -362,11 +361,6 @@ public:
              "Size the load and store queues of the LSQs from the CFDFCs "
              "found by buffer placement (requires an MILP-based buffer "
              "placement algorithm); otherwise LSQs use the default depth"});
-    addFlag({PARALLEL_REGIONS,
-             "Run independent consecutive loop nests concurrently instead of "
-             "one after the other (see docs/DeveloperGuide/"
-             "DynamaticFeaturesAndOptimizations/ParallelRegions.md). Not "
-             "applied with fast token delivery."});
   }
 
   CommandResult execute(CommandArguments &args) override;
@@ -830,8 +824,6 @@ CommandResult Compile::execute(CommandArguments &args) {
       args.flags.contains(CALCULATE_PATH_DELAYS) ? "1" : "0";
   std::string instrumentII = args.flags.contains(INSTRUMENT_II) ? "1" : "0";
   std::string lsqSizing = args.flags.contains(LSQ_SIZING) ? "1" : "0";
-  std::string parallelRegions =
-      args.flags.contains(PARALLEL_REGIONS) ? "1" : "0";
 
   return execCmd(script, state.dynamaticPath, state.getKernelDir(),
                  state.getOutputDir(), state.getKernelName(), buffers,
@@ -839,7 +831,7 @@ CommandResult Compile::execute(CommandArguments &args) {
                  state.fpUnitsGenerator, rigidification, kInduction, disableLSQ,
                  fastTokenDelivery, milpSolver, straightToQueue, speculation,
                  enableShortCircuit, enableDuplication, calculatePathDelays,
-                 instrumentII, lsqSizing, parallelRegions);
+                 instrumentII, lsqSizing);
 }
 
 CommandResult RerunHandshakeToHW::execute(CommandArguments &args) {
@@ -870,16 +862,9 @@ CommandResult WriteHDL::execute(CommandArguments &args) {
       state.hdl = VERILOG;
     } else if (it->second == "verilog-beta") {
       hdl = "verilog-beta";
-      state.hdl = VERILOG;
     } else if (it->second == "smv") {
       hdl = "smv";
-    } else if (it->second == "vhdl") {
-      // Recording this matters when a session writes more than one HDL: the
-      // simulator compatibility check reads `state.hdl`, so leaving it at a
-      // previous `--hdl verilog` makes a later `simulate --simulator ghdl`
-      // refuse a design that is in fact VHDL.
-      state.hdl = VHDL;
-    } else {
+    } else if (it->second != "vhdl") {
       llvm::errs() << "Unknow HDL '" << it->second
                    << "', possible options are 'vhdl',"
                       "'verilog', and 'smv'.\n";

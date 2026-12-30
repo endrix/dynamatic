@@ -45,7 +45,7 @@ private:
   using NodeKey = std::variant<ExpressionKey, StatementKey>;
 
   /// Number of ASTs (functions) that have been sampled.
-  std::size_t numSamples = 0;
+  uint64_t numSamples = 0;
 
   /// Total number of nodes of each kind summed across all samples.
   std::map<NodeKey, std::size_t> counts;

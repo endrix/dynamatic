@@ -10,11 +10,7 @@ add_dynamatic_library(DynamaticConversionUtils
   MLIRArithDialect
   MLIRControlFlowDialect
   MLIRFuncDialect
-  MLIRLLVMDialect
-  MLIRMathDialect
-  MLIRMemRefDialect
   MLIRSupport
-  MLIRTransformUtils
   DynamaticExperimentalSupportBooleanLogic
   DynamaticSupportEspresso
   DynamaticExperimentalSupport

@@ -20,27 +20,21 @@ enum ID {
 
 } // namespace
 
-// Since LLVM 20 the option table is backed by a generated string table and a
-// generated prefixes table instead of the old PREFIX() macro expansion.
-#define OPTTABLE_STR_TABLE_CODE
-#include "Opts.inc"
-#undef OPTTABLE_STR_TABLE_CODE
-
-#define OPTTABLE_PREFIXES_TABLE_CODE
-#include "Opts.inc"
-#undef OPTTABLE_PREFIXES_TABLE_CODE
-
 using namespace llvm::opt;
 
-static constexpr OptTable::Info InfoTable[] = {
+// LLVM 22 does not generate `optionTables()`
+#define OPTTABLE_STR_TABLE_CODE
+#define OPTTABLE_PREFIXES_TABLE_CODE
+#include "Opts.inc"
+#undef OPTTABLE_STR_TABLE_CODE
+#undef OPTTABLE_PREFIXES_TABLE_CODE
+static constexpr OptTable::Info optionTable[] = {
 #define OPTION(...) LLVM_CONSTRUCT_OPT_INFO(__VA_ARGS__),
 #include "Opts.inc"
-
-#undef OPTION
 };
 
 dynamatic::OptionsParser::OptionsParser(llvm::ArrayRef<char *> args)
-    : GenericOptTable(OptionStrTable, OptionPrefixesTable, InfoTable),
+    : GenericOptTable(OptionStrTable, OptionPrefixesTable, optionTable),
       stringSaver(allocator),
       args(parseArgs(
           args.size(), args.data(), OPT_UNKNOWN, stringSaver,

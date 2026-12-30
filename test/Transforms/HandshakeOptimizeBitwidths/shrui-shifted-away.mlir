@@ -1,9 +1,8 @@
 // RUN: dynamatic-opt --handshake-optimize-bitwidths --remove-operation-names %s | FileCheck %s
 
 // A zero-extended value shifted right by at least its own width is all zeros:
-// the shift becomes a constant, in the shift's basic block. ArithShrUIFW read
-// the shift's block after replaceOpWithNewOp had erased it (a use-after-free,
-// a segfault on macOS arm64).
+// the shift becomes a constant, in the shift's basic block (which used to be
+// read from the shift after it was erased).
 
 // CHECK-LABEL:   handshake.func @shruiShiftedAway(
 // CHECK-NOT:       shrui

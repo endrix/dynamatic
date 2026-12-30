@@ -208,11 +208,8 @@ public:
 private:
   friend class llvm::LoopBase<ControlNode, ControlLoop>;
   friend class llvm::LoopInfoBase<ControlNode, ControlLoop>;
-
-  // LLVM 22's LoopInfoBase builds a loop from its header; newer LLVMs only
-  // use the default constructor.
-  explicit ControlLoop(ControlNode *node)
-      : llvm::LoopBase<ControlNode, ControlLoop>(node) {}
+  // LLVM 22's LoopInfoBase builds a loop from its header
+  explicit ControlLoop(ControlNode *node) : LoopBase(node) {}
 };
 
 /// Analysis recovering the loops of a Handshake function from its control

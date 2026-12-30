@@ -27,7 +27,6 @@ target_link_libraries(dynamatic-opt
   DynamaticRigidification
   DynamaticFormalPropertyAnnotation
   DynamaticResourceSharing
-  DynamaticParallelRegions
   DynamaticCfToHandshake
   DynamaticFtdCfToHandshake
   DynamaticHandshake
@@ -37,7 +36,6 @@ target_link_libraries(dynamatic-opt
   DynamaticBlifImporter
   DynamaticTestTransforms
   DynamaticTransforms
-  DynamaticFrontend
   DynamaticTutorialsCreatingPasses
   DynamaticExperimentalTestTransforms
   DynamaticExperimentalSupport

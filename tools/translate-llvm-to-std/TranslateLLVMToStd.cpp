@@ -338,7 +338,10 @@ void TranslateLLVMToStd::translateInstruction(llvm::Instruction *inst) {
         // clang-format on
     );
   } else if (auto *branchInst = dyn_cast<llvm::BranchInst>(inst)) {
-    translateBranchInst(branchInst);
+    if (branchInst->isUnconditional())
+      translateUncondBranchInst(branchInst);
+    else
+      translateBranchInst(branchInst);
   } else if (auto *allocaOp = dyn_cast<llvm::AllocaInst>(inst)) {
     translateAllocaInst(allocaOp);
   } else if (auto *returnOp = dyn_cast<llvm::ReturnInst>(inst)) {
@@ -704,18 +707,16 @@ void TranslateLLVMToStd::translateGEPInst(llvm::GetElementPtrInst *gepInst) {
   valueMap[gepInst] = index;
 }
 
-// NOTE: LLVM 23 splits `BranchInst` into `UncondBrInst` and `CondBrInst`; LLVM
-// 22 has the single class.
+void TranslateLLVMToStd::translateUncondBranchInst(llvm::BranchInst *inst) {
+  BasicBlock *currLLVMBB = inst->getParent();
+  BasicBlock *nextLLVMBB = inst->getSuccessor(0);
+  auto branchOprds = getBranchOperandsForCFGEdge(currLLVMBB, nextLLVMBB);
+  cf::BranchOp::create(builder, UnknownLoc::get(ctx), blockMap[nextLLVMBB],
+                       branchOprds);
+}
+
 void TranslateLLVMToStd::translateBranchInst(llvm::BranchInst *inst) {
   BasicBlock *currLLVMBB = inst->getParent();
-  if (inst->isUnconditional()) {
-    BasicBlock *nextLLVMBB = inst->getSuccessor(0);
-    auto branchOprds = getBranchOperandsForCFGEdge(currLLVMBB, nextLLVMBB);
-    cf::BranchOp::create(builder, UnknownLoc::get(ctx), blockMap[nextLLVMBB],
-                         branchOprds);
-    return;
-  }
-
   BasicBlock *trueDestBB = inst->getSuccessor(0);
   BasicBlock *falseDestBB = inst->getSuccessor(1);
   SmallVector<mlir::Value> falseOperands =

@@ -247,8 +247,8 @@ handshake.func @makeLSQForkLazyComplex(%memref: memref<64xi32>, %start: <>) -> (
 
 // CHECK-LABEL:   handshake.func @makeLSQForkLazyDoubleLSQ(
 // CHECK-SAME:     %[[ARG0:.*]]: memref<64xi32>, %[[ARG1:.*]]: <>) -> (out0: <>) {
-// CHECK:           %[[VAL_0:.*]]:4 = lazy_fork [4] %[[ARG1]] {handshake.bb = 0 : ui32} : <>
-// CHECK:           %[[VAL_1:.*]]:4 = fork [4] %[[VAL_0]]#3 {handshake.bb = 0 : ui32} : <>
+// CHECK:           %[[VAL_0:.*]]:4 = lazy_fork [4] %[[ARG1]] : <>
+// CHECK:           %[[VAL_1:.*]]:4 = fork [4] %[[VAL_0]]#3 : <>
 // CHECK:           %[[VAL_2:.*]], %[[VAL_3:.*]] = lsq{{\[}}%[[ARG0]] : memref<64xi32>] start(%[[VAL_1]]#3) groups(%[[VAL_0]]#1: [load(%[[VAL_4:.*]])], %[[VAL_5:.*]]#1: [store(%[[VAL_6:.*]], %[[VAL_7:.*]])]) end(%[[VAL_5]]#2) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
 // CHECK:           sink %[[VAL_3]] : <>
 // CHECK:           %[[VAL_8:.*]], %[[VAL_9:.*]] = lsq{{\[}}%[[ARG0]] : memref<64xi32>] start(%[[VAL_1]]#2) groups(%[[VAL_0]]#2: [load(%[[VAL_10:.*]])], %[[VAL_5]]#3: [store(%[[VAL_11:.*]], %[[VAL_12:.*]])]) end(%[[VAL_5]]#4) {loadQueueDepth = 16 : ui32, storeQueueDepth = 16 : ui32} : <i32>, <i32>
