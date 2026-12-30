@@ -42,7 +42,6 @@
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/Transforms/DialectConversion.h"
-#include "llvm/Support/ErrorHandling.h"
 using namespace mlir;
 using namespace dynamatic;
 using namespace dynamatic::experimental;
@@ -495,35 +494,6 @@ Value SignalRegistry::lookup(StringRef var, const PathContext &queryPath) {
 // Static helpers (internal to this TU)
 // ===--------------------------------------------------------------------=== //
 
-/// Returns the reverse of `lcfg`'s origMap: the node standing for each original
-/// block. Every original block has at most one node in these graphs
-/// (buildLocalCFGRegion clones a block once, buildDecisionGraph keeps a subset
-/// of its blocks, and extractLayeredCFG clones each block of the scope once),
-/// so the reverse is a function of the original block and does not depend on
-/// the order origMap happens to be walked in.
-static DenseMap<Block *, Block *> reverseOrigMap(const ftd::LocalCFG &lcfg) {
-  DenseMap<Block *, Block *> reverse;
-  for (auto [node, origBlock] : lcfg.origMap) {
-    if (!origBlock)
-      continue;
-    bool inserted = reverse.try_emplace(origBlock, node).second;
-    assert(inserted && "two nodes of a graph stand for one original block");
-    (void)inserted;
-  }
-  return reverse;
-}
-
-/// The control dependences `cda` found for `block` (none if the block has no
-/// entry), read in place from the analysis: valid as long as `cda` is.
-static const DenseSet<Block *> &
-controlDepsOf(const ControlDependenceAnalysis &cda, Block *block) {
-  static const DenseSet<Block *> noDeps;
-  const ControlDependenceAnalysis::BlockControlDepsMap &deps =
-      cda.getAllBlockDeps();
-  auto it = deps.find(block);
-  return it == deps.end() ? noDeps : it->second.allControlDeps;
-}
-
 /// Identify the block that has muxCondition as its terminator condition
 /// Note that it is not necessarily the same block defining the muxCondition
 static Block *returnMuxConditionBlock(Value muxCondition,
@@ -815,17 +785,7 @@ static Value boolExpressionToCircuit(
     return val;
   }
 
-  // Case 2: Constant. Nothing else may reach a leaf: the BDD keeps the
-  // expression as a leaf when no listed variable remains, and a leaf still
-  // holding a variable (one whose block the local region does not rank) would
-  // otherwise be lowered as a constant, a wrong suppression nothing reports.
-  if (expr->type != ExpressionType::One && expr->type != ExpressionType::Zero) {
-    llvm::errs() << "[FTD Error] Suppression leaf '" << expr->toString()
-                 << "' is not a literal: a variable of the condition is not "
-                    "in the BDD's variable order.\n";
-    llvm::report_fatal_error(
-        "suppression condition with an unordered variable");
-  }
+  // Case 2: Constant
   auto sourceOp = handshake::SourceOp::create(builder, block->front().getLoc());
   auto intType = builder.getIntegerType(1);
   int constVal = (expr->type == ExpressionType::One ? 1 : 0);
@@ -1286,10 +1246,10 @@ Value ftd::computeLoopBackedgeCondition(
 
   // 2. CDA on raw graph to get full control deps
   ControlDependenceAnalysis locCDATmp(*locGraph->region);
-  const DenseSet<Block *> &locConsControlDepsFull =
-      controlDepsOf(locCDATmp, locGraph->newCons);
-  const DenseSet<Block *> &locConsAcyclicDeps =
-      controlDepsOf(locCDATmp, locGraph->newCons);
+  DenseSet<Block *> locConsControlDepsFull =
+      locCDATmp.getAllBlockDeps()[locGraph->newCons].allControlDeps;
+  DenseSet<Block *> locConsAcyclicDeps =
+      locCDATmp.getAllBlockDeps()[locGraph->newCons].allControlDeps;
 
   // 3. Build full decision graph for CyclicGraphManager
   auto fullDecisionGraph =
@@ -1297,7 +1257,10 @@ Value ftd::computeLoopBackedgeCondition(
   CyclicGraphManager cyclicMgr(*fullDecisionGraph);
 
   // 4. Build origToFullDG map
-  DenseMap<Block *, Block *> origToFullDG = reverseOrigMap(*fullDecisionGraph);
+  DenseMap<Block *, Block *> origToFullDG;
+  for (auto [dgBlock, origBlock] : fullDecisionGraph->origMap)
+    if (origBlock)
+      origToFullDG[origBlock] = dgBlock;
 
   // 5. Create cyclic demotion helper
   CyclicDemotionHelper demotionHelper(
@@ -1317,8 +1280,8 @@ Value ftd::computeLoopBackedgeCondition(
 
   // 9. CDA on acyclic DG
   ControlDependenceAnalysis locCDA(*acyclicDG->region);
-  const DenseSet<Block *> &locConsControlDeps =
-      controlDepsOf(locCDA, acyclicDG->newCons);
+  DenseSet<Block *> locConsControlDeps =
+      locCDA.getAllBlockDeps()[acyclicDG->newCons].allControlDeps;
 
   // 10. Enumerate paths → expression → circuit
   BoolExpression *fBackedge =
@@ -1822,8 +1785,8 @@ Value CyclicDemotionHelper::demoteOneLevel(Value currentValue, Block *origBlock,
 
   // 2. CDA on levelCFG (main suppression: header -> loop exit)
   ControlDependenceAnalysis levelCDA(*levelCFG->region);
-  const DenseSet<Block *> &levelDeps =
-      controlDepsOf(levelCDA, levelCFG->newCons);
+  DenseSet<Block *> levelDeps =
+      levelCDA.getAllBlockDeps()[levelCFG->newCons].allControlDeps;
 
   // 3. Create level-local registry and pre-register all dep variables
   //    at their correct level (demoting higher-level ones recursively)
@@ -1872,11 +1835,11 @@ Value CyclicDemotionHelper::demoteOneLevel(Value currentValue, Block *origBlock,
     auto dpLocGraph = buildLocalCFGRegion(dpBuilder, origHeader, origBlock, bi);
     if (dpLocGraph->newCons) {
       ControlDependenceAnalysis dpCDA(*dpLocGraph->region);
-      const DenseSet<Block *> &dpDepsTmp =
-          controlDepsOf(dpCDA, dpLocGraph->newCons);
+      auto dpDepsTmp =
+          dpCDA.getAllBlockDeps()[dpLocGraph->newCons].allControlDeps;
       auto dpDG = buildDecisionGraph(*dpLocGraph, dpDepsTmp);
       ControlDependenceAnalysis dpDGCDA(*dpDG->region);
-      const DenseSet<Block *> &dpDeps = controlDepsOf(dpDGCDA, dpDG->newCons);
+      auto dpDeps = dpDGCDA.getAllBlockDeps()[dpDG->newCons].allControlDeps;
       BoolExpression *fConsDP = enumeratePaths(*dpDG, bi, dpDeps);
       fSupDP = fConsDP->boolMinimize()->boolNegate()->boolMinimize();
 
@@ -1989,11 +1952,13 @@ collectSuppressionConditionBlocks(Block *producerBlock, Block *consumerBlock,
   auto loc = ftd::buildLocalCFGRegion(tmp, producerBlock, consumerBlock, bi);
   if (loc->newCons && loc->newCons != loc->sinkBB) {
     ControlDependenceAnalysis locCDA(*loc->region);
-    const DenseSet<Block *> &deps = controlDepsOf(locCDA, loc->newCons);
+    DenseSet<Block *> deps =
+        locCDA.getAllBlockDeps()[loc->newCons].allControlDeps;
     auto dg = ftd::buildDecisionGraph(*loc, deps);
 
     ControlDependenceAnalysis dgCDA(*dg->region);
-    const DenseSet<Block *> &dgDeps = controlDepsOf(dgCDA, dg->newCons);
+    DenseSet<Block *> dgDeps =
+        dgCDA.getAllBlockDeps()[dg->newCons].allControlDeps;
 
     BoolExpression *fCons = enumeratePaths(*dg, bi, dgDeps);
     BoolExpression *fSup = fCons->boolMinimize()->boolNegate()->boolMinimize();
@@ -2054,16 +2019,11 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
   Block *dominatorBlock = producerBlock;
 
   // Account for the condition of a Mux only if it corresponds to a GAMMA GSA
-  // gate. A producer in the gamma's own block counts when it is a MU or a
-  // regeneration mux: both stand in the loop header for a value at the start of
-  // an iteration, which the gamma takes only on the paths selecting it.
-  bool deliverToGamma =
-      llvm::isa<handshake::MuxOp>(consumer) &&
-      consumer->hasAttr(FTD_EXPLICIT_GAMMA) &&
-      (producerBlock != consumerBlock ||
-       (connection.getDefiningOp() &&
-        (connection.getDefiningOp()->hasAttr(FTD_EXPLICIT_MU) ||
-         connection.getDefiningOp()->hasAttr(FTD_REGEN))));
+  // gate
+  bool deliverToGamma = llvm::isa<handshake::MuxOp>(consumer) &&
+                        consumer->hasAttr(FTD_EXPLICIT_GAMMA) &&
+                        (producerBlock != consumerBlock ||
+                         connection.getDefiningOp()->hasAttr(FTD_EXPLICIT_MU));
 
   // If producer is unreachable, the suppression is not needed.
   if (!isReachable(entryBlock, producerBlock)) {
@@ -2193,7 +2153,7 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
   // extended below with the condition blocks driving the gamma's selects and
   // their dependences.
   DenseSet<Block *> locConsControlDepsFull =
-      controlDepsOf(locCDA, locGraph->newCons);
+      locCDA.getAllBlockDeps()[locGraph->newCons].allControlDeps;
   // The condition blocks driving the gamma's selects along the consumer input's
   // path — the conditions under which the consumer input is the one selected.
   DenseSet<Block *> muxConditionSet;
@@ -2213,8 +2173,6 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
     Operation *currentMuxOp = consumer;
     Value currentConnection = connection;
     bool isChainActive = true;
-    // The node of the local CFG standing for each original block.
-    DenseMap<Block *, Block *> origToLocal = reverseOrigMap(*locGraph);
 
     while (isChainActive) {
       bool isDataInput = false;
@@ -2259,7 +2217,15 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
         muxConditionSet.insert(muxConditionBlock);
 
         // 3. Find the corresponding Block in the Local CFG
-        Block *condBlockLocal = origToLocal.lookup(muxConditionBlock);
+        // Since locGraph->origMap maps Local->Original, we iterate to reverse
+        // lookup.
+        Block *condBlockLocal = nullptr;
+        for (auto it : locGraph->origMap) {
+          if (it.second == muxConditionBlock) {
+            condBlockLocal = it.first;
+            break;
+          }
+        }
 
         // 4. Add to dependencies and record requirement
         if (condBlockLocal) {
@@ -2268,10 +2234,10 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
           // Add this block and its all-dependency blocks to the dependency set
           // so path enumeration observes it.
           locConsControlDepsFull.insert(condBlockLocal);
-          const DenseSet<Block *> &condBlockDeps =
-              controlDepsOf(locCDA, condBlockLocal);
-          locConsControlDepsFull.insert(condBlockDeps.begin(),
-                                        condBlockDeps.end());
+          for (Block *dep :
+               locCDA.getAllBlockDeps()[condBlockLocal].allControlDeps) {
+            locConsControlDepsFull.insert(dep);
+          }
 
           // Record the specific value required (True/False) to pass this Mux
           muxConstraints[condBlockLocal] = requiredVal;
@@ -2358,13 +2324,14 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
 
       // Same filters as the walk above, without recording a constraint
       if (muxConditionBlock && !bi.isLess(muxConditionBlock, dominatorBlock)) {
-        if (Block *condBlockLocal = origToLocal.lookup(muxConditionBlock)) {
+        for (auto it : locGraph->origMap) {
+          if (it.second != muxConditionBlock)
+            continue;
           muxConditionSet.insert(muxConditionBlock);
-          locConsControlDepsFull.insert(condBlockLocal);
-          const DenseSet<Block *> &condBlockDeps =
-              controlDepsOf(locCDA, condBlockLocal);
-          locConsControlDepsFull.insert(condBlockDeps.begin(),
-                                        condBlockDeps.end());
+          locConsControlDepsFull.insert(it.first);
+          for (Block *dep : locCDA.getAllBlockDeps()[it.first].allControlDeps)
+            locConsControlDepsFull.insert(dep);
+          break;
         }
       }
 
@@ -2436,7 +2403,10 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
   ftd::CyclicGraphManager cyclicMgr(*fullDecisionGraph);
 
   // Lookup from an original IR block to its node in the decision graph.
-  DenseMap<Block *, Block *> origToFullDG = reverseOrigMap(*fullDecisionGraph);
+  DenseMap<Block *, Block *> origToFullDG;
+  for (auto [dgBlock, origBlock] : fullDecisionGraph->origMap)
+    if (origBlock)
+      origToFullDG[origBlock] = dgBlock;
 
   // Create the cyclic demotion helper
   CyclicDemotionHelper demotionHelper(
@@ -2453,20 +2423,20 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
   // CDA on the acyclic level 0 CFG — allControlDeps == forwardControlDeps
   // because the graph is a DAG.
   ControlDependenceAnalysis level0CDA(*level0CFG->region);
-  DenseSet<Block *> level0Deps = controlDepsOf(level0CDA, level0CFG->newCons);
-
-  // The node of the level-0 CFG standing for each original block.
-  DenseMap<Block *, Block *> origToLevel0 = reverseOrigMap(*level0CFG);
+  DenseSet<Block *> level0Deps =
+      level0CDA.getAllBlockDeps()[level0CFG->newCons].allControlDeps;
 
   // Translate mux condition blocks (original IR) into level0CFG and insert
   // them into the dependency set.
   for (Block *muxCondOrigIR : muxConditionSet) {
-    Block *l0Block = origToLevel0.lookup(muxCondOrigIR);
-    if (!l0Block)
-      continue;
-    level0Deps.insert(l0Block);
-    const DenseSet<Block *> &l0BlockDeps = controlDepsOf(level0CDA, l0Block);
-    level0Deps.insert(l0BlockDeps.begin(), l0BlockDeps.end());
+    for (auto &[l0Block, l0Orig] : level0CFG->origMap) {
+      if (l0Orig == muxCondOrigIR) {
+        level0Deps.insert(l0Block);
+        for (Block *dep : level0CDA.getAllBlockDeps()[l0Block].allControlDeps)
+          level0Deps.insert(dep);
+        break;
+      }
+    }
   }
 
   // Translate mux constraints from locGraph blocks to level0CFG blocks.
@@ -2475,8 +2445,12 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
     Block *origIR = locGraph->origMap.lookup(locBlock);
     if (!origIR)
       continue;
-    if (Block *l0Block = origToLevel0.lookup(origIR))
-      level0MuxConstraints[l0Block] = reqVal;
+    for (auto &[l0Block, l0Orig] : level0CFG->origMap) {
+      if (l0Orig == origIR) {
+        level0MuxConstraints[l0Block] = reqVal;
+        break;
+      }
+    }
   }
 
   // The decision graph at loop-nesting level 0 (all back edges cut), left
@@ -2501,8 +2475,8 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
       buildDecisionGraph(*level0CFG, level0Deps, level0MuxConstraints);
 
   ControlDependenceAnalysis decCDA(*level0ConstrainedDG->region);
-  const DenseSet<Block *> &constrainedDeps =
-      controlDepsOf(decCDA, level0ConstrainedDG->newCons);
+  DenseSet<Block *> constrainedDeps =
+      decCDA.getAllBlockDeps()[level0ConstrainedDG->newCons].allControlDeps;
 
   // fCons is the condition under which the consumer actually uses the token;
   // its negation, fSup, is when the token must be discarded.
@@ -2543,8 +2517,8 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
 
     // Cyclic decision graph, then its level-0 (acyclic) reduction.
     ControlDependenceAnalysis locCDAlocal(*locG->region);
-    const DenseSet<Block *> &depsTmp =
-        controlDepsOf(locCDAlocal, locG->newCons);
+    DenseSet<Block *> depsTmp =
+        locCDAlocal.getAllBlockDeps()[locG->newCons].allControlDeps;
     auto fullDG = buildDecisionGraph(*locG, depsTmp);
 
     CyclicGraphManager cyc(*fullDG);
@@ -2553,12 +2527,13 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
         cyc.extractLayeredCFG(cyc.getTopLevelScope(), l0Builder);
 
     ControlDependenceAnalysis l0CDA(*level0CFGlocal->region);
-    const DenseSet<Block *> &l0Deps =
-        controlDepsOf(l0CDA, level0CFGlocal->newCons);
+    DenseSet<Block *> l0Deps =
+        l0CDA.getAllBlockDeps()[level0CFGlocal->newCons].allControlDeps;
     auto level0DG = buildDecisionGraph(*level0CFGlocal, l0Deps);
 
     ControlDependenceAnalysis dgCDA(*level0DG->region);
-    const DenseSet<Block *> &dgDeps = controlDepsOf(dgCDA, level0DG->newCons);
+    DenseSet<Block *> dgDeps =
+        dgCDA.getAllBlockDeps()[level0DG->newCons].allControlDeps;
 
     // Private registry: reuse the already-demoted level-0 condition wires
     // (shared via the demotion cache in demotionHelper), then build this
@@ -2678,13 +2653,13 @@ void ftd::insertDirectSuppression(mlir::OpBuilder &builder,
               buildLocalCFGRegion(lfBuilder, producerBlock, pdNode, bi);
           if (lfLoc->newCons) {
             ControlDependenceAnalysis lfLocCDA(*lfLoc->region);
-            const DenseSet<Block *> &lfDepsTmp =
-                controlDepsOf(lfLocCDA, lfLoc->newCons);
+            DenseSet<Block *> lfDepsTmp =
+                lfLocCDA.getAllBlockDeps()[lfLoc->newCons].allControlDeps;
             auto lfDG = buildDecisionGraph(*lfLoc, lfDepsTmp);
 
             ControlDependenceAnalysis lfDGCDA(*lfDG->region);
-            const DenseSet<Block *> &lfDeps =
-                controlDepsOf(lfDGCDA, lfDG->newCons);
+            DenseSet<Block *> lfDeps =
+                lfDGCDA.getAllBlockDeps()[lfDG->newCons].allControlDeps;
 
             BoolExpression *lfCons = enumeratePaths(*lfDG, bi, lfDeps);
             BoolExpression *lfSup =

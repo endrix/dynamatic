@@ -102,9 +102,7 @@ struct ShadowCFG {
 // ===--------------------------------------------------------------------=== //
 
 /// Class to associate an index to each block, so that if block Bi dominates
-/// block Bj then i < j, and if there is an edge from Bi to Bj which is not a
-/// back edge then i < j (a topological order of the CFG without its back
-/// edges). While the order of the blocks in the region often is such an order,
+/// block Bj then i < j. While this is guaranteed by the MLIR CFG construction,
 /// it cannot really be given for granted, thus it is more convenient to have a
 /// custom indexing.
 class BlockIndexing {
@@ -212,17 +210,6 @@ IntegerAttr getBBIndexAttr(MLIRContext *ctx, unsigned bbIdx);
 /// condition of that block's terminator. Reuses existing placeholder if one
 /// exists. Tagged with FTD_COND_VAR and FTD_OP_TO_SKIP so that FTD skips it.
 Value getOrCreateCondPlaceholder(Block *condBlock, OpBuilder &builder);
-
-/// The GSA analysis tells the inputs of a phi apart by the predecessor which
-/// sends them, and a path by its blocks. A conditional branch reaching one
-/// block on both of its edges, with different operands, sends two values from
-/// one predecessor along two paths of the same blocks. Its true edge is routed
-/// through a new block, placed right after its own, which forwards the true
-/// operands: each value then has a predecessor of its own. The fast token
-/// delivery lowering does this to every function before it numbers the
-/// blocks, and the frequency profiler of that flow does the same, so that the
-/// profile's block numbers are the circuit's.
-void splitEdgesSendingTwoValues(Region &region);
 
 } // namespace ftd
 } // namespace experimental

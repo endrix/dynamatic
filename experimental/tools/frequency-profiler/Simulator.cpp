@@ -85,17 +85,18 @@ static Any readValueWithType(mlir::Type type, std::stringstream &arg) {
     int64_t x;
     arg >> x;
     int64_t width = IndexType::kInternalStorageBitWidth;
-    // The value was parsed as a signed decimal, so APInt must read (and extend)
-    // it as one. Truncation is allowed since an input may also be the unsigned
-    // spelling of a value of that width (e.g., 1 for an i1, 200 for an i8)
-    APInt aparg(width, x, /*isSigned=*/true, /*implicitTrunc=*/true);
+    // FIXME: The value is signed, but isSigned=false (the previous default)
+    // does not sign-extend it to widths above 64 bits
+    APInt aparg(width, x, /*isSigned=*/false, /*implicitTrunc=*/true);
     return aparg;
   }
   if (isa<mlir::IntegerType>(type)) {
     int64_t x;
     arg >> x;
     int64_t width = type.getIntOrFloatBitWidth();
-    APInt aparg(width, x, /*isSigned=*/true, /*implicitTrunc=*/true);
+    // FIXME: The value is signed, but isSigned=false (the previous default)
+    // does not sign-extend it to widths above 64 bits
+    APInt aparg(width, x, /*isSigned=*/false, /*implicitTrunc=*/true);
     return aparg;
   }
   if (type.isF32()) {
