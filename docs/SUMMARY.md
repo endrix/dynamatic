@@ -99,7 +99,6 @@
   - [HW Flattening Pass](DeveloperGuide/Specs/HWFlattening.md)
   - [Timing Characterization](DeveloperGuide/Specs/TimingCharacterization.md)
   - [Characterizing the Units on a Cell Library](DeveloperGuide/Specs/CellLibraryCharacterization.md)
-  - [The VHDL Unit Library On A Standard-Cell Library](DeveloperGuide/Specs/UnitLibraryOnCellLibraries.md)
 
 - [XLS](DeveloperGuide/Xls/XlsIntegration.md)
   - [Lower Handshake To XLS Pass](DeveloperGuide/Xls/LowerHandshakeToXlsPass.md)

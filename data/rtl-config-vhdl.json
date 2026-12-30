@@ -57,23 +57,7 @@
   },
   {
     "name": "handshake.addi",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/arith/addi.vhd",
-    "dependencies": ["join"]
-  },
-  {
-    "name": "handshake.addi",
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t addi -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS"
-  },
-  {
-    "name": "handshake.andi",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/arith/andi.vhd",
-    "dependencies": ["join"]
   },
   {
     "name": "handshake.andi",
@@ -149,20 +133,16 @@
   {
     "name": "handshake.ram",
     "parameters": [
-      { "name": "SIZE", "type": "unsigned" },
-      { "name": "INITIAL_VALUES", "type": "string" }
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      },
+      {
+        "name" : "INITIAL_VALUES",
+        "type" : "string"
+      }
     ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t ram -p data_width=$DATA_WIDTH addr_width=$ADDR_WIDTH size=$SIZE values_json=\"'$OUTPUT_DIR/$MODULE_NAME.json'\" sram_threshold=64 sram_name=\"'${SRAM_NAME:-}'\" sram_interface=\"'${SRAM_INTERFACE:-fakeram}'\" sram_ports=$PORTS sram_macros=\"${SRAM_MACROS:-[]}\" reset_content=${RAM_RESET_CONTENT:-0}",
-    "use-json-config": "$OUTPUT_DIR/$MODULE_NAME.json"
-  },
-  {
-    "name": "handshake.cmpi",
-    "parameters": [
-      { "name": "PREDICATE", "type": "string" },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_cmpi.vhd",
-    "dependencies": ["join"]
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t ram -p data_width=$DATA_WIDTH addr_width=$ADDR_WIDTH size=$SIZE values=\"($INITIAL_VALUES)\""
   },
   {
     "name": "handshake.cmpi",
@@ -221,130 +201,58 @@
   {
     "name": "handshake.divsi",
     "parameters": [
-      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
+      {
+        "name": "LATENCY",
+        "type": "unsigned"
+      }
     ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_divider_sequential.vhd",
-    "module-name": "handshake_divider_sequential",
-    "arch-name": "divsi",
-    "dependencies": ["join"]
-  },
-  {
-    "name": "handshake.divsi",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string", "eq": "sequential" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t divsi -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": []
-  },
-  {
-    "name": "handshake.divsi",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t divsi -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": ["vitis_hls_cores"]
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t divsi -p bitwidth=$BITWIDTH latency=$LATENCY extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "vitis_hls_cores"
+    ]
   },
   {
     "name": "handshake.remsi",
     "parameters": [
-      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
+      {
+        "name": "LATENCY",
+        "type": "unsigned"
+      }
     ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_divider_sequential.vhd",
-    "module-name": "handshake_divider_sequential",
-    "arch-name": "remsi",
-    "dependencies": ["join"]
-  },
-  {
-    "name": "handshake.remsi",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string", "eq": "sequential" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t remsi -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": []
-  },
-  {
-    "name": "handshake.remsi",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t remsi -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": ["vitis_hls_cores"]
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t remsi -p bitwidth=$BITWIDTH latency=$LATENCY extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "vitis_hls_cores"
+    ]
   },
   {
     "name": "handshake.remui",
     "parameters": [
-      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
+      {
+        "name": "LATENCY",
+        "type": "unsigned"
+      }
     ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_divider_sequential.vhd",
-    "module-name": "handshake_divider_sequential",
-    "arch-name": "remui",
-    "dependencies": ["join"]
-  },
-  {
-    "name": "handshake.remui",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string", "eq": "sequential" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t remui -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": []
-  },
-  {
-    "name": "handshake.remui",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t remui -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": ["vitis_hls_cores"]
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t remui -p bitwidth=$BITWIDTH latency=$LATENCY extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "vitis_hls_cores"
+    ]
   },
   {
     "name": "handshake.divui",
     "parameters": [
-      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
+      {
+        "name": "LATENCY",
+        "type": "unsigned"
+      }
     ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_divider_sequential.vhd",
-    "module-name": "handshake_divider_sequential",
-    "arch-name": "divui",
-    "dependencies": ["join"]
-  },
-  {
-    "name": "handshake.divui",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string", "eq": "sequential" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t divui -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": []
-  },
-  {
-    "name": "handshake.divui",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t divui -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' extra_signals=$EXTRA_SIGNALS",
-    "dependencies": ["vitis_hls_cores"]
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t divui -p bitwidth=$BITWIDTH latency=$LATENCY extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "vitis_hls_cores"
+    ]
   },
   {
     "name": "handshake.negf",
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t negf -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS"
-  },
-  {
-    "name": "handshake.extsi",
-    "parameters": [
-      { "name": "INPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "OUTPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/arith/extsi.vhd"
   },
   {
     "name": "handshake.extsi",
@@ -409,49 +317,12 @@
   {
     "name": "handshake.muli",
     "parameters": [
-      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false },
-      { "name": "STEP", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "ITER_WIDTH", "type": "unsigned", "lb": 1 }
+      {
+        "name": "LATENCY",
+        "type": "unsigned"
+      }
     ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_muli_sequential.vhd",
-    "dependencies": ["join"]
-  },
-  {
-    "name": "handshake.muli",
-    "parameters": [
-      { "name": "IMPL", "type": "string", "eq": "sequential", "generic": false },
-      { "name": "STEP", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_muli_sequential.vhd",
-    "dependencies": ["join"]
-  },
-  {
-    "name": "handshake.muli",
-    "parameters": [
-      { "name": "LATENCY", "type": "unsigned" },
-      { "name": "IMPL", "type": "string" },
-      { "name": "STEP", "type": "unsigned" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t muli -p bitwidth=$BITWIDTH latency=$LATENCY impl='\"$IMPL\"' step=$STEP extra_signals=$EXTRA_SIGNALS"
-  },
-  {
-    "name": "handshake.select",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "ANTITOKENS", "type": "unsigned", "eq": 0, "generic": false }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_select_join.vhd",
-    "module-name": "handshake_select_join"
-  },
-  {
-    "name": "handshake.select",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "ANTITOKEN_DEPTH", "type": "unsigned", "eq": 1, "generic": false }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_select.vhd"
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t muli -p bitwidth=$BITWIDTH latency=$LATENCY extra_signals=$EXTRA_SIGNALS"
   },
   {
     "name": "handshake.select",
@@ -509,23 +380,7 @@
   },
   {
     "name": "handshake.subi",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/arith/subi.vhd",
-    "dependencies": ["join"]
-  },
-  {
-    "name": "handshake.subi",
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t subi -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS"
-  },
-  {
-    "name": "handshake.trunci",
-    "parameters": [
-      { "name": "INPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "OUTPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_trunci.vhd"
   },
   {
     "name": "handshake.trunci",
@@ -534,70 +389,6 @@
   {
     "name": "handshake.truncf",
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t truncf -p extra_signals=$EXTRA_SIGNALS"
-  },
-  {
-    "name": "handshake.buffer",
-    "parameters": [
-      { "name": "BUFFER_TYPE", "type": "string", "eq": "ONE_SLOT_BREAK_DV", "generic": false },
-      { "name": "NUM_SLOTS", "type": "unsigned", "eq": 1, "generic": false },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "generic": false, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/dataless/oehb.vhd",
-    "module-name": "oehb_dataless"
-  },
-  {
-    "name": "handshake.buffer",
-    "parameters": [
-      { "name": "BUFFER_TYPE", "type": "string", "eq": "ONE_SLOT_BREAK_DV", "generic": false },
-      { "name": "NUM_SLOTS", "type": "unsigned", "eq": 1, "generic": false },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/oehb.vhd",
-    "module-name": "oehb",
-    "dependencies": ["oehb_dataless"]
-  },
-  {
-    "name": "handshake.buffer",
-    "parameters": [
-      { "name": "BUFFER_TYPE", "type": "string", "eq": "ONE_SLOT_BREAK_R", "generic": false },
-      { "name": "NUM_SLOTS", "type": "unsigned", "eq": 1, "generic": false },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "generic": false, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/dataless/tehb.vhd",
-    "module-name": "tehb_dataless"
-  },
-  {
-    "name": "handshake.buffer",
-    "parameters": [
-      { "name": "BUFFER_TYPE", "type": "string", "eq": "ONE_SLOT_BREAK_R", "generic": false },
-      { "name": "NUM_SLOTS", "type": "unsigned", "eq": 1, "generic": false },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/tehb.vhd",
-    "module-name": "tehb",
-    "dependencies": ["tehb_dataless"]
-  },
-  {
-    "name": "handshake.buffer",
-    "parameters": [
-      { "name": "BUFFER_TYPE", "type": "string", "eq": "FIFO_BREAK_NONE", "generic": false },
-      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 2 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "generic": false, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/dataless/tfifo.vhd",
-    "module-name": "tfifo_dataless",
-    "dependencies": ["elastic_fifo_inner_dataless"]
-  },
-  {
-    "name": "handshake.buffer",
-    "parameters": [
-      { "name": "BUFFER_TYPE", "type": "string", "eq": "FIFO_BREAK_NONE", "generic": false },
-      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 2 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/tfifo.vhd",
-    "module-name": "tfifo",
-    "dependencies": ["elastic_fifo_inner"]
   },
   {
     "name": "handshake.buffer",
@@ -620,52 +411,15 @@
   {
     "name": "handshake.fork",
     "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false },
-      { "name": "PHASE_FORM", "type": "unsigned" }
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      }
     ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/dataless/fork.vhd",
-    "module-name": "fork_dataless",
-    "dependencies": ["logic", "eager_fork_register_block"]
-  },
-  {
-    "name": "handshake.fork",
-    "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "PHASE_FORM", "type": "unsigned" }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/fork.vhd",
-    "module-name": "handshake_fork",
-    "dependencies": ["types", "fork_dataless"]
-  },
-  {
-    "name": "handshake.fork",
-    "parameters": [
-      { "name": "SIZE", "type": "unsigned" },
-      { "name": "PHASE_FORM", "type": "unsigned" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t fork -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS phase_form=$PHASE_FORM",
-    "dependencies": ["types"]
-  },
-  {
-    "name": "handshake.lazy_fork",
-    "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/dataless/lazy_fork.vhd",
-    "module-name": "lazy_fork_dataless",
-    "dependencies": ["logic"]
-  },
-  {
-    "name": "handshake.lazy_fork",
-    "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/lazy_fork.vhd",
-    "dependencies": ["types", "lazy_fork_dataless"]
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t fork -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "types"
+    ]
   },
   {
     "name": "handshake.lazy_fork",
@@ -682,77 +436,20 @@
   },
   {
     "name": "handshake.sink",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/dataless/sink.vhd",
-    "module-name": "sink_dataless"
-  },
-  {
-    "name": "handshake.sink",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/sink.vhd"
-  },
-  {
-    "name": "handshake.sink",
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t sink -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS"
   },
   {
     "name": "handshake.mux",
     "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false },
-      { "name": "SELECT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "TEHB", "type": "unsigned" }
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      }
     ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_mux_dataless.vhd",
-    "module-name": "handshake_mux_dataless",
-    "dependencies": ["tehb_dataless"]
-  },
-  {
-    "name": "handshake.mux",
-    "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "SELECT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "TEHB", "type": "unsigned" }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_mux.vhd",
-    "module-name": "handshake_mux",
-    "dependencies": ["types", "tehb"]
-  },
-  {
-    "name": "handshake.mux",
-    "parameters": [
-      { "name": "SIZE", "type": "unsigned" },
-      { "name": "TEHB", "type": "unsigned" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t mux -p size=$SIZE data_bitwidth=$DATA_BITWIDTH index_bitwidth=$INDEX_BITWIDTH extra_signals=$EXTRA_SIGNALS tehb=$TEHB",
-    "dependencies": ["types"]
-  },
-  {
-    "name": "handshake.control_merge",
-    "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false },
-      { "name": "INDEX_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_control_merge_dataless.vhd",
-    "module-name": "handshake_control_merge_dataless",
-    "dependencies": ["handshake_merge_dataless", "tehb", "fork_dataless"]
-  },
-  {
-    "name": "handshake.control_merge",
-    "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "INDEX_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_control_merge.vhd",
-    "module-name": "handshake_control_merge",
-    "dependencies": ["types", "handshake_merge", "tehb", "fork_dataless"]
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t mux -p size=$SIZE data_bitwidth=$DATA_BITWIDTH index_bitwidth=$INDEX_BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "types"
+    ]
   },
   {
     "name": "handshake.control_merge",
@@ -770,50 +467,15 @@
   {
     "name": "handshake.merge",
     "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false },
-      { "name": "TEHB", "type": "unsigned" }
+      {
+        "name": "SIZE",
+        "type": "unsigned"
+      }
     ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_merge_dataless.vhd",
-    "module-name": "handshake_merge_dataless",
-    "dependencies": ["tehb_dataless"]
-  },
-  {
-    "name": "handshake.merge",
-    "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "TEHB", "type": "unsigned" }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_merge.vhd",
-    "module-name": "handshake_merge",
-    "dependencies": ["types", "tehb"]
-  },
-  {
-    "name": "handshake.merge",
-    "parameters": [
-      { "name": "SIZE", "type": "unsigned" },
-      { "name": "TEHB", "type": "unsigned" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t merge -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS tehb=$TEHB",
-    "dependencies": ["types"]
-  },
-  {
-    "name": "handshake.cond_br",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/dataless/cond_br.vhd",
-    "module-name": "cond_br_dataless",
-    "dependencies": ["join"]
-  },
-  {
-    "name": "handshake.cond_br",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/cond_br.vhd",
-    "dependencies": ["cond_br_dataless"]
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t merge -p size=$SIZE bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS",
+    "dependencies": [
+      "types"
+    ]
   },
   {
     "name": "handshake.cond_br",
@@ -829,21 +491,7 @@
   },
   {
     "name": "handshake.source",
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_source.vhd",
-    "no-extra-signals": true
-  },
-  {
-    "name": "handshake.source",
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t source -p extra_signals=$EXTRA_SIGNALS"
-  },
-  {
-    "name": "handshake.constant",
-    "parameters": [
-      { "name": "VALUE", "type": "string" },
-      { "name": "DATA_WIDTH", "type": "unsigned" }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_constant.vhd",
-    "no-extra-signals": true
   },
   {
     "name": "handshake.constant",
@@ -857,25 +505,7 @@
   },
   {
     "name": "handshake.load",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "ADDR_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/load.vhd",
-    "dependencies": ["tehb"]
-  },
-  {
-    "name": "handshake.load",
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t load -p addr_bitwidth=$ADDR_BITWIDTH data_bitwidth=$DATA_BITWIDTH extra_signals=$EXTRA_SIGNALS"
-  },
-  {
-    "name": "handshake.store",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "ADDR_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/store.vhd",
-    "dependencies": ["join"]
   },
   {
     "name": "handshake.store",
@@ -915,23 +545,7 @@
   },
   {
     "name": "handshake.ori",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/arith/ori.vhd",
-    "dependencies": ["join"]
-  },
-  {
-    "name": "handshake.ori",
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t ori -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS"
-  },
-  {
-    "name": "handshake.xori",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/arith/xori.vhd",
-    "dependencies": ["join"]
   },
   {
     "name": "handshake.xori",
@@ -988,35 +602,11 @@
   },
   {
     "name": "handshake.extui",
-    "parameters": [
-      { "name": "INPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 },
-      { "name": "OUTPUT_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/arith/extui.vhd"
-  },
-  {
-    "name": "handshake.extui",
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t extui -p input_bitwidth=$INPUT_BITWIDTH output_bitwidth=$OUTPUT_BITWIDTH extra_signals=$EXTRA_SIGNALS"
   },
   {
     "name": "handshake.shli",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_shli.vhd",
-    "dependencies": ["join"]
-  },
-  {
-    "name": "handshake.shli",
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t shli -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS"
-  },
-  {
-    "name": "handshake.shrsi",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_shrsi.vhd",
-    "dependencies": ["join"]
   },
   {
     "name": "handshake.shrsi",
@@ -1025,34 +615,12 @@
   {
     "name": "handshake.init",
     "parameters": [
-      { "name": "INITIAL_VALUE", "type": "string", "generic": false },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-eq": 0, "extra-eq": 0, "generic": false }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_init_dataless.vhd"
-  },
-  {
-    "name": "handshake.init",
-    "parameters": [
-      { "name": "INITIAL_VALUE", "type": "string" },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_init.vhd",
-    "dependencies": ["handshake_init_dataless"]
-  },
-  {
-    "name": "handshake.init",
-    "parameters": [
-      { "name": "INITIAL_VALUE", "type": "string" }
+      {
+        "name": "INITIAL_VALUE",
+        "type": "unsigned"
+      }
     ],
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t init -p bitwidth=$BITWIDTH extra_signals=$EXTRA_SIGNALS initial_value=$INITIAL_VALUE"
-  },
-  {
-    "name": "handshake.shrui",
-    "parameters": [
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_shrui.vhd",
-    "dependencies": ["join"]
   },
   {
     "name": "handshake.shrui",
@@ -1119,15 +687,6 @@
   {
     "name": "handshake.blocker",
     "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 0 }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_blocker.vhd",
-    "dependencies": ["types", "join"]
-  },
-  {
-    "name": "handshake.blocker",
-    "parameters": [
       {
         "name": "SIZE",
         "type": "unsigned"
@@ -1141,19 +700,9 @@
   {
     "name": "handshake.join",
     "parameters": [
-      { "name": "SIZE", "type": "unsigned", "lb": 1 }
+      { "name": "SIZE", "type": "unsigned"}
     ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_join.vhd",
-    "dependencies": ["join"],
-    "no-extra-signals": true
-  },
-  {
-    "name": "handshake.join",
-    "parameters": [
-      { "name": "SIZE", "type": "unsigned" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t top_join -p size=$SIZE extra_signals=$EXTRA_SIGNALS",
-    "dependencies": ["types"]
+    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t top_join -p size=$SIZE"
   },
   {
     "name": "handshake.sharing_wrapper",
@@ -1168,7 +717,7 @@
       "sharing_support"
     ]
   },
-  {
+    {
     "name": "handshake.lazy_fork",
     "parameters": [
       {
@@ -1208,45 +757,5 @@
     ],
     "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t ii_monitor -p loop_depth=$LOOP_DEPTH loop_max_depth=$LOOP_MAX_DEPTH init_selects='$INIT_SELECTS' sel_bitwidths=$SEL_BITWIDTHS sel_extra_signals=$SEL_EXTRA_SIGNALS",
     "hdl": "vhdl"
-  },
-  {
-    "name": "handshake.queue",
-    "parameters": [
-      { "name": "NUM_SLOTS", "type": "unsigned", "lb": 1 },
-      { "name": "DATA_TYPE", "type": "dataflow", "data-lb": 1, "extra-eq": 1, "generic": false },
-      { "name": "DATA_WIDTH", "type": "unsigned" },
-      { "name": "SIZE_WIDTH", "type": "unsigned", "lb": 1 },
-      { "name": "SPACE_WIDTH", "type": "unsigned", "lb": 1 },
-      { "name": "INITIAL_TOKENS", "type": "string" }
-    ],
-    "generic": "$DYNAMATIC/data/vhdl/handshake/generic/handshake_queue.vhd"
-  },
-  {
-    "name": "handshake.queue",
-    "parameters": [
-      { "name": "NUM_SLOTS", "type": "unsigned" },
-      { "name": "SIZE_WIDTH", "type": "unsigned" },
-      { "name": "SPACE_WIDTH", "type": "unsigned" },
-      { "name": "INITIAL_TOKENS", "type": "string" }
-    ],
-    "generator": "python $DYNAMATIC/tools/unit-generators/vhdl/vhdl-unit-generator.py -n $MODULE_NAME -o $OUTPUT_DIR/$MODULE_NAME.vhd -t queue -p num_slots=$NUM_SLOTS bitwidth=$BITWIDTH size_width=$SIZE_WIDTH space_width=$SPACE_WIDTH initial_tokens=\"'$INITIAL_TOKENS'\""
-  },
-  {
-    "generic": "$DYNAMATIC/data/vhdl/support/join.vhd",
-    "dependencies": ["logic"]
-  },
-  {
-    "generic": "$DYNAMATIC/data/vhdl/support/logic.vhd"
-  },
-  {
-    "generic": "$DYNAMATIC/data/vhdl/support/eager_fork_register_block.vhd"
-  },
-  {
-    "generic": "$DYNAMATIC/data/vhdl/support/elastic_fifo_inner.vhd",
-    "module-name": "elastic_fifo_inner"
-  },
-  {
-    "generic": "$DYNAMATIC/data/vhdl/support/dataless/elastic_fifo_inner.vhd",
-    "module-name": "elastic_fifo_inner_dataless"
   }
 ]
