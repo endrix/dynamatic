@@ -471,6 +471,18 @@ void WriteModData::writeIO(PortDeclarationWriter writeDeclaration,
     writePortsDir(entityIO.outputs, PortType::OUT);
 }
 
+/// Returns whether the raw signal is an address or a data signal of a memory,
+/// from the name of the port at the end of its name. The VHDL units declare
+/// these ports as std_logic_vector, even if they have a single bit, for which
+/// getRawType returns std_logic.
+static bool isMemoryVectorSignal(StringRef name) {
+  static constexpr StringLiteral ports[] = {
+      "_loadAddr", "_storeAddr", "_loadData", "_storeData", "_address0",
+      "_address1", "_din0",      "_din1",     "_dout0",     "_dout1"};
+  return llvm::any_of(ports,
+                      [&](StringRef port) { return name.ends_with(port); });
+}
+
 void WriteModData::writeSignalDeclarations(
     SignalDeclarationWriter writeDeclaration) {
   auto isNotBlockArg = [](auto valAndName) -> bool {
@@ -506,27 +518,10 @@ void WriteModData::writeSignalDeclarations(
           addExtraSignals(valueAndName.second, type.getExtraSignals());
         })
         .Case<IntegerType>([&](IntegerType intType) {
-          // @jiahui17: this is a very bad hack to force the type to be an array
-          // when the array only has one element:
-          // - getRawType specifies std_logic instead of std_logic_vector when
-          // the bitwidth is 1 (in VHDL).
-          // - However, address signals should still be declared as
-          // std_logic_vector, even when their bitwidth is 1, and so should a
-          // memory's data signals. The port's name tells them, not the name
-          // of the instance in front of it.
-          StringRef port = valueAndName.second;
-          if (auto inst = valueAndName.first.getDefiningOp<hw::InstanceOp>())
-            port = port.drop_front(inst.getInstanceName().size());
-          bool forceArrayType =
-              port.contains("_address") || port.contains("_loadAddr") ||
-              port.contains("_storeAddr") || port.contains("_loadData") ||
-              port.contains("_storeData") || port.contains("_din") ||
-              port.contains("_dout");
-
           writeDeclaration(valueAndName.second,
-                           !forceArrayType
-                               ? getRawType(intType)
-                               : convertToInclusiveArrayBound(intType),
+                           isMemoryVectorSignal(valueAndName.second)
+                               ? convertToInclusiveArrayBound(intType)
+                               : getRawType(intType),
                            os);
         });
   }
@@ -659,24 +654,10 @@ RTLWriter::EntityIO::EntityIO(hw::HWModuleOp modOp) {
           addExtraSignals(portName, down, up, type.getExtraSignals());
         })
         .Case<IntegerType>([&](IntegerType intType) {
-          // @jiahui17: this is a very bad hack to force the type to be an array
-          // when the array only has one element.
-          // - getRawType specifies std_logic instead of std_logic_vector when
-          // the bitwidth is 1 (in VHDL).
-          // - However, address signals should still be declared as
-          // std_logic_vector, even when their bitwidth is 1.
-          bool forceArrayType =
-              portName.find("_address") != std::string::npos ||
-              portName.find("_loadAddr") != std::string::npos ||
-              portName.find("_storeAddr") != std::string::npos ||
-              portName.find("_loadData") != std::string::npos ||
-              portName.find("_storeData") != std::string::npos ||
-              portName.find("_din") != std::string::npos ||
-              portName.find("_dout") != std::string::npos;
           down.emplace_back(portName,
-                            !forceArrayType
-                                ? getRawType(intType)
-                                : convertToInclusiveArrayBound(intType));
+                            isMemoryVectorSignal(portName)
+                                ? convertToInclusiveArrayBound(intType)
+                                : getRawType(intType));
         });
   };
 

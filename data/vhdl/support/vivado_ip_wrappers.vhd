@@ -106,9 +106,6 @@ use ieee.std_logic_1164.all;
 
 entity cmpf_vitis_hls_wrapper is
     port (
-        clk    : in  std_logic;
-        reset  : in  std_logic;
-        ce     : in  std_logic;
         din0   : in  std_logic_vector(32 - 1 downto 0);
         din1   : in  std_logic_vector(32 - 1 downto 0);
         opcode : in  std_logic_vector(4 downto 0);
@@ -117,6 +114,8 @@ entity cmpf_vitis_hls_wrapper is
 end entity;
 
 architecture arch of cmpf_vitis_hls_wrapper is
+    -- The IP core is combinational, so the wrapper has no register: unlike the
+    -- wrapper that Vitis HLS generates, which registers the inputs.
     -- The Vivado IP core. It is a component, which names no library: in
     -- synthesis, the IP core that Vivado creates is bound to it; in simulation,
     -- the simulator searches the libraries that
@@ -159,12 +158,6 @@ architecture arch of cmpf_vitis_hls_wrapper is
     signal op_tdata    : std_logic_vector(7 downto 0);
     signal r_tvalid    : std_logic;
     signal r_tdata     : std_logic_vector(7 downto 0);
-    signal din0_buf1   : std_logic_vector(32 - 1 downto 0);
-    signal din1_buf1   : std_logic_vector(32 - 1 downto 0);
-    signal opcode_buf1 : std_logic_vector(4 downto 0);
-    signal ce_r      : std_logic;
-    signal dout_i    : std_logic_vector(1 - 1 downto 0);
-    signal dout_r    : std_logic_vector(1 - 1 downto 0);
 begin
     --------------------- Instantiation -----------------
     cmpf_vitis_hls_single_precision_lat_0_u : component cmpf_vitis_hls_single_precision_lat_0
@@ -181,15 +174,15 @@ begin
 
     --------------------- Assignment --------------------
     a_tvalid  <= '1';
-    a_tdata   <= din0_buf1;
+    a_tdata   <= din0;
     b_tvalid  <= '1';
-    b_tdata   <= din1_buf1;
+    b_tdata   <= din1;
     op_tvalid <= '1';
-    dout_i    <= r_tdata(0 downto 0);
+    dout      <= r_tdata(0 downto 0);
 
     --------------------- Opcode ------------------------
-    process (opcode_buf1) begin
-        case (opcode_buf1) is
+    process (opcode) begin
+        case (opcode) is
             when AP_OEQ => op_tdata <= OP_EQ;
             when AP_OGT => op_tdata <= OP_GT;
             when AP_OGE => op_tdata <= OP_GE;
@@ -201,32 +194,6 @@ begin
         end case;
     end process;
 
-    --------------------- Input buffer ------------------
-    process (clk) begin
-        if clk'event and clk = '1' then
-            if ce = '1' then
-                din0_buf1   <= din0;
-                din1_buf1   <= din1;
-                opcode_buf1 <= opcode;
-            end if;
-        end if;
-    end process;
-
-    process (clk) begin
-        if clk'event and clk = '1' then
-            ce_r <= ce;
-        end if;
-    end process;
-
-    process (clk) begin
-        if clk'event and clk = '1' then
-            if ce_r = '1' then
-                dout_r <= dout_i;
-            end if;
-        end if;
-    end process;
-
-    dout <= dout_i when ce_r = '1' else dout_r;
 end architecture;
 
 -- ==============================================================
@@ -637,9 +604,6 @@ use ieee.std_logic_1164.all;
 
 entity cmpf_double_vitis_hls_wrapper is
     port (
-        clk    : in  std_logic;
-        reset  : in  std_logic;
-        ce     : in  std_logic;
         din0   : in  std_logic_vector(64 - 1 downto 0);
         din1   : in  std_logic_vector(64 - 1 downto 0);
         opcode : in  std_logic_vector(4 downto 0);
@@ -690,12 +654,6 @@ architecture arch of cmpf_double_vitis_hls_wrapper is
     signal op_tdata    : std_logic_vector(7 downto 0);
     signal r_tvalid    : std_logic;
     signal r_tdata     : std_logic_vector(7 downto 0);
-    signal din0_buf1   : std_logic_vector(64 - 1 downto 0);
-    signal din1_buf1   : std_logic_vector(64 - 1 downto 0);
-    signal opcode_buf1 : std_logic_vector(4 downto 0);
-    signal ce_r      : std_logic;
-    signal dout_i    : std_logic_vector(1 - 1 downto 0);
-    signal dout_r    : std_logic_vector(1 - 1 downto 0);
 begin
     --------------------- Instantiation -----------------
     cmpf_vitis_hls_double_precision_lat_0_u : component cmpf_vitis_hls_double_precision_lat_0
@@ -712,15 +670,15 @@ begin
 
     --------------------- Assignment --------------------
     a_tvalid  <= '1';
-    a_tdata   <= din0_buf1;
+    a_tdata   <= din0;
     b_tvalid  <= '1';
-    b_tdata   <= din1_buf1;
+    b_tdata   <= din1;
     op_tvalid <= '1';
-    dout_i    <= r_tdata(0 downto 0);
+    dout      <= r_tdata(0 downto 0);
 
     --------------------- Opcode ------------------------
-    process (opcode_buf1) begin
-        case (opcode_buf1) is
+    process (opcode) begin
+        case (opcode) is
             when AP_OEQ => op_tdata <= OP_EQ;
             when AP_OGT => op_tdata <= OP_GT;
             when AP_OGE => op_tdata <= OP_GE;
@@ -732,32 +690,6 @@ begin
         end case;
     end process;
 
-    --------------------- Input buffer ------------------
-    process (clk) begin
-        if clk'event and clk = '1' then
-            if ce = '1' then
-                din0_buf1   <= din0;
-                din1_buf1   <= din1;
-                opcode_buf1 <= opcode;
-            end if;
-        end if;
-    end process;
-
-    process (clk) begin
-        if clk'event and clk = '1' then
-            ce_r <= ce;
-        end if;
-    end process;
-
-    process (clk) begin
-        if clk'event and clk = '1' then
-            if ce_r = '1' then
-                dout_r <= dout_i;
-            end if;
-        end if;
-    end process;
-
-    dout <= dout_i when ce_r = '1' else dout_r;
 end architecture;
 
 -- ==============================================================
@@ -956,4 +888,259 @@ begin
     end process;
 
     dout <= dout_i when ce_r = '1' else dout_r;
+end architecture;
+
+-- Conversion wrappers, around the IP cores that Vitis HLS 2025.2.1 chooses for
+-- a 4 ns clock (tools/backend/vivado-ip/ip-cores): those of sitofp and uitofp
+-- are generated by Vitis HLS, with the IP cores renamed; those of extf and
+-- truncf, whose IP cores are combinational, have no register.
+
+-- ==============================================================
+-- Generated by Vitis HLS v2025.2.1
+-- Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+-- Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+-- ==============================================================
+Library ieee;
+use ieee.std_logic_1164.all;
+
+entity sitofp_vitis_hls_wrapper is
+    generic (
+        ID         : integer := 1;
+        NUM_STAGE  : integer := 3;
+        din0_WIDTH : integer := 32;
+        dout_WIDTH : integer := 32
+    );
+    port (
+        clk   : in  std_logic;
+        reset : in  std_logic;
+        ce    : in  std_logic;
+        din0  : in  std_logic_vector(din0_WIDTH-1 downto 0);
+        dout  : out std_logic_vector(dout_WIDTH-1 downto 0)
+    );
+end entity;
+
+architecture arch of sitofp_vitis_hls_wrapper is
+attribute DowngradeIPIdentifiedWarnings : string;
+attribute DowngradeIPIdentifiedWarnings of arch: architecture is "yes";
+    --------------------- Component ---------------------
+    component sitofp_vitis_hls_single_precision_lat_5 is
+        port (
+            aclk                 : in  std_logic;
+            aclken               : in  std_logic;
+            s_axis_a_tvalid      : in  std_logic;
+            s_axis_a_tdata       : in  std_logic_vector(din0_WIDTH-1 downto 0);
+            m_axis_result_tvalid : out std_logic;
+            m_axis_result_tdata  : out std_logic_vector(dout_WIDTH-1 downto 0)
+        );
+    end component;
+    --------------------- Local signal ------------------
+    signal aclk      : std_logic;
+    signal aclken    : std_logic;
+    signal a_tvalid  : std_logic;
+    signal a_tdata   : std_logic_vector(din0_WIDTH-1 downto 0);
+    signal r_tvalid  : std_logic;
+    signal r_tdata   : std_logic_vector(dout_WIDTH-1 downto 0);
+    signal din0_buf1 : std_logic_vector(din0_WIDTH-1 downto 0);
+    signal ce_r      : std_logic;
+    signal dout_i    : std_logic_vector(dout_WIDTH-1 downto 0);
+    signal dout_r    : std_logic_vector(dout_WIDTH-1 downto 0);
+begin
+    --------------------- Instantiation -----------------
+    sitofp_vitis_hls_single_precision_lat_5_u : component sitofp_vitis_hls_single_precision_lat_5
+    port map (
+        aclk                 => aclk,
+        aclken               => aclken,
+        s_axis_a_tvalid      => a_tvalid,
+        s_axis_a_tdata       => a_tdata,
+        m_axis_result_tvalid => r_tvalid,
+        m_axis_result_tdata  => r_tdata
+    );
+
+    --------------------- Assignment --------------------
+    aclk     <= clk;
+    aclken   <= ce_r;
+    a_tvalid <= '1';
+    a_tdata  <= din0_buf1;
+    dout_i   <= r_tdata;
+
+    --------------------- Input buffer ------------------
+    process (clk) begin
+        if clk'event and clk = '1' then
+            if ce = '1' then
+                din0_buf1 <= din0;
+            end if;
+        end if;
+    end process;
+
+    process (clk) begin
+        if clk'event and clk = '1' then
+            ce_r <= ce;
+        end if;
+    end process;
+
+    process (clk) begin
+        if clk'event and clk = '1' then
+            if ce_r = '1' then
+                dout_r <= dout_i;
+            end if;
+        end if;
+    end process;
+
+    dout <= dout_i when ce_r = '1' else dout_r;
+end architecture;
+
+-- ==============================================================
+-- Generated by Vitis HLS v2025.2.1
+-- Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+-- Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+-- ==============================================================
+Library ieee;
+use ieee.std_logic_1164.all;
+
+entity uitofp_vitis_hls_wrapper is
+    generic (
+        ID         : integer := 1;
+        NUM_STAGE  : integer := 3;
+        din0_WIDTH : integer := 32;
+        dout_WIDTH : integer := 32
+    );
+    port (
+        clk   : in  std_logic;
+        reset : in  std_logic;
+        ce    : in  std_logic;
+        din0  : in  std_logic_vector(din0_WIDTH-1 downto 0);
+        dout  : out std_logic_vector(dout_WIDTH-1 downto 0)
+    );
+end entity;
+
+architecture arch of uitofp_vitis_hls_wrapper is
+attribute DowngradeIPIdentifiedWarnings : string;
+attribute DowngradeIPIdentifiedWarnings of arch: architecture is "yes";
+    --------------------- Component ---------------------
+    component uitofp_vitis_hls_single_precision_lat_5 is
+        port (
+            aclk                 : in  std_logic;
+            aclken               : in  std_logic;
+            s_axis_a_tvalid      : in  std_logic;
+            s_axis_a_tdata       : in  std_logic_vector(din0_WIDTH-1 downto 0);
+            m_axis_result_tvalid : out std_logic;
+            m_axis_result_tdata  : out std_logic_vector(dout_WIDTH-1 downto 0)
+        );
+    end component;
+    --------------------- Local signal ------------------
+    signal aclk      : std_logic;
+    signal aclken    : std_logic;
+    signal a_tvalid  : std_logic;
+    signal a_tdata   : std_logic_vector(din0_WIDTH-1 downto 0);
+    signal r_tvalid  : std_logic;
+    signal r_tdata   : std_logic_vector(dout_WIDTH-1 downto 0);
+    signal din0_buf1 : std_logic_vector(din0_WIDTH-1 downto 0);
+    signal ce_r      : std_logic;
+    signal dout_i    : std_logic_vector(dout_WIDTH-1 downto 0);
+    signal dout_r    : std_logic_vector(dout_WIDTH-1 downto 0);
+begin
+    --------------------- Instantiation -----------------
+    uitofp_vitis_hls_single_precision_lat_5_u : component uitofp_vitis_hls_single_precision_lat_5
+    port map (
+        aclk                 => aclk,
+        aclken               => aclken,
+        s_axis_a_tvalid      => a_tvalid,
+        s_axis_a_tdata       => a_tdata,
+        m_axis_result_tvalid => r_tvalid,
+        m_axis_result_tdata  => r_tdata
+    );
+
+    --------------------- Assignment --------------------
+    aclk     <= clk;
+    aclken   <= ce_r;
+    a_tvalid <= '1';
+    a_tdata  <= din0_buf1;
+    dout_i   <= r_tdata;
+
+    --------------------- Input buffer ------------------
+    process (clk) begin
+        if clk'event and clk = '1' then
+            if ce = '1' then
+                din0_buf1 <= din0;
+            end if;
+        end if;
+    end process;
+
+    process (clk) begin
+        if clk'event and clk = '1' then
+            ce_r <= ce;
+        end if;
+    end process;
+
+    process (clk) begin
+        if clk'event and clk = '1' then
+            if ce_r = '1' then
+                dout_r <= dout_i;
+            end if;
+        end if;
+    end process;
+
+    dout <= dout_i when ce_r = '1' else dout_r;
+end architecture;
+
+Library ieee;
+use ieee.std_logic_1164.all;
+
+entity extf_vitis_hls_wrapper is
+    port (
+        din0 : in  std_logic_vector(32-1 downto 0);
+        dout : out std_logic_vector(64-1 downto 0)
+    );
+end entity;
+
+-- The IP core is combinational, so the wrapper has no register: unlike the
+-- wrapper that Vitis HLS generates, which registers the input.
+architecture arch of extf_vitis_hls_wrapper is
+    component extf_vitis_hls_single_to_double_precision_lat_0 is
+        port (
+            s_axis_a_tvalid      : in  std_logic;
+            s_axis_a_tdata       : in  std_logic_vector(32-1 downto 0);
+            m_axis_result_tvalid : out std_logic;
+            m_axis_result_tdata  : out std_logic_vector(64-1 downto 0)
+        );
+    end component;
+begin
+    extf_vitis_hls_single_to_double_precision_lat_0_u : component extf_vitis_hls_single_to_double_precision_lat_0
+    port map (
+        s_axis_a_tvalid      => '1',
+        s_axis_a_tdata       => din0,
+        m_axis_result_tvalid => open,
+        m_axis_result_tdata  => dout
+    );
+end architecture;
+
+Library ieee;
+use ieee.std_logic_1164.all;
+
+entity truncf_vitis_hls_wrapper is
+    port (
+        din0 : in  std_logic_vector(64-1 downto 0);
+        dout : out std_logic_vector(32-1 downto 0)
+    );
+end entity;
+
+-- The IP core is combinational, so the wrapper has no register: unlike the
+-- wrapper that Vitis HLS generates, which registers the input.
+architecture arch of truncf_vitis_hls_wrapper is
+    component truncf_vitis_hls_double_to_single_precision_lat_0 is
+        port (
+            s_axis_a_tvalid      : in  std_logic;
+            s_axis_a_tdata       : in  std_logic_vector(64-1 downto 0);
+            m_axis_result_tvalid : out std_logic;
+            m_axis_result_tdata  : out std_logic_vector(32-1 downto 0)
+        );
+    end component;
+begin
+    truncf_vitis_hls_double_to_single_precision_lat_0_u : component truncf_vitis_hls_double_to_single_precision_lat_0
+    port map (
+        s_axis_a_tvalid      => '1',
+        s_axis_a_tdata       => din0,
+        m_axis_result_tvalid => open,
+        m_axis_result_tdata  => dout
+    );
 end architecture;

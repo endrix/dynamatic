@@ -152,6 +152,9 @@ struct IntegrationTest {
   std::string milpSolver = "gurobi";
   std::string bufferAlgorithm = "fpga20";
   unsigned clockPeriod = 5;
+  // The floating-point units: FloPoCo's, which need no Vivado installation,
+  // rather than the frontend's default (the Vivado IP cores).
+  std::string fpUnitsGenerator = "flopoco";
   // Insert an II monitor per loop of the circuit.
   bool instrumentII = false;
   // Size the LSQs from the buffer placement CFDFCs.
@@ -189,6 +192,7 @@ int IntegrationTest::run() {
   scriptFile << "set-dynamatic-path " << DYNAMATIC_ROOT << std::endl
              << "set-src " << cSourcePath.string() << std::endl
              << "set-clock-period " << this->clockPeriod << std::endl
+             << "set-fp-units-generator " << this->fpUnitsGenerator << std::endl
              << "set-output-dir " << outputDirName << std::endl;
 
   // clang-format off
@@ -688,10 +692,13 @@ TEST_F(IIMonitorFixture, nestedHighLatency) {
 
   EXPECT_EQ(innerIt->iterations, 20 * 5);
   EXPECT_EQ(innerIt->activations, 20);
-  // The addf takes 5 cycles: a typical interval below that would mean
-  // intervals bridging two activations leaked into the measurement; one
-  // above it, that the loop did not actually pace on the addf.
-  EXPECT_EQ(innerIt->medianII, 5.0);
+  // The recurrence takes 7 cycles: 6 in the addf, and 1 in the buffer that
+  // buffer placement adds, as the addf's input and output delays leave no room
+  // for the rest of the loop in the same cycle. A typical interval below that
+  // would mean intervals bridging two activations leaked into the
+  // measurement; one above it, that the loop did not actually pace on the
+  // addf.
+  EXPECT_EQ(innerIt->medianII, 7.0);
 
   EXPECT_EQ(outerIt->iterations, 20);
   EXPECT_EQ(outerIt->activations, 1);

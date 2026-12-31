@@ -138,15 +138,8 @@ char *eqn_output(pPLA PLA) {
     fatal("Must have binary-valued function for EQNTOTT output mode");
   makeup_labels(PLA);
 
-  // Initial output size: room for every equation, since the checks below count
-  // neither the parentheses nor the line breaks
-  size_t cube_size = sizeof(" | ()");
-  for (var = 0; var < cube.num_binary_vars; var++)
-    cube_size += strlen(INLABEL(var)) + sizeof("\n    &!");
+  // Initial output size
   size_t output_size = 1024;
-  for (i = 0; i < cube.part_size[cube.output]; i++)
-    output_size +=
-        strlen(OUTLABEL(i)) + sizeof(" = ;\n\n") + PLA->F->count * cube_size;
 
   char *output = (char *)malloc(output_size);
   if (output == NULL) {
@@ -155,21 +148,25 @@ char *eqn_output(pPLA PLA) {
   output[0] = '\0';
   size_t current_length = 0; // To track the current length of the string
 
+  // Appends to the output, whose buffer is resized first if needed
+  auto append = [&](const char *str) {
+    size_t length = strlen(str);
+    if (current_length + length >= output_size) {
+      output_size = 2 * (current_length + length);
+      output = (char *)realloc(output, output_size);
+      if (output == NULL)
+        fatal("Memory reallocation failed");
+    }
+    strcpy(output + current_length, str);
+    current_length += length;
+  };
+
   /* Write a single equation for each output */
   for (i = 0; i < cube.part_size[cube.output]; i++) {
     // printf("%s = ", OUTLABEL(i));
     char temp[256];
-    int temp_length = snprintf(temp, sizeof(temp), "%s = ", OUTLABEL(i));
-    current_length += temp_length;
-    // Check if buffer needs to be resized
-    if (current_length >= output_size) {
-      output_size *= 2;
-      output = (char *)realloc(output, output_size);
-      if (output == NULL) {
-        return NULL; // Memory reallocation failed
-      }
-    }
-    strcat(output, temp);
+    snprintf(temp, sizeof(temp), "%s = ", OUTLABEL(i));
+    append(temp);
 
     col = strlen(OUTLABEL(i)) + 3;
     firstor = TRUE;
@@ -178,9 +175,9 @@ char *eqn_output(pPLA PLA) {
     foreach_set(PLA->F, last,
                 p) if (is_in_set(p, i + cube.first_part[cube.output])) {
       if (firstor)
-        strcat(output, "("), col += 1;
+        append("("), col += 1;
       else
-        strcat(output, " | ("), col += 4;
+        append(" | ("), col += 4;
       firstor = FALSE;
       firstand = TRUE;
 
@@ -189,35 +186,26 @@ char *eqn_output(pPLA PLA) {
         if ((x = GETINPUT(p, var)) != DASH) {
           len = strlen(INLABEL(var));
           if (col + len > 72) {
-            strcat(output, "\n    ");
+            append("\n    ");
             col = 4;
           }
           if (!firstand) {
-            strcat(output, "&");
+            append("&");
             col += 1;
           }
           firstand = FALSE;
           if (x == ZERO) {
-            strcat(output, "!");
+            append("!");
             col += 1;
           }
-          strcat(output, INLABEL(var));
+          append(INLABEL(var));
           col += len;
-          current_length += len + (x == ZERO ? 1 : 0) + (firstand ? 0 : 1);
-          // Check if buffer needs to be resized
-          if (current_length >= output_size) {
-            output_size *= 2;
-            output = (char *)realloc(output, output_size);
-            if (output == NULL) {
-              return NULL; // Memory reallocation failed
-            }
-          }
         }
       }
-      strcat(output, ")");
+      append(")");
       col += 1;
     }
-    strcat(output, ";\n\n");
+    append(";\n\n");
   }
   return output;
 }

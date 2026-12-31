@@ -38,6 +38,28 @@ add_custom_target(
   USES_TERMINAL
 )
 
+endif()
 
+# The parser of Cbc's solution files needs neither Gurobi nor the cbc binary
+if (DYNAMATIC_ENABLE_CBC)
+add_executable(
+  cbc-solution-parser-unit-tests
+  CbcSoluParserTest.cpp
+)
+target_link_libraries(
+  cbc-solution-parser-unit-tests
+  PRIVATE
+  DynamaticConstraintProgramming
+  LLVMSupport
+  GTest::gtest_main
+)
 
+add_custom_target(
+  run-cbc-solution-parser-tests
+  COMMAND cbc-solution-parser-unit-tests
+  COMMENT "Run the unit tests of the parser of Cbc's solution files."
+  VERBATIM
+  USES_TERMINAL
+)
+add_to_unit_testing(run-cbc-solution-parser-tests)
 endif()

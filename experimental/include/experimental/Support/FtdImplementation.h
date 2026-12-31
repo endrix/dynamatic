@@ -70,14 +70,6 @@ void addRegen(handshake::FuncOp &funcOp, mlir::OpBuilder &builder,
 void addSupp(handshake::FuncOp &funcOp, mlir::OpBuilder &builder,
              ShadowCFG &shadow);
 
-/// Bypass the multiplexers of GSA gates that choose between two equivalent
-/// inputs. `getCfValue` returns the value a placeholder stands for, and any
-/// other value as it is. Two gates that read the same are not made one: each
-/// takes its own tokens, and a run of the function may take only one of them.
-void simplifyGsaGates(SmallVector<Operation *> gates,
-                      function_ref<Value(Value)> getCfValue,
-                      function_ref<void(Operation *)> eraseGate);
-
 /// Starting from the information collected by the gsa analysis pass,
 /// instantiate some mux operations at the beginning of each block which
 /// work as explicit phi functions. If `removeTerminators` is true, the `cf`

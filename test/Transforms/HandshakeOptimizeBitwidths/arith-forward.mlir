@@ -408,6 +408,21 @@ handshake.func @shrui_ui_overflowFW(%arg0: <i16>, %start: <>) -> (<i32>) {
   end %res : <i32>
 }
 
+// -----
+
+// The constant that replaces the shift inherits its basic block
+
+// CHECK-LABEL:   handshake.func @shrui_ui_overflow_bb(
+// CHECK-SAME:     %[[VAL_0:.*]]: <i16>, %[[VAL_1:.*]]: <>) -> (out0: <i32>) {
+// CHECK:           %[[VAL_2:.*]] = constant %[[VAL_1]] {handshake.bb = 1 : ui32, value = 0 : i32} : <>, <i32>
+// CHECK:           end %[[VAL_2]] : <i32>
+// CHECK:         }
+handshake.func @shrui_ui_overflow_bb(%arg0: <i16>, %start: <>) -> (<i32>) {
+  %cst = handshake.constant %start {handshake.bb = 1 : ui32, value = 17 : i32} : <>, <i32>
+  %ext0 = extui %arg0 {handshake.bb = 1 : ui32} : <i16> to <i32>
+  %res = shrui %ext0, %cst {handshake.bb = 1 : ui32} : <i32>
+  end %res : <i32>
+}
 
 // -----
 
